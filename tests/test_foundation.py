@@ -242,3 +242,71 @@ async def test_epg_search_reports_empty_and_invalid_responses(hass, hass_ws_clie
         result = await websocket.receive_json()
         assert not result["success"]
         assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_recordings_list_pagination_and_staleness(hass, hass_ws_client):
+    """Return bounded filtered data and mark a failed refresh as stale."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+    )
+    entry.add_to_hass(hass)
+    movies = (
+        {"eventname": "First", "servicename": "S", "recordingtime": 100, "filename": "/secret/a.ts"},
+        {"eventname": "Second", "servicename": "S", "recordingtime": 200, "filename": "/secret/b.ts"},
+    )
+    with patch(
+        "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+        new_callable=AsyncMock,
+        side_effect=[ReceiverData(timers=(), recordings=movies), ConnectionError("offline")],
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        websocket = await hass_ws_client()
+        request = {
+            "type": f"{DOMAIN}/recordings/list",
+            "entry_id": entry.entry_id,
+            "service": "S",
+            "limit": 1,
+            "offset": 1,
+        }
+        await websocket.send_json_auto_id(request.copy())
+        result = await websocket.receive_json()
+        assert result["success"]
+        assert result["result"]["total"] == 2
+        assert result["result"]["recordings"][0]["title"] == "First"
+        assert not result["result"]["stale"]
+        assert "/secret/" not in str(result)
+
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        await coordinator.async_refresh()
+        await websocket.send_json_auto_id(request.copy())
+        result = await websocket.receive_json()
+        assert result["result"]["stale"]
+        await websocket.send_json_auto_id({**request, "limit": 101})
+        assert not (await websocket.receive_json())["success"]
+        await websocket.send_json_auto_id({"type": f"{DOMAIN}/recordings/delete", "entry_id": entry.entry_id})
+        assert not (await websocket.receive_json())["success"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_recordings_list_rejects_malformed_snapshot(hass, hass_ws_client):
+    """Report malformed recording metadata instead of returning a partial list."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+        new_callable=AsyncMock,
+        return_value=ReceiverData(timers=(), recordings=({"recordingtime": "invalid"},)),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        websocket = await hass_ws_client()
+        await websocket.send_json_auto_id({"type": f"{DOMAIN}/recordings/list", "entry_id": entry.entry_id})
+        result = await websocket.receive_json()
+        assert not result["success"]
+        assert result["error"]["code"] == "recordings_error"
+        assert await hass.config_entries.async_unload(entry.entry_id)
