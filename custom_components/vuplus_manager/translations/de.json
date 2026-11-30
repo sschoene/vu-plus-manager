@@ -1,1 +1,35 @@
-{}
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Vu+ verbinden",
+        "description": "OpenWebif-Verbindung konfigurieren.",
+        "data": {
+          "host": "Host",
+          "scheme": "Protokoll",
+          "port": "Port",
+          "username": "Benutzername",
+          "password": "Passwort"
+        },
+        "reauth_confirm": {
+          "title": "Zugangsdaten erneuern",
+          "description": "Die Authentifizierung am Receiver ist fehlgeschlagen.",
+          "data": {
+            "username": "Benutzername",
+            "password": "Passwort"
+          }
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Die Verbindung zum Receiver ist fehlgeschlagen oder die Antwort ist ungültig.",
+      "invalid_auth": "Die Authentifizierung am Receiver ist fehlgeschlagen.",
+      "invalid_config": "Bitte gültige Verbindungsdaten eingeben."
+    },
+    "abort": {
+      "single_instance_allowed": "Es kann nur ein Receiver eingerichtet werden.",
+      "already_configured": "Der Receiver ist bereits eingerichtet.",
+      "reauth_successful": "Die Zugangsdaten wurden aktualisiert."
+    }
+  }
+}
