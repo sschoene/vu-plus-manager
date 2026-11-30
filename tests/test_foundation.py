@@ -6,6 +6,7 @@ import pytest
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.translation import async_get_translations
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.vuplus_manager.client import AuthenticationError, ConnectionError
@@ -19,6 +20,18 @@ pytest_plugins = "pytest_homeassistant_custom_component"
 def enable_custom_integrations(enable_custom_integrations):
     """Allow the custom integration to load in HA tests."""
     return enable_custom_integrations
+
+
+@pytest.mark.asyncio
+async def test_config_translations_and_english_fallback(hass):
+    """Load both config-flow languages and fall back to English."""
+    for language, expected in (
+        ("en", "Update credentials"),
+        ("de", "Zugangsdaten erneuern"),
+        ("fr", "Update credentials"),
+    ):
+        translations = await async_get_translations(hass, language, "config", {DOMAIN})
+        assert translations[f"component.{DOMAIN}.config.step.reauth_confirm.title"] == expected
 
 
 @pytest.mark.asyncio
@@ -121,6 +134,33 @@ async def test_entry_setup_and_unload(hass):
         assert coordinator.last_success is not None
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert entry.entry_id not in hass.data[DOMAIN]
+
+
+@pytest.mark.asyncio
+async def test_card_resource_survives_reload(hass, hass_client):
+    """Serve the bundled card and keep it available after entry reload."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+        new_callable=AsyncMock,
+        return_value=ReceiverData(timers=(), recordings=()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        client = await hass_client()
+        response = await client.get("/vuplus_manager/vuplus-manager-card.js")
+        assert response.status == 200
+        assert 'customElements.define("vuplus-manager-card"' in await response.text()
+        response = await client.get("/vuplus_manager/translations/de.js")
+        assert response.status == 200
+        assert "Receiver verbunden." in await response.text()
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        response = await client.get("/vuplus_manager/vuplus-manager-card.js")
+        assert response.status == 200
+        assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.mark.asyncio

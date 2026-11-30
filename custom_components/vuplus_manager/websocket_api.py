@@ -23,7 +23,7 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     """Return freshness and capability status without credentials or paths."""
     coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if coordinator is None:
-        connection.send_error(msg["id"], "not_found", "Die Integration ist nicht geladen.")
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
         return
     connection.send_result(
         msg["id"],
@@ -37,7 +37,7 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
                     "reason": (
                         None
                         if name == "epg_search" and coordinator.epg_search_supported
-                        else "Auf diesem Receiver noch nicht nachgewiesen."
+                        else "Not yet verified on this receiver."
                     ),
                 }
                 for name in CAPABILITIES
@@ -60,12 +60,12 @@ async def websocket_epg_search(
     """Search the EPG and report timer state using the current snapshot."""
     coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if coordinator is None:
-        connection.send_error(msg["id"], "not_found", "Die Integration ist nicht geladen.")
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
         return
     try:
         events = [parse_event(item) for item in await coordinator.client.async_search_epg(msg["query"])]
     except (OpenWebifError, InvalidResponse):
-        connection.send_error(msg["id"], "epg_error", "Die EPG-Suche ist fehlgeschlagen.")
+        connection.send_error(msg["id"], "epg_error", "The EPG search failed.")
         return
     coordinator.epg_search_supported = True
     stale = not coordinator.last_update_success
@@ -107,7 +107,7 @@ def websocket_recordings_list(
     """Return bounded recording metadata and explicitly flag stale data."""
     coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if coordinator is None:
-        connection.send_error(msg["id"], "not_found", "Die Integration ist nicht geladen.")
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
         return
     try:
         recordings = filter_recordings(
@@ -117,7 +117,7 @@ def websocket_recordings_list(
             sort=msg["sort"],
         )
     except InvalidResponse:
-        connection.send_error(msg["id"], "recordings_error", "Die Aufnahmeliste ist ungültig.")
+        connection.send_error(msg["id"], "recordings_error", "The recording list is invalid.")
         return
     offset = msg["offset"]
     connection.send_result(

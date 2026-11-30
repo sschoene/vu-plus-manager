@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Vu+",
+        "description": "Configure the OpenWebif connection.",
+        "data": {
+          "host": "Host",
+          "scheme": "Protocol",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Update credentials",
+        "description": "Receiver authentication failed.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the receiver or its response was invalid.",
+      "invalid_auth": "Receiver authentication failed.",
+      "invalid_config": "Enter valid connection details."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one receiver can be configured.",
+      "already_configured": "The receiver is already configured.",
+      "reauth_successful": "Credentials have been updated."
+    }
+  }
+}

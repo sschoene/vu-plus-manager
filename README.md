@@ -5,7 +5,7 @@ from a Vu+ receiver through its local OpenWebif interface.
 
 > **Early development:** This integration is not ready for production use.
 > Start with a test Home Assistant instance and a backup. The dashboard card
-> and receiver control features are not available yet.
+> is an early read-only version; receiver control features are not available.
 
 ## Current features
 
@@ -15,14 +15,16 @@ from a Vu+ receiver through its local OpenWebif interface.
 - Query recording metadata from the default recording directory, with search,
   service filtering, sorting, and pagination.
 - Report connection freshness and unavailable capabilities.
+- Display EPG search results and recording metadata in a read-only dashboard
+  card.
 
-The EPG and recording queries are currently exposed through Home Assistant's
-authenticated WebSocket API, **not through a dashboard card or entities**.
+The card uses Home Assistant's authenticated WebSocket API; the integration
+does not currently provide entities.
 Receiver data remains on the receiver; no external cloud service is required.
 
 ### Not yet available
 
-- A Lovelace dashboard card and recording folder navigation.
+- Recording folder navigation and recording search/filter controls in the card.
 - Saved EPG searches, bouquet navigation, and time-based EPG views.
 - Creating, editing, enabling, disabling, or deleting timers.
 - Stopping or deleting recordings, and AutoTimer rule management.
@@ -83,6 +85,34 @@ if the menu differs in your version.
 Only one receiver can be configured. If stored credentials are rejected later,
 Home Assistant can prompt for updated credentials.
 
+### Dashboard card
+
+The card is bundled with the integration. Register its resource once:
+
+1. Open **Settings → Dashboards → Resources** (the menu may be in the
+   top-right corner) and select **Add resource**.
+2. Set the URL to `/vuplus_manager/vuplus-manager-card.js` and select
+   **JavaScript module**. Reload the browser after saving.
+3. Add a manual card to a dashboard:
+
+   ```yaml
+   type: custom:vuplus-manager-card
+   entry_id: CONFIG_ENTRY_ID
+   ```
+
+Replace `CONFIG_ENTRY_ID` with the Vu+ Manager config entry ID. For example,
+an authenticated Home Assistant WebSocket client can request
+`{"id": 1, "type": "config_entries/get", "domain": "vuplus_manager"}` and
+use the returned `entry_id`. This is not the receiver's IP address.
+
+The card displays status, EPG search, timer matches and paginated recordings.
+It only reads data; automatic refresh of the display and timer or recording
+actions are not yet available. Use **Refresh** to reload the displayed
+status and data. For YAML-managed dashboard resources, see the
+[Home Assistant resource instructions](https://contributors.home-assistant.io/frontend/custom-ui/resources/).
+The card uses English by default and switches to German when the Home Assistant
+interface language is German.
+
 ### Security
 
 HTTP sends Basic authentication credentials unencrypted over the network. Use
@@ -93,7 +123,7 @@ by the recording list command.
 
 ## Using the current API
 
-These commands are intended for developers or a future dashboard card. Send
+These commands are intended for developers or custom clients. Send
 them through an authenticated Home Assistant WebSocket connection, including
 the normal request `id`. Replace `CONFIG_ENTRY_ID` with the integration's
 config entry ID; it is not the receiver's IP address.
@@ -154,6 +184,7 @@ Run the test suite from the project directory:
 
 ```bash
 .venv/bin/python -m pytest -q
+node --test tests/frontend/card.test.cjs
 ```
 
 The existing test environment uses Python 3.13, `pytest`, `pytest-asyncio`,

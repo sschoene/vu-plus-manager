@@ -10,14 +10,14 @@
           "port": "Port",
           "username": "Benutzername",
           "password": "Passwort"
-        },
-        "reauth_confirm": {
-          "title": "Zugangsdaten erneuern",
-          "description": "Die Authentifizierung am Receiver ist fehlgeschlagen.",
-          "data": {
-            "username": "Benutzername",
-            "password": "Passwort"
-          }
+        }
+      },
+      "reauth_confirm": {
+        "title": "Zugangsdaten erneuern",
+        "description": "Die Authentifizierung am Receiver ist fehlgeschlagen.",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort"
         }
       }
     },

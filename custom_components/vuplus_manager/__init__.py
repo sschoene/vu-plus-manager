@@ -1,5 +1,8 @@
 """Vu+ Manager Home Assistant integration."""
 
+from pathlib import Path
+
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
@@ -14,6 +17,20 @@ from .websocket_api import async_register_commands
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register integration-wide commands."""
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                "/vuplus_manager/vuplus-manager-card.js",
+                str(Path(__file__).parent / "frontend" / "vuplus-manager-card.js"),
+                False,
+            ),
+            StaticPathConfig(
+                "/vuplus_manager/translations/de.js",
+                str(Path(__file__).parent / "frontend" / "translations" / "de.js"),
+                False,
+            ),
+        ]
+    )
     async_register_commands(hass)
     return True
 
