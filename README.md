@@ -43,15 +43,17 @@ project scope. Unverified receiver operations remain disabled.
 The intended receiver environment is VTi 15.0.04, OpenVuPlus 3.0, and
 OpenWebif 1.2.0. Compatibility with all image versions and individual API
 operations has not been verified. Automated tests have run against Home
-Assistant 2025.4.4 with Python 3.13; Home Assistant 2026.11.3 is the intended
-test target but has not yet been verified by the automated test suite.
+Assistant 2025.4.4 with Python 3.13. The user reports successful read-only
+checks on Home Assistant 2026.11.3, which has not yet been verified by the
+automated test suite.
 
 ## Installation
 
 ### HACS custom repository
 
-The repository is intended for use as a HACS custom repository; the HACS
-installation and update flow has not yet been verified.
+The user reports a successful update through this HACS custom repository on
+a test instance. A fresh installation and the official HACS validator have
+not yet been verified.
 
 1. In Home Assistant, open **HACS** and select the three-dot menu.
 2. Select **Custom repositories**.
