@@ -1,0 +1,10 @@
+{
+  "domain": "vuplus_manager",
+  "name": "Vu+ Manager",
+  "version": "0.1.0",
+  "documentation": "https://code.familie-schoene.org/steffen/vu-plus-manager",
+  "issue_tracker": "https://code.familie-schoene.org/steffen/vu-plus-manager/issues",
+  "codeowners": [],
+  "config_flow": true,
+  "iot_class": "local_polling"
+}
