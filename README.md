@@ -100,6 +100,7 @@ The card is bundled with the integration. Register its resource once:
    entry_id: CONFIG_ENTRY_ID
    ```
 
+The same configuration is available in [examples/dashboard-card.yaml](examples/dashboard-card.yaml).
 Replace `CONFIG_ENTRY_ID` with the Vu+ Manager config entry ID. For example,
 an authenticated Home Assistant WebSocket client can request
 `{"id": 1, "type": "config_entries/get", "domain": "vuplus_manager"}` and
@@ -190,6 +191,8 @@ node --test tests/frontend/card.test.cjs
 The existing test environment uses Python 3.13, `pytest`, `pytest-asyncio`,
 `pytest-aiohttp`, and `pytest-homeassistant-custom-component`. No dependency
 lockfile or automated setup is provided yet.
+The current validation evidence and remaining gaps are recorded in
+[docs/runtime-validation-report.md](docs/runtime-validation-report.md).
 
 ## License
 
