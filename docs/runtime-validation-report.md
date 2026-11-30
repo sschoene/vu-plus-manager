@@ -1,14 +1,15 @@
 # Runtime Validation Report
 
 **Date:** 2026-11-30  
-**Scope:** Current read-only Vu+ Manager integration and dashboard card.
+**Scope:** Vu+ Manager integration and dashboard card, including the opt-in
+EPG timer creation implementation.
 
 ## Verdict
 
-**NEEDS SIGNOFF** — automated read-only tests passed, but this is not a
+**NEEDS SIGNOFF** — automated tests passed, but this is not a
 complete Phase 6 acceptance. Receiver API contracts, automated tests on Home
 Assistant 2026.11.3, a fresh HACS installation, the official HACS validator,
-and planned write features remain unverified. The browser checks below used
+and end-to-end integration timer writes remain unverified. The browser checks below used
 simulated Home Assistant responses, not a running Home Assistant instance and
 receiver.
 
@@ -22,12 +23,12 @@ automated or endpoint-contract verification.
 | Tier | Result | Evidence |
 |---|---|---|
 | Home Assistant integration setup | PASS in test harness | Config-entry setup, reload, unload, and static resource tests. Not a standalone HA startup. |
-| Python tests | PASS, exit 0 | `.venv/bin/python -m pytest -q --tb=short`: 34 passed, 0 failed, 0 skipped. |
-| JavaScript tests | PASS, exit 0 | `node --test tests/frontend/card.test.cjs`: 3 passed, 0 failed, 0 skipped. |
+| Python tests | PASS, exit 0 | `.venv/bin/python -m pytest -q`: 55 passed, 0 failed, 0 skipped. |
+| JavaScript tests | PASS, exit 0 | `node --test tests/frontend/*.test.cjs`: 10 passed, 0 failed, 0 skipped. |
 | Browser checks | PARTIAL | Integrated Playwright browser, desktop 1280×800 and mobile 375×800; local card assets and simulated WebSocket results. No standalone test-runner exit code. |
 | Package checks | PARTIAL | Python syntax, JSON parsing, required runtime files, JavaScript syntax, and `git diff --check` passed. No official HACS validator run. |
 | HACS update | USER-REPORTED PASS | The user reports a successful update through the configured custom repository; fresh installation and official validation remain unverified. |
-| Receiver and target HA | PARTIAL, user-reported | Read-only checks on HA 2026.11.3 as described above; timer matching, mobile dashboard and receiver API contracts remain unverified. No independent device requests or writes were performed; see [device acceptance](device-acceptance.md). |
+| Receiver and target HA | PARTIAL, user-reported | Read-only checks on HA 2026.11.3 and one direct Bruno timer create/delete on the receiver; integration-level timer writes and mobile dashboard remain unverified. No independent device requests or writes were performed; see [device acceptance](device-acceptance.md). |
 
 ## Environment and test boundaries
 
@@ -44,6 +45,10 @@ automated or endpoint-contract verification.
   authenticated Home Assistant test WebSocket. It covers rejected and
   accepted receiver credentials, configuration, EPG lookup with timer
   matching, recording metadata, hidden paths, capability status, and unload.
+- EPG timer creation is tested with mocked receiver responses, a local
+  OpenWebif HTTP stub and authenticated Home Assistant WebSocket clients,
+  including authorization, opt-in, duplicates, uncertain writes, and
+  concurrent requests. This is not a real receiver acceptance test.
 - Browser checks cover connected status, EPG search, timer status, recording
   rendering without HTML injection, German language, stale/empty states, and
   mobile width. They do not prove Home Assistant dashboard registration or
@@ -66,3 +71,14 @@ The user also reports that EPG result titles in the card cannot be selected
 in desktop Safari and that manual dashboard JavaScript registration is
 cumbersome. These usability issues remain open; the selection issue has not
 been independently reproduced or diagnosed.
+
+The user reports personally creating, checking and removing an isolated test
+timer. In a separate Bruno test, create and delete returned HTTP 200 and
+`result: true`; the supplied post-create list matched the EPG event with
+margins, and the user confirmed its absence from the final list. Conflict
+behavior and the opt-in integration action remain unverified on the device.
+
+User-supplied read-only JSON responses were subsequently checked locally.
+Existing parsers accepted all supplied EPG events and recordings and the
+empty timer list. A populated timer response was subsequently supplied.
+These files contain private data and are not test fixtures for committing.

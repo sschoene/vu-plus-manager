@@ -1,4 +1,4 @@
-"""Asynchronous, read-only OpenWebif client."""
+"""Asynchronous OpenWebif client."""
 
 import asyncio
 import json
@@ -7,7 +7,7 @@ from typing import Any
 import aiohttp
 from yarl import URL
 
-from .const import DEFAULT_TIMEOUT, EPG_SEARCH, MOVIE_LIST, TIMER_LIST
+from .const import DEFAULT_TIMEOUT, EPG_SEARCH, MOVIE_LIST, TIMER_ADD_BY_EVENT, TIMER_LIST
 from .models import InvalidResponse, ReceiverData, parse_items
 
 
@@ -32,7 +32,7 @@ class ApiError(OpenWebifError):
 
 
 class OpenWebifClient:
-    """Read data from a receiver without exposing credentials."""
+    """Communicate with a receiver without exposing credentials."""
 
     def __init__(
         self,
@@ -98,6 +98,16 @@ class OpenWebifClient:
             return parse_items(await self._get(EPG_SEARCH, {"search": query}), "events")
         except InvalidResponse as err:
             raise ResponseError("Invalid EPG result") from err
+
+    async def async_create_epg_timer(self, service: str, event_id: int) -> str:
+        """Create an EPG timer and require an explicit success response."""
+        payload = await self._get(TIMER_ADD_BY_EVENT, {"sRef": service, "eventid": str(event_id)})
+        if payload.get("result") is not True:
+            raise ResponseError("Receiver did not confirm timer creation")
+        message = payload.get("message")
+        if not isinstance(message, str):
+            raise ResponseError("Receiver returned an invalid timer response")
+        return message
 
     async def async_get_snapshot(self) -> ReceiverData:
         """Fetch both lists as one snapshot."""

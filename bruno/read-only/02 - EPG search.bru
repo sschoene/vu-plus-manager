@@ -1,0 +1,31 @@
+meta {
+  name: EPG search
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{receiver_url}}/api/epgsearch?search={{search_term}}
+  body: none
+  auth: none
+}
+
+params:query {
+  search: {{search_term}}
+}
+
+settings {
+  encodeUrl: true
+  followRedirects: false
+}
+
+tests {
+  test("HTTP status is successful", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("EPG events are returned as an array", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body).to.have.property("events").that.is.an("array");
+  });
+}

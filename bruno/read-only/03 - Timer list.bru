@@ -1,0 +1,26 @@
+meta {
+  name: Timer list
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{receiver_url}}/api/timerlist
+  body: none
+  auth: none
+}
+
+settings {
+  followRedirects: false
+}
+
+tests {
+  test("HTTP status is successful", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("Timers are returned as an array", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body).to.have.property("timers").that.is.an("array");
+  });
+}

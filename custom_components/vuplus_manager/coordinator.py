@@ -1,5 +1,6 @@
 """Coordinate receiver polling and report data freshness."""
 
+import asyncio
 from datetime import datetime
 import logging
 
@@ -25,6 +26,8 @@ class VuPlusCoordinator(DataUpdateCoordinator[ReceiverData]):
         self.client = client
         self.last_success: datetime | None = None
         self.epg_search_supported = False
+        self.timer_create_lock = asyncio.Lock()
+        self.uncertain_timer_creations: set[tuple[str, int]] = set()
 
     async def _async_update_data(self) -> ReceiverData:
         """Fetch current receiver data or make the failure visible to HA."""

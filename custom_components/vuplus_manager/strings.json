@@ -18,6 +18,17 @@
         "data": {
           "username": "Username",
           "password": "Password"
+        },
+        "options": {
+          "step": {
+            "init": {
+              "title": "Receiver capabilities",
+              "description": "Enable EPG timer creation only after you have verified this receiver's timer API with an isolated test and confirmed cleanup. This allows administrators to create receiver timers.",
+              "data": {
+                "enable_epg_timer_create": "I verified EPG timer creation on this receiver"
+              }
+            }
+          }
         }
       }
     },

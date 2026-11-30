@@ -1,0 +1,54 @@
+meta {
+  name: Create isolated EPG test timer
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{receiver_url}}/api/timeraddbyeventid?sRef={{test_service_ref}}&eventid={{test_event_id}}
+  body: none
+  auth: none
+}
+
+params:query {
+  sRef: {{test_service_ref}}
+  eventid: {{test_event_id}}
+}
+
+vars:pre-request {
+  test_service_ref: 1:0:2:2BB8:3F3:1:FFFF01BA:0:0:0:
+  test_event_id: 83
+  confirm_create: CREATE_ONE_TEST_TIMER
+}
+
+script:pre-request {
+  bru.runner.skipRequest();
+  if (bru.getRequestVar("confirm_create") !== "CREATE_ONE_TEST_TIMER") {
+    throw new Error("Set confirm_create to CREATE_ONE_TEST_TIMER for this isolated test.");
+  }
+  const service = bru.getRequestVar("test_service_ref");
+  const event = bru.getRequestVar("test_event_id");
+  if (typeof service !== "string" || !service.trim() || !/^\d+$/.test(String(event ?? ""))) {
+    throw new Error("Provide the isolated event's service reference and numeric event ID.");
+  }
+  bru.setVar("test_service_ref", service);
+  bru.setVar("test_event_id", event);
+}
+
+tests {
+  test("HTTP status is successful", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("Receiver reports successful creation", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body).to.have.property("result", true);
+    expect(body).to.have.property("message").that.is.a("string");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  followRedirects: false
+}

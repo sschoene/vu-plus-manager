@@ -1,0 +1,58 @@
+meta {
+  name: Delete isolated test timer
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{receiver_url}}/api/timerdelete?sRef={{test_service_ref}}&begin={{test_timer_begin}}&end={{test_timer_end}}
+  body: none
+  auth: none
+}
+
+params:query {
+  sRef: {{test_service_ref}}
+  begin: {{test_timer_begin}}
+  end: {{test_timer_end}}
+}
+
+vars:pre-request {
+  test_service_ref: 1:0:2:2BB8:3F3:1:FFFF01BA:0:0:0:
+  test_timer_begin: 1796235900
+  test_timer_end: 1796238600
+  confirm_delete: DELETE_ONLY_TEST_TIMER
+}
+
+settings {
+  encodeUrl: true
+  followRedirects: false
+}
+
+script:pre-request {
+  bru.runner.skipRequest();
+  if (bru.getRequestVar("confirm_delete") !== "DELETE_ONLY_TEST_TIMER") {
+    throw new Error("Set confirm_delete to DELETE_ONLY_TEST_TIMER for this isolated test.");
+  }
+  const service = bru.getRequestVar("test_service_ref");
+  const begin = String(bru.getRequestVar("test_timer_begin") ?? "");
+  const end = String(bru.getRequestVar("test_timer_end") ?? "");
+  if (typeof service !== "string" || !service.trim() || !/^\d+$/.test(begin) ||
+      !/^\d+$/.test(end) || Number(end) <= Number(begin)) {
+    throw new Error("Provide the isolated test timer's service reference and exact begin/end timestamps.");
+  }
+  bru.setVar("test_service_ref", service);
+  bru.setVar("test_timer_begin", begin);
+  bru.setVar("test_timer_end", end);
+}
+
+tests {
+  test("HTTP status is successful", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("Receiver reports successful deletion", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body).to.have.property("result", true);
+    expect(body).to.have.property("message").that.is.a("string");
+  });
+}

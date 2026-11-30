@@ -18,6 +18,17 @@
         "data": {
           "username": "Benutzername",
           "password": "Passwort"
+        },
+        "options": {
+          "step": {
+            "init": {
+              "title": "Receiver-Funktionen",
+              "description": "Die EPG-Timererstellung nur aktivieren, wenn die Timer-API dieses Receivers mit einem isolierten Test geprüft und das Aufräumen bestätigt wurde. Administratoren können damit Receiver-Timer erstellen.",
+              "data": {
+                "enable_epg_timer_create": "Ich habe die EPG-Timererstellung auf diesem Receiver geprüft"
+              }
+            }
+          }
         }
       }
     },

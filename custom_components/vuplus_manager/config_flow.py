@@ -9,7 +9,7 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .client import AuthenticationError, OpenWebifClient, OpenWebifError
-from .const import CONF_SCHEME, DEFAULT_PORT, DOMAIN
+from .const import CONF_ENABLE_EPG_TIMER_CREATE, CONF_SCHEME, DEFAULT_PORT, DOMAIN
 
 SCHEMA = vol.Schema(
     {
@@ -37,6 +37,11 @@ class VuPlusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Set up a single receiver."""
 
     VERSION = 1
+
+    @staticmethod
+    def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> config_entries.OptionsFlow:
+        """Provide per-receiver capability settings."""
+        return VuPlusOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
         """Validate a receiver connection before creating a config entry."""
@@ -109,3 +114,21 @@ class VuPlusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 else:
                     return self.async_update_reload_and_abort(entry, data_updates=user_input)
         return self.async_show_form(step_id="reauth_confirm", data_schema=AUTH_SCHEMA, errors=errors)
+
+
+class VuPlusOptionsFlow(config_entries.OptionsFlow):
+    """Configure explicitly verified receiver capabilities."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        """Enable EPG timer creation only after administrator confirmation."""
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Required(
+                    CONF_ENABLE_EPG_TIMER_CREATE,
+                    default=self.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE, False),
+                ): bool,
+            }),
+        )

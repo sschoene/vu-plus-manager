@@ -96,3 +96,29 @@ async def test_authentication_and_redirect_are_not_forwarded(aiohttp_client):
     )
     with pytest.raises(ResponseError, match="HTTP 302"):
         await client.async_get_timers()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("payload", "expected"), [
+    ({"result": True, "message": "Created"}, None),
+    ({"result": False, "message": "Conflict"}, ApiError),
+    ({"message": "Created"}, ResponseError),
+    ({"result": True}, ResponseError),
+    ({"result": 1, "message": "Created"}, ResponseError),
+])
+async def test_create_requires_explicit_receiver_result(aiohttp_client, payload, expected):
+    """Encode identifiers and distinguish rejection from malformed success."""
+    async def create(request):
+        assert request.query["sRef"] == "service:&"
+        assert request.query["eventid"] == "42"
+        return web.json_response(payload)
+
+    app = web.Application()
+    app.router.add_get("/api/timeraddbyeventid", create)
+    test_client = await aiohttp_client(app)
+    client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
+    if expected:
+        with pytest.raises(expected):
+            await client.async_create_epg_timer("service:&", 42)
+    else:
+        assert await client.async_create_epg_timer("service:&", 42) == "Created"

@@ -26,6 +26,14 @@ const english = {
   timerDisabled: "Timer disabled",
   timerNone: "No timer",
   timerUnknown: "Timer status unknown",
+  createTimer: "Create timer",
+  confirmTimer: "Create a receiver timer for “{title}”?",
+  timerUnavailable: "EPG timer creation requires a verified receiver and an administrator.",
+  timerCreating: "Creating timer…",
+  timerCreated: "Timer created and verified.",
+  timerCreateError: "Timer creation failed.",
+  timerUncertain: "The result is uncertain. Check the receiver's timer list before trying again.",
+  timerUncertainFound: "A matching timer was found after an uncertain response. Check it on the receiver.",
   unknownService: "Unknown channel",
   epgError: "EPG search failed.",
   staleRecordings: "Recording list is stale.",
@@ -36,7 +44,7 @@ const english = {
   recordingsError: "Could not load recordings.",
 };
 
-/** A read-only dashboard card for Vu+ EPG and recording metadata. */
+/** A dashboard card for Vu+ EPG, timers and recording metadata. */
 class VuPlusManagerCard extends HTMLElement {
   /** Initialize the card's local display state. */
   constructor() {
@@ -46,6 +54,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._hass = null;
     this._loaded = false;
     this._requestId = 0;
+    this._timerBusy = false;
   }
 
   /** Validate and apply the Home Assistant card configuration. */
@@ -121,6 +130,7 @@ class VuPlusManagerCard extends HTMLElement {
             <button type="submit">${this._t("search")}</button>
           </form>
           <p class="notice" id="epg-message" role="status">${this._t("noSearch")}</p>
+          <p class="notice" id="timer-message" role="status"></p>
           <ul id="events"></ul>
           <h2>${this._t("recordings")}</h2>
           <p class="notice" id="recordings-message" role="status">${this._t("loadingRecordings")}</p>
@@ -192,7 +202,7 @@ class VuPlusManagerCard extends HTMLElement {
     }
   }
 
-  /** Search the EPG without creating or changing timers. */
+  /** Search the EPG and show eligible timer actions. */
   async _search() {
     const query = this._node("query").value.trim();
     if (!query) {
@@ -212,22 +222,66 @@ class VuPlusManagerCard extends HTMLElement {
       if (requestId !== this._requestId || sequence !== this._searchSequence) return;
       this._node("epg-message").textContent = [
         result.timers_stale ? this._t("staleTimers") : "",
+        !result.timer_create_available ? this._t("timerUnavailable") : "",
         result.events.length ? "" : this._t("noEvents"),
       ].filter(Boolean).join(" ");
       const timerLabels = { active: this._t("timerActive"), disabled: this._t("timerDisabled"), none: this._t("timerNone"), unknown: this._t("timerUnknown") };
       for (const event of result.events) {
-        this._appendItem("events", event.title, [
+        const item = this._appendItem("events", event.title, [
           event.sname || this._t("unknownService"),
           `${this._formatDate(event.begin_timestamp)} – ${this._formatDate(event.end_timestamp)}`,
           timerLabels[event.timer_status] || this._t("timerUnknown"),
           event.shortdesc || "",
         ]);
+        if (result.timer_create_available && !result.timers_stale && event.timer_status === "none") {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = this._t("createTimer");
+          button.disabled = this._timerBusy;
+          button.addEventListener("click", () => this._createTimer(event, query));
+          item.append(button);
+        }
       }
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._searchSequence) return;
       this._node("epg-message").textContent = this._t("epgError");
       console.error("EPG search failed", error);
     }
+  }
+
+  /** Confirm and create one timer through the authenticated HA API. */
+  async _createTimer(event, query) {
+    if (this._timerBusy || !window.confirm(this._t("confirmTimer").replace("{title}", event.title))) return;
+    this._timerBusy = true;
+    const requestId = this._requestId;
+    this._node("timer-message").textContent = this._t("timerCreating");
+    for (const button of this.shadowRoot.querySelectorAll("#events button")) button.disabled = true;
+    let message;
+    try {
+      await this._hass.callWS({
+        type: "vuplus_manager/timer/create",
+        entry_id: this._config.entry_id,
+        query,
+        sref: event.sref,
+        event_id: event.id,
+        begin_timestamp: event.begin_timestamp,
+        end_timestamp: event.end_timestamp,
+        confirm: true,
+      });
+      message = this._t("timerCreated");
+    } catch (error) {
+      message = error.code === "timer_uncertain_found"
+        ? this._t("timerUncertainFound")
+        : error.code === "timer_uncertain"
+          ? this._t("timerUncertain")
+          : `${this._t("timerCreateError")} ${error.message || ""}`.trim();
+      console.error("Could not create receiver timer", error);
+    } finally {
+      this._timerBusy = false;
+    }
+    if (requestId !== this._requestId) return;
+    await this._search();
+    if (requestId === this._requestId) this._node("timer-message").textContent = message;
   }
 
   /** Load a single page of recording metadata. */
@@ -279,6 +333,7 @@ class VuPlusManagerCard extends HTMLElement {
       item.append(line);
     }
     this._node(listId).append(item);
+    return item;
   }
 
   /** Display Unix seconds in the configured Home Assistant time zone. */

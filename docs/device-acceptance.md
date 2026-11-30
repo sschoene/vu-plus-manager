@@ -13,8 +13,9 @@ it is not evidence that the operations below work on the target receiver.
 - On 2026-11-30, the user reported that the integration runs on a Home
   Assistant test instance, its log contains no errors, and updates through
   the configured HACS custom repository succeed. The user subsequently
-  reported the successful read-only checks listed below. No receiver response
-  fixtures were provided. This is user-reported operational evidence, not
+  reported the successful read-only checks listed below. Local receiver
+  responses were supplied, but are not published as fixtures because they may
+  contain private information. This is user-reported operational evidence, not
   independent receiver acceptance.
 
 ## Read-only checks
@@ -27,9 +28,10 @@ Do not record credentials, tokens, private addresses, or private program data.
 | Check | Result |
 |---|---|
 | Receiver connection | User reports success; transport and authentication not independently verified |
-| Default recording list | User reports success; response contract not independently verified |
-| EPG search | User reports success; response contract not independently verified |
-| Timer-list response and EPG timer matching | Not independently verified |
+| Default recording list | User-supplied response parsed successfully; HTTP status and authentication not recorded |
+| EPG search | User-supplied response parsed successfully; HTTP status and authentication not recorded |
+| Timer-list response | User supplied an empty list and a post-create list with one test timer |
+| EPG timer matching | The supplied test timer matches the selected event by service and event ID |
 | Status display | User reports success |
 | Desktop dashboard card | User reports success |
 | Mobile dashboard card | Not verified on the test instance |
@@ -46,13 +48,34 @@ Do not record credentials, tokens, private addresses, or private program data.
 
 ## Write and deletion checks
 
-No receiver mutation was performed during this validation. Timer creation,
-editing, and deletion, recording stop/deletion, and AutoTimer rule management
-are not implemented and remain unavailable. Test these only after their
-receiver-specific operations are verified and the user explicitly authorizes
-the use of isolated test timers and test recordings.
+On 2026-11-30, the user approved personally creating and removing one isolated
+test timer. The user reports that the timer was created, checked and removed,
+and that configured pre- and post-recording margins were applied. The actual
+request endpoint and response were not reported; conflict behavior has not
+been verified. This is not authorization for the assistant to access or
+change the receiver, and no receiver mutation was performed by the assistant.
+Timer editing and deletion, recording stop/deletion, and AutoTimer rule
+management remain unavailable. EPG timer creation is implemented behind
+an explicit per-receiver opt-in; its integration path has not yet been
+tested on the device. Additional device writes require explicit authorization
+and isolated test data.
+
+The user personally ran an isolated Bruno test of
+`GET /api/timeraddbyeventid` with `sRef` and `eventid`, followed by cleanup
+via `/api/timerdelete`. Both responses were reported as HTTP 200 with
+`result: true`. The supplied post-create timer list contains one matching
+timer covering the event, with five minutes before and ten minutes after it;
+the user confirmed the timer was absent from the final list. Conflict and
+error behavior remain unverified. This is user-reported evidence, not an
+independently executed device test.
 
 Do not alter existing production timers or recordings. After approval, record
 the operation, result, cleanup, and receiver behavior without sensitive data.
-Until then, device acceptance and the corresponding feature requirements
-remain open.
+The integration's opt-in timer creation path and dashboard still require a
+separately approved, isolated end-to-end test on Home Assistant and the
+receiver; Phase 2 device acceptance remains open.
+
+The user supplied read-only JSON responses on 2026-11-30. These were checked
+locally without reproducing personal data in this document. The initial timer
+list contained no timers; a later user-supplied response contained the test
+timer. Raw responses may contain private information and must not be committed.

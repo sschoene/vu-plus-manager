@@ -1,0 +1,28 @@
+meta {
+  name: Receiver information
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{receiver_url}}/api/about
+  body: none
+  auth: none
+}
+
+tests {
+  test("HTTP status is successful", function () {
+    expect(res.status).to.equal(200);
+  });
+  
+  test("Receiver information is present", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body).to.have.property("info").that.is.an("object");
+  });
+}
+
+settings {
+  encodeUrl: false
+  timeout: 0
+  followRedirects: false
+}

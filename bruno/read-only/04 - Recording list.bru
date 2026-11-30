@@ -1,0 +1,26 @@
+meta {
+  name: Recording list
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{receiver_url}}/api/movielist
+  body: none
+  auth: none
+}
+
+settings {
+  followRedirects: false
+}
+
+tests {
+  test("HTTP status is successful", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("Recordings are returned as an array", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body).to.have.property("movies").that.is.an("array");
+  });
+}

@@ -5,7 +5,7 @@ from a Vu+ receiver through its local OpenWebif interface.
 
 > **Early development:** This integration is not ready for production use.
 > Start with a test Home Assistant instance and a backup. The dashboard card
-> is an early read-only version; receiver control features are not available.
+> supports opt-in EPG timer creation; other receiver controls are not available.
 
 ## Current features
 
@@ -15,8 +15,9 @@ from a Vu+ receiver through its local OpenWebif interface.
 - Query recording metadata from the default recording directory, with search,
   service filtering, sorting, and pagination.
 - Report connection freshness and unavailable capabilities.
-- Display EPG search results and recording metadata in a read-only dashboard
-  card.
+- Display EPG search results and recording metadata in a dashboard card.
+- Create EPG timers after an administrator explicitly enables the verified
+  capability for this receiver. This is disabled by default.
 
 The card uses Home Assistant's authenticated WebSocket API; the integration
 does not currently provide entities.
@@ -26,7 +27,7 @@ Receiver data remains on the receiver; no external cloud service is required.
 
 - Recording folder navigation and recording search/filter controls in the card.
 - Saved EPG searches, bouquet navigation, and time-based EPG views.
-- Creating, editing, enabling, disabling, or deleting timers.
+- Manual timer creation, editing, enabling, disabling, or deleting timers.
 - Stopping or deleting recordings, and AutoTimer rule management.
 
 Live TV, playback, streaming, and receiver channel switching are outside the
@@ -87,6 +88,23 @@ if the menu differs in your version.
 Only one receiver can be configured. If stored credentials are rejected later,
 Home Assistant can prompt for updated credentials.
 
+### Enable EPG timer creation
+
+The feature is off by default. Only enable it in the Vu+ Manager integration's
+**Configure** options after independently verifying this receiver's EPG timer
+API with an isolated test and confirming cleanup. The available evidence is
+for one user-tested VTi/OpenWebif combination; it does not establish support
+for other receivers. Only Home Assistant administrators can create timers.
+The receiver applies its configured margins and reports conflicts; conflict
+behavior on the tested device remains unverified.
+
+The integration checks the current EPG and timer list before each request and
+verifies the resulting timer afterward. External receiver clients can still
+race these checks. If a response or resulting state is uncertain, check the
+receiver manually; do not retry blindly. An uncertain event is blocked for
+the current integration session, but this in-memory block does not survive a
+reload or restart. Receiver timer deletion is not implemented.
+
 ### Dashboard card
 
 The card is bundled with the integration. Register its resource once:
@@ -109,8 +127,9 @@ an authenticated Home Assistant WebSocket client can request
 use the returned `entry_id`. This is not the receiver's IP address.
 
 The card displays status, EPG search, timer matches and paginated recordings.
-It only reads data; automatic refresh of the display and timer or recording
-actions are not yet available. Use **Refresh** to reload the displayed
+When enabled for a verified receiver, administrators can confirm creation
+from an eligible EPG result. Automatic display refresh and other timer or
+recording actions are not yet available. Use **Refresh** to reload the displayed
 status and data. For YAML-managed dashboard resources, see the
 [Home Assistant resource instructions](https://contributors.home-assistant.io/frontend/custom-ui/resources/).
 The card uses English by default and switches to German when the Home Assistant
@@ -151,6 +170,16 @@ Results include Unix start and end timestamps and `timer_status`: `active`,
 matching information results in `unknown`. The search runs on demand and does
 not create timers.
 
+### Create EPG timer
+
+The admin-only `vuplus_manager/timer/create` command requires `entry_id`,
+the original search `query`, `sref`, `event_id`, `begin_timestamp`,
+`end_timestamp`, and `confirm: true`. It rechecks the event and timer list
+and returns success only after the resulting active timer is observed. A
+receiver rejection or an uncertain result is returned as an error. This
+action has not yet been tested end-to-end from the Home Assistant card on a
+real receiver.
+
 ### Recording list
 
 ```json
@@ -187,7 +216,7 @@ Run the test suite from the project directory:
 
 ```bash
 .venv/bin/python -m pytest -q
-node --test tests/frontend/card.test.cjs
+node --test tests/frontend/*.test.cjs
 ```
 
 The existing test environment uses Python 3.13, `pytest`, `pytest-asyncio`,
@@ -195,6 +224,8 @@ The existing test environment uses Python 3.13, `pytest`, `pytest-asyncio`,
 lockfile or automated setup is provided yet.
 The current validation evidence and remaining gaps are recorded in
 [docs/runtime-validation-report.md](docs/runtime-validation-report.md).
+Prepared receiver API checks and safety instructions are available in
+[bruno/README.md](bruno/README.md).
 
 ## License
 
