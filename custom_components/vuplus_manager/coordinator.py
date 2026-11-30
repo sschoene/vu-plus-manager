@@ -24,6 +24,7 @@ class VuPlusCoordinator(DataUpdateCoordinator[ReceiverData]):
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=UPDATE_INTERVAL)
         self.client = client
         self.last_success: datetime | None = None
+        self.epg_search_supported = False
 
     async def _async_update_data(self) -> ReceiverData:
         """Fetch current receiver data or make the failure visible to HA."""

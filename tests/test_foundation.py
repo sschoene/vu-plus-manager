@@ -152,3 +152,93 @@ async def test_status_marks_failed_refresh_stale(hass, hass_ws_client):
         await websocket.send_json_auto_id({"type": f"{DOMAIN}/delete", "entry_id": entry.entry_id})
         assert not (await websocket.receive_json())["success"]
         assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_epg_search_exposes_fresh_and_stale_timer_state(hass, hass_ws_client):
+    """Expose EPG results and never label stale timer data as current."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+    )
+    entry.add_to_hass(hass)
+    timer = {"serviceref": "service:", "eit": 42, "disabled": 1}
+    event = {
+        "id": 42,
+        "sref": "service:",
+        "title": "Sendung",
+        "begin_timestamp": 100,
+        "duration_sec": 60,
+    }
+    with (
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+            new_callable=AsyncMock,
+            side_effect=[ReceiverData(timers=(timer,), recordings=()), ConnectionError("offline")],
+        ),
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg",
+            new_callable=AsyncMock,
+            return_value=(event,),
+        ) as search,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        websocket = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/epg/search", "entry_id": entry.entry_id, "query": " F1 "}
+        await websocket.send_json_auto_id(request.copy())
+        result = await websocket.receive_json()
+        assert result["success"]
+        assert result["result"]["events"][0]["timer_status"] == "disabled"
+        assert not result["result"]["timers_stale"]
+        search.assert_awaited_once_with("F1")
+
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        await coordinator.async_refresh()
+        await websocket.send_json_auto_id(request.copy())
+        result = await websocket.receive_json()
+        assert result["result"]["events"][0]["timer_status"] == "unknown"
+        assert result["result"]["timers_stale"]
+        await websocket.send_json_auto_id({"type": f"{DOMAIN}/status", "entry_id": entry.entry_id})
+        result = await websocket.receive_json()
+        assert result["result"]["capabilities"]["epg_search"]["available"]
+        assert not result["result"]["capabilities"]["timer_create"]["available"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_epg_search_reports_empty_and_invalid_responses(hass, hass_ws_client):
+    """Distinguish a successful empty search from malformed receiver data."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+            new_callable=AsyncMock,
+            return_value=ReceiverData(timers=(), recordings=()),
+        ),
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg",
+            new_callable=AsyncMock,
+            side_effect=[(), ({"id": 42},)],
+        ),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        websocket = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/epg/search", "entry_id": entry.entry_id, "query": "F1"}
+        await websocket.send_json_auto_id(request.copy())
+        result = await websocket.receive_json()
+        assert result["success"]
+        assert result["result"]["events"] == []
+
+        await websocket.send_json_auto_id(request.copy())
+        result = await websocket.receive_json()
+        assert not result["success"]
+        assert result["error"]["code"] == "epg_error"
+
+        await websocket.send_json_auto_id({**request, "query": "   "})
+        result = await websocket.receive_json()
+        assert not result["success"]
+        assert await hass.config_entries.async_unload(entry.entry_id)

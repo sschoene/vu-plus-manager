@@ -15,10 +15,15 @@ empfohlen. Die Daten bleiben im Home-Assistant-Config-Entry und werden nicht
 Timer und Aufnahmen werden im Hintergrund alle fünf Minuten aktualisiert.
 Der WebSocket-Befehl `vuplus_manager/status` meldet Verfügbarkeit, den
 Zeitpunkt der letzten erfolgreichen Aktualisierung und den Capability-Status.
-Die Daten selbst, eine Dashboard-Karte und schreibende Aktionen sind noch
-nicht verfügbar. Alle nicht nachgewiesenen Receiver-Funktionen bleiben
-gesperrt. Die Kompatibilität mit dem Zielreceiver und aktuellem Home Assistant
-ist noch nicht geprüft.
+`vuplus_manager/epg/search` sucht mit `entry_id` und `query` bedarfsgerecht
+im EPG. Jedes Ergebnis enthält Unix-Zeiten und einen Timerstatus: `active`,
+`disabled`, `none` oder `unknown`. Bei veralteten oder unvollständigen
+Timerdaten wird der Status als `unknown` angegeben.
+
+Eine Dashboard-Karte, gespeicherte Filter, Bouquet-/Zeitansichten und
+schreibende Aktionen sind noch nicht verfügbar. Nicht nachgewiesene
+Receiver-Funktionen bleiben gesperrt. Die Kompatibilität mit dem Zielreceiver
+und dem Testziel Home Assistant 2026.11.3 ist noch nicht geprüft.
 
 ## Entwicklung
 
