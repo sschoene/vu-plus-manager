@@ -5,19 +5,26 @@ from a Vu+ receiver through its local OpenWebif interface.
 
 > **Early development:** This integration is not ready for production use.
 > Start with a test Home Assistant instance and a backup. The dashboard card
-> supports opt-in EPG timer creation; other receiver controls are not available.
+> supports opt-in timer actions; test them only with isolated timers.
 
 ## Current features
 
 - Connect one receiver over HTTP or HTTPS, with optional Basic authentication.
 - Poll the receiver's timer and default recording lists every five minutes.
 - Search the EPG on demand and compare events with existing timers.
+- Browse TV bouquets and filter by channel in two-hour windows starting now
+  or in 24 hours.
+- View a paginated timer list with enabled/disabled status and snapshot
+  freshness. Repeat details remain unverified.
 - Query recording metadata from the default recording directory, with search,
   service filtering, sorting, and pagination.
 - Report connection freshness and unavailable capabilities.
 - Display EPG search results and recording metadata in a dashboard card.
 - Create EPG timers after an administrator explicitly enables the verified
   capability for this receiver. This is disabled by default.
+- With separate administrator opt-in, create disabled manual timers and
+  enable, disable or delete eligible future, non-repeating manual recording
+  timers.
 
 The card uses Home Assistant's authenticated WebSocket API; the integration
 does not currently provide entities.
@@ -26,8 +33,8 @@ Receiver data remains on the receiver; no external cloud service is required.
 ### Not yet available
 
 - Recording folder navigation and recording search/filter controls in the card.
-- Saved EPG searches, bouquet navigation, and time-based EPG views.
-- Manual timer creation, editing, enabling, disabling, or deleting timers.
+- Saved EPG searches, radio EPG browsing, and arbitrary EPG time windows.
+- Editing timers or creating and managing repeating timers.
 - Stopping or deleting recordings, and AutoTimer rule management.
 
 Live TV, playback, streaming, and receiver channel switching are outside the
@@ -103,7 +110,33 @@ verifies the resulting timer afterward. External receiver clients can still
 race these checks. If a response or resulting state is uncertain, check the
 receiver manually; do not retry blindly. An uncertain event is blocked for
 the current integration session, but this in-memory block does not survive a
-reload or restart. Receiver timer deletion is not implemented.
+reload or restart.
+
+### Enable manual timer management
+
+The separate manual timer management option is off by default. Enable it only
+after independently testing manual creation, toggling and deletion with
+isolated timers on this receiver and confirming cleanup. Only administrators
+can use these actions. Receiver API probes succeeded on one device; the new
+Home Assistant workflow still needs a separately approved device test.
+
+Load a TV bouquet in the card, select a channel, and enter a name and start
+and end in the displayed Home Assistant time zone. The integration creates
+the timer **disabled**; enable it separately if wanted. Ambiguous or
+nonexistent local times around daylight-saving changes are rejected.
+Overlapping timers on the same service and unverified repeating timers on
+that service block creation. Conflicts involving other services still depend
+on the receiver and are not verified.
+
+Enable, disable and delete are offered only for uniquely identified future,
+non-repeating manual recording timers with a known idle state. Every operation
+requires confirmation, checks fresh receiver state, and refreshes afterward. External
+receiver clients can still race those checks. After an uncertain response,
+check the receiver before retrying; the in-memory retry block does not survive
+a reload or restart. Timer editing and recurrence remain unavailable.
+The isolated name-edit test does not establish that other timer properties
+are preserved; upstream OpenWebif's timer edit also changes additional
+fields. Recurrence weekday encoding is not verified for the target receiver.
 
 ### Dashboard card
 
@@ -126,11 +159,18 @@ an authenticated Home Assistant WebSocket client can request
 `{"id": 1, "type": "config_entries/get", "domain": "vuplus_manager"}` and
 use the returned `entry_id`. This is not the receiver's IP address.
 
-The card displays status, EPG search, timer matches and paginated recordings.
+The card displays status, EPG search, TV bouquet browsing, timer matches and
+paginated timers and recordings. Browsing offers a two-hour window starting
+now or in 24 hours; the latter means exactly 24 elapsed hours, which can
+differ from the same local time tomorrow at a daylight-saving transition.
+Radio browsing remains disabled because the tested radio EPG returned no
+events. Browse capability is checked against the configured receiver and
+may fail visibly on unverified images.
 When enabled for a verified receiver, administrators can confirm creation
 from an eligible EPG result. Automatic display refresh and other timer or
 recording actions are not yet available. Use **Refresh** to reload the displayed
-status and data. For YAML-managed dashboard resources, see the
+status and data from the most recent coordinator snapshot; it does not force
+a new receiver poll. For YAML-managed dashboard resources, see the
 [Home Assistant resource instructions](https://contributors.home-assistant.io/frontend/custom-ui/resources/).
 The card uses English by default and switches to German when the Home Assistant
 interface language is German.
@@ -178,7 +218,23 @@ the original search `query`, `sref`, `event_id`, `begin_timestamp`,
 and returns success only after the resulting active timer is observed. A
 receiver rejection or an uncertain result is returned as an error. This
 action has not yet been tested end-to-end from the Home Assistant card on a
-real receiver.
+real receiver. For events found by browsing, the card uses the event title as
+the fresh EPG search query; if the receiver cannot find the event again,
+creation is refused.
+
+### Browse TV EPG
+
+```json
+{"id": 5, "type": "vuplus_manager/epg/bouquets", "entry_id": "CONFIG_ENTRY_ID", "kind": "tv"}
+{"id": 6, "type": "vuplus_manager/epg/browse", "entry_id": "CONFIG_ENTRY_ID", "kind": "tv", "bouquet": "RECEIVER_BOUQUET_REFERENCE", "day_offset": 0}
+```
+
+Select a bouquet reference returned by the first command. `day_offset` is
+`0` (now) or `1` (24 hours later), and the requested window is two hours.
+The response contains receiver services, events overlapping the window,
+timer match state and freshness. Unexpected service identities or invalid
+receiver responses produce an error. Support for other receiver images and
+radio EPG remains unverified.
 
 ### Recording list
 
@@ -191,6 +247,18 @@ name exactly. Sort values are `date_desc` (default), `date_asc`, and `title`.
 The default page size is 50 and the maximum is 100. The response includes
 `recordings`, `total`, `offset`, `stale`, and `last_success`. Only the
 receiver's default recording directory is queried.
+
+### Timer list
+
+```json
+{"id": 4, "type": "vuplus_manager/timers/list", "entry_id": "CONFIG_ENTRY_ID", "offset": 0, "limit": 50}
+```
+
+The response contains bounded timer display metadata, `total`, `offset`,
+`stale` and `last_success`; receiver paths and timer mutation identifiers
+are excluded. The default page size is 50 and the maximum is 100. `enabled`
+can be `true`, `false` or `null` when the state cannot be determined;
+repeat details remain `unknown` unless the receiver reports no repetition.
 
 ## Troubleshooting
 

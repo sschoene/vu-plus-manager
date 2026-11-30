@@ -45,7 +45,7 @@ function loadCard() {
           return nodes.get(id);
         },
         querySelectorAll() {
-          return (nodes.get("events")?.children || []).flatMap((item) =>
+          return [...(nodes.get("events")?.children || []), ...(nodes.get("browse-events")?.children || [])].flatMap((item) =>
             item.children.filter((child) => child.type === "button"));
         },
       };
@@ -79,6 +79,8 @@ test("card displays receiver data as text and flags stale results", async () => 
     config: { time_zone: "Europe/Berlin" },
     async callWS(message) {
       if (message.type.endsWith("/status")) return { stale: true, last_success: null };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: true, total: 0, timers: [] };
       if (message.type.endsWith("/recordings/list")) {
         return {
           stale: true,
@@ -104,6 +106,8 @@ test("card rejects missing entry and distinguishes an empty EPG result", async (
     config: { time_zone: "UTC" },
     async callWS(message) {
       if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       return { timers_stale: false, timer_create_available: true, events: [] };
     },
@@ -121,6 +125,8 @@ test("card follows German language changes and defaults other languages to Engli
     config: { time_zone: "UTC" },
     async callWS(message) {
       if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       return { timers_stale: false, timer_create_available: true, events: [] };
     },
@@ -152,6 +158,8 @@ test("card creates only an eligible timer and refreshes the search", async () =>
     async callWS(message) {
       calls.push(message);
       if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/timer/create")) {
         created = true;
@@ -167,6 +175,7 @@ test("card creates only an eligible timer and refreshes the search", async () =>
   await button.listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/timer/create")).length, 1);
   assert.equal(calls.find((call) => call.type.endsWith("/timer/create")).confirm, true);
+  assert.equal(calls.filter((call) => call.type.endsWith("/timers/list")).length, 2);
   assert.equal(nodes.get("timer-message").textContent, "Timer created and verified.");
   assert.equal(nodes.get("events").children[0].children.at(-1).textContent, "Timer active");
 });
@@ -179,6 +188,8 @@ test("card does not offer actions when unavailable, stale or already timed", asy
       config: { time_zone: "UTC" },
       async callWS(message) {
         if (message.type.endsWith("/status")) return { stale: false };
+        if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+        if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
         if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
         return { timers_stale: stale, timer_create_available: available, events: [{ id: 1, title: "Test", begin_timestamp: 1, end_timestamp: 2, timer_status: status }] };
       },
@@ -196,6 +207,8 @@ test("card reports an uncertain timer outcome rather than success", async () => 
     config: { time_zone: "UTC" },
     async callWS(message) {
       if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/timer/create")) throw { code: "timer_uncertain_found", message: "uncertain" };
       return { timers_stale: false, timer_create_available: true, events: [{ id: 1, sref: "service:", title: "Test", begin_timestamp: 1, end_timestamp: 2, timer_status: "none" }] };
@@ -205,4 +218,175 @@ test("card reports an uncertain timer outcome rather than success", async () => 
   await card._search();
   await nodes.get("events").children[0].children.at(-1).listeners.click();
   assert.match(nodes.get("timer-message").textContent, /matching timer.*uncertain/i);
+});
+
+test("card displays paginated timer data and its freshness", async () => {
+  const { card, nodes } = loadCard();
+  const offsets = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/timers/list")) {
+        offsets.push(message.offset);
+        return {
+          stale: true, total: 51,
+          timers: [{ title: "<b>Test</b>", service: "Station", begin: 100, end: 200, enabled: false, repeat: "unknown" }],
+        };
+      }
+      return { timers_stale: false, timer_create_available: false, events: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(nodes.get("timers-message").textContent, /stale/);
+  assert.equal(nodes.get("timers").children[0].children[0].textContent, "<b>Test</b>");
+  assert.equal(nodes.get("timers").children[0].children[3].textContent, "Timer disabled");
+  assert.equal(nodes.get("timers-next").disabled, false);
+  await nodes.get("timers-next").listeners.click();
+  assert.deepEqual(offsets, [0, 50]);
+  assert.equal(nodes.get("timers-next").disabled, true);
+  assert.equal(nodes.get("timers-previous").disabled, false);
+});
+
+test("card browses a bouquet and filters events by service", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Favourites" }] };
+      if (message.type.endsWith("/epg/browse")) return {
+        start: 100, end: 7300, timers_stale: false, timer_create_available: false,
+        services: [{ ref: "s1:", name: "One" }, { ref: "s2:", name: "Two" }],
+        events: [
+          { id: 1, sref: "s1:", title: "First", begin_timestamp: 100, end_timestamp: 200, timer_status: "none" },
+          { id: 2, sref: "s2:", title: "Second", begin_timestamp: 200, end_timestamp: 300, timer_status: "none" },
+        ],
+      };
+      return { timers_stale: false, timer_create_available: false, events: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("browse-bouquet").value, "bouquet:");
+  nodes.get("browse-window").value = "1";
+  await card._browse();
+  assert.equal(calls.find((call) => call.type.endsWith("/epg/browse")).day_offset, 1);
+  assert.equal(nodes.get("browse-events").children.length, 2);
+  nodes.get("browse-service").value = "s2:";
+  nodes.get("browse-service").listeners.change();
+  assert.equal(nodes.get("browse-events").children.length, 1);
+  assert.equal(nodes.get("browse-events").children[0].children[0].textContent, "Second");
+});
+
+test("card creates an eligible browsed event and reloads the bouquet", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  let created = false;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Test" }] };
+      if (message.type.endsWith("/timer/create")) {
+        created = true;
+        return { outcome: "created" };
+      }
+      if (message.type.endsWith("/epg/browse")) return {
+        start: 100, end: 7300, timers_stale: false, timer_create_available: true,
+        services: [{ ref: "service:", name: "Station" }],
+        events: [{ id: 1, sref: "service:", title: "Test", begin_timestamp: 100, end_timestamp: 200, timer_status: created ? "active" : "none" }],
+      };
+      return { timers_stale: false, timer_create_available: true, events: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  await card._browse();
+  await nodes.get("browse-events").children[0].children.at(-1).listeners.click();
+  assert.equal(calls.find((call) => call.type.endsWith("/timer/create")).query, "Test");
+  assert.equal(calls.filter((call) => call.type.endsWith("/epg/browse")).length, 2);
+  assert.equal(nodes.get("browse-events").children[0].children.at(-1).textContent, "Timer active");
+});
+
+test("card offers confirmed actions only for manageable fresh timers", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  let stale = false;
+  const token = "test-token";
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/timers/list")) return {
+        stale, management_available: true, total: 1,
+        timers: [{ title: "Test", service: "Station", begin: 100, end: 200, enabled: false, repeat: "none", action_token: token }],
+      };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("manual-form").hidden, false);
+  const actions = nodes.get("timers").children[0].children.filter((child) => child.type === "button");
+  assert.deepEqual(actions.map((button) => button.textContent), ["Enable", "Delete"]);
+  await actions[0].listeners.click();
+  const request = calls.find((call) => call.type.endsWith("/timer/manage"));
+  assert.equal(request.action, "toggle");
+  assert.equal(request.token, token);
+  assert.equal(request.confirm, true);
+  assert.equal(nodes.get("timer-action-message").textContent, "Timer updated and verified.");
+  stale = true;
+  await card._loadTimers(0);
+  assert.equal(nodes.get("manual-form").hidden, true);
+  assert.equal(nodes.get("timers").children[0].children.filter((child) => child.type === "button").length, 0);
+});
+
+test("card creates a manual timer only after selecting a loaded channel", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "Europe/Berlin" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return { stale: false, management_available: true, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "TV" }] };
+      if (message.type.endsWith("/epg/browse")) return {
+        start: 100, end: 7300, timers_stale: false, timer_create_available: false,
+        services: [{ ref: "service:", name: "Station" }], events: [],
+      };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  await card._createManualTimer();
+  assert.match(nodes.get("timer-action-message").textContent, /select one channel/i);
+  assert.equal(calls.some((call) => call.type.endsWith("/timer/manual_create")), false);
+  await card._browse();
+  nodes.get("browse-service").value = "service:";
+  card._node("manual-name").value = "Manual";
+  card._node("manual-begin").value = "2100-01-01T10:00";
+  card._node("manual-end").value = "2100-01-01T11:00";
+  await card._createManualTimer();
+  const request = calls.find((call) => call.type.endsWith("/timer/manual_create"));
+  assert.equal(request.sref, "service:");
+  assert.equal(request.bouquet, "bouquet:");
+  assert.equal(request.begin, "2100-01-01T10:00");
+  assert.equal(request.confirm, true);
 });

@@ -18,6 +18,23 @@ class Event(TypedDict):
     end_timestamp: int
 
 
+class NamedReference(TypedDict):
+    """A receiver-provided bouquet or service reference and label."""
+
+    ref: str
+    name: str
+
+
+def parse_named_reference(ref: object, name: object) -> NamedReference:
+    """Validate a receiver-provided reference and display label."""
+    if (
+        not isinstance(ref, str) or not ref.strip() or len(ref) > 512
+        or not isinstance(name, str) or not name.strip() or len(name) > 512
+    ):
+        raise InvalidResponse("Invalid receiver reference or name")
+    return NamedReference(ref=ref, name=name)
+
+
 def parse_integer(value: object) -> int | None:
     """Parse receiver integer fields without interpreting booleans as numbers."""
     if isinstance(value, bool):
@@ -53,6 +70,8 @@ def parse_event(item: dict[str, Any]) -> Event:
         or begin is None
         or duration is None
         or duration <= 0
+        or begin < 0
+        or begin + duration > 8640000000000
         or not isinstance(sref, str)
         or not sref.rstrip(":")
         or not isinstance(title, str)

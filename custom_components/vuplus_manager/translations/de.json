@@ -18,17 +18,6 @@
         "data": {
           "username": "Benutzername",
           "password": "Passwort"
-        },
-        "options": {
-          "step": {
-            "init": {
-              "title": "Receiver-Funktionen",
-              "description": "Die EPG-Timererstellung nur aktivieren, wenn die Timer-API dieses Receivers mit einem isolierten Test geprüft und das Aufräumen bestätigt wurde. Administratoren können damit Receiver-Timer erstellen.",
-              "data": {
-                "enable_epg_timer_create": "Ich habe die EPG-Timererstellung auf diesem Receiver geprüft"
-              }
-            }
-          }
         }
       }
     },
@@ -41,6 +30,18 @@
       "single_instance_allowed": "Es kann nur ein Receiver eingerichtet werden.",
       "already_configured": "Der Receiver ist bereits eingerichtet.",
       "reauth_successful": "Die Zugangsdaten wurden aktualisiert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Receiver-Funktionen",
+        "description": "Timeraktionen nur nach isolierten Tests und bestätigter Bereinigung auf diesem Receiver aktivieren. Nur Administratoren können sie nutzen.",
+        "data": {
+          "enable_epg_timer_create": "Ich habe die EPG-Timererstellung geprüft",
+          "enable_timer_management": "Ich habe manuelle Timererstellung, Umschalten und Löschen geprüft"
+        }
+      }
     }
   }
 }

@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-30  
 **Scope:** Vu+ Manager integration and dashboard card, including the opt-in
-EPG timer creation implementation.
+EPG timer creation implementation, TV EPG browsing and read-only timer list.
 
 ## Verdict
 
@@ -23,8 +23,8 @@ automated or endpoint-contract verification.
 | Tier | Result | Evidence |
 |---|---|---|
 | Home Assistant integration setup | PASS in test harness | Config-entry setup, reload, unload, and static resource tests. Not a standalone HA startup. |
-| Python tests | PASS, exit 0 | `.venv/bin/python -m pytest -q`: 55 passed, 0 failed, 0 skipped. |
-| JavaScript tests | PASS, exit 0 | `node --test tests/frontend/*.test.cjs`: 10 passed, 0 failed, 0 skipped. |
+| Python tests | PASS, exit 0 | `.venv/bin/python -m pytest -q`: 69 passed, 0 failed, 0 skipped. |
+| JavaScript tests | PASS, exit 0 | `node --test tests/frontend/*.test.cjs`: 15 passed, 0 failed, 0 skipped. |
 | Browser checks | PARTIAL | Integrated Playwright browser, desktop 1280×800 and mobile 375×800; local card assets and simulated WebSocket results. No standalone test-runner exit code. |
 | Package checks | PARTIAL | Python syntax, JSON parsing, required runtime files, JavaScript syntax, and `git diff --check` passed. No official HACS validator run. |
 | HACS update | USER-REPORTED PASS | The user reports a successful update through the configured custom repository; fresh installation and official validation remain unverified. |
@@ -49,6 +49,30 @@ automated or endpoint-contract verification.
   OpenWebif HTTP stub and authenticated Home Assistant WebSocket clients,
   including authorization, opt-in, duplicates, uncertain writes, and
   concurrent requests. This is not a real receiver acceptance test.
+- The timer-list WebSocket and card have automated snapshot, pagination,
+  freshness, malformed-data and path-exclusion checks. The new card view has
+  not been checked in the user's Home Assistant instance.
+- The new TV browsing card was exercised with simulated WebSocket data in an
+  integrated browser; a 375-pixel viewport showed no horizontal overflow.
+  The user independently provided receiver responses for TV service and
+  two-hour EPG windows; actual HA dashboard browsing remains unverified.
+- Bruno requests for isolated manual timer operations were prepared after the
+  user's approval. Guard scripts were tested offline. The user reports HTTP
+  200 and supplied `result: true` for manual creation; a refreshed timer list
+  confirms the expected identity, interval and disabled state. A subsequent
+  name edit reported HTTP 200 and `result: true`, and a refreshed list
+  confirms the new name, unchanged service and interval, and disabled state. Toggle responses and
+  timer lists then show it enabled and disabled again; both were reported as
+  HTTP 200. Deletion was also reported as HTTP 200 with `result: true`, and a
+  refreshed list confirms cleanup. A separate recurring timer create reported
+  HTTP 200 and `result: true`; the refreshed list confirms `repeated: 1` and
+  disabled state. Its deletion was reported as HTTP 200 with `result: true` and
+  cleanup is confirmed. Weekday semantics remain unverified.
+- The new opt-in manual timer WebSocket and card are covered by automated
+  tests, including a local OpenWebif HTTP stub. Their real Home Assistant to
+  receiver workflow has not yet been device-tested.
+- A simulated browser check shows the new controls at a 375-pixel viewport
+  without horizontal overflow and hides them when management is unavailable.
 - Browser checks cover connected status, EPG search, timer status, recording
   rendering without HTML injection, German language, stale/empty states, and
   mobile width. They do not prove Home Assistant dashboard registration or
@@ -60,8 +84,8 @@ automated or endpoint-contract verification.
 
 ## Uncovered acceptance journeys
 
-Manual/repeating timer operations, recording deletion or stopping, and
-AutoTimer rule management cannot be tested because they are not implemented.
+Timer editing and repeating timer management, recording deletion or stopping,
+and AutoTimer rule management cannot be tested because they are not implemented.
 The original plan's write, confirmation, permission, and persistence journeys
 therefore remain open rather than passing by default. Independent end-to-end
 testing against the actual receiver and intended HA version requires access

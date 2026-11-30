@@ -1,8 +1,8 @@
 # Bruno receiver checks
 
-These collections prepare Phase 2 OpenWebif contract checks. They do not
-enable timer creation in the Home Assistant integration. The receiver's
-response shapes and write behavior remain unverified until tested.
+These collections prepare OpenWebif contract checks. They do not themselves
+enable integration capabilities. Receiver-specific behavior must be verified
+separately.
 
 ## Safety
 
@@ -52,6 +52,29 @@ already have a matching timer; keep the event's service reference and event
 ID locally. Review existing timers and arrange a way to identify and remove
 only the new test timer before proceeding.
 
+### Phase 3 EPG navigation checks
+
+The requests numbered 05–14 are read-only candidates based on the
+[OpenWebif API documentation](https://github.com/E2OpenPlugins/e2openplugin-OpenWebif/wiki/OpenWebif-API-documentation).
+Run **TV bouquets**, **Radio bouquets**, **TV services** and **Radio services**
+first. For **Service EPG**, select a service reference from the services
+response and enter it as the request's `browse_service_ref` variable. For
+**Bouquet EPG window**, select a bouquet reference from the bouquet response
+and enter it as the request's `browse_bouquet_ref` variable. The latter asks
+for events starting at the current Unix time with `endTime=120`; the exact
+window and boundary semantics still need to be verified on the receiver.
+
+Record each HTTP status, Bruno test result, response structure and whether
+the reported service and time window match the request. Empty lists alone do
+not verify populated event fields. Request variables are stored in the
+request files: remove service and bouquet references before committing. Raw
+responses can contain private program and receiver data; sanitize them before
+sharing or storing. These checks do not change channels or create timers.
+**Bouquet services** queries the selected bouquet directly; **Future bouquet
+EPG** uses the same two-hour window beginning 24 hours from the request time.
+Requests 13 and 14 repeat the bouquet-service and current EPG checks for
+radio.
+
 ## Isolated timer check
 
 1. Obtain fresh approval for this specific test. Choose an event far enough
@@ -83,6 +106,64 @@ The create and delete endpoints, query parameters, JSON result and receiver
 semantics are candidates, not compatibility guarantees. The tests verify
 the reported response, not the actual resulting state; the separate timer-list
 checks are essential.
+
+## Phase 3 isolated manual and recurring timer checks
+
+The user approved personally testing manual create, edit, toggle and
+recurring create with isolated test timers and cleanup. The requests in
+`timer-write/` numbered 03–07 are candidate contracts from the general OpenWebif
+documentation, not verified integration features. Never run this collection
+as a batch. Confirmations for requests 03–07 are empty by default. Requests may
+contain a prefilled test service, interval and name; review them against
+the current timer list. Enter or update identifiers in each request's
+**Vars → Request** tab, not in the environment. Reload the collection after
+editing request files outside Bruno. Clear confirmations immediately
+after sending. Scripts cannot verify which timer the receiver will alter;
+you must match every reference and timestamp against the current timer list.
+
+1. Read the timer list. Choose a service and a unique name beginning with
+   `VU-MANAGER-TEST-` followed by up to 32 letters, digits or hyphens. Choose
+   a five-minute interval at least seven days in the future, avoiding
+   existing timers. Convert its start and end to Unix seconds. Confirm a
+   cleanup path in OpenWebif before sending any request.
+2. Open **03 - Create manual timer**. Set or check `test_service_ref`,
+   `test_begin`, `test_end` and `test_name`; set only `confirm` to
+   `CREATE_MANUAL_TEST`. Send it
+   once. The request asks the receiver to create it disabled. Immediately
+   clear `confirm`, read the timer list, and verify its name, exact
+   receiver-returned identity, interval and disabled state. If not disabled,
+   stop and clean up this timer through OpenWebif.
+3. If identity and state are certain, copy the receiver-returned identity
+   and original name into **Edit manual timer**. Set `confirm` to
+   `EDIT_MANUAL_TEST`; send once and clear the confirmation. The request
+   appends `-EDITED` to the name and requests a disabled timer. Read the
+   timer list again and verify the edited name, identity and disabled state.
+4. Copy the current identity and edited name into **Toggle manual timer**.
+   Set `confirm` to `TOGGLE_MANUAL_TEST`; send once, clear it, and verify the
+   test timer became enabled. Only if the state is certain, repeat that
+   deliberate confirmation once to disable it, clear it, and verify the
+   disabled state again. This endpoint toggles rather than sets state: never
+   retry it after an uncertain result.
+5. To clean up, copy the exact current receiver-returned identity and edited
+   name into **Delete test timer**, set `confirm` to `DELETE_PHASE3_TEST`,
+   send once, clear the confirmation and verify the test timer is absent.
+   Alternatively, delete only this identified timer in OpenWebif.
+6. Only after the first timer is removed, repeat steps 1 and 2 with a
+   **different** unique name and **Create recurring timer**; its confirmation
+   is `CREATE_RECURRING_TEST`. It requests `disabled=1` and `repeated=1`.
+   Check the returned repeat and disabled fields without assuming which
+   weekdays `1` means. Do not enable this recurring timer. Delete only that
+   uniquely identified test timer as in step 5 and verify it is absent.
+
+The guards allow creation, edit and toggle only for short intervals at least
+24 hours ahead; the delete guard also permits closer future intervals.
+Receiver margins or transformations can change the returned times: use the
+actual returned identity and stop if it does not meet the guard. If the
+request is blocked, the timer is too close, or identification is uncertain,
+do not bypass the guard; resolve it in OpenWebif. Record HTTP status,
+`result`, the sanitized outcome, state before/after each operation and
+cleanup confirmation. Never include credentials, addresses, paths or private
+program information in shared evidence.
 
 ## Share results safely
 

@@ -32,6 +32,10 @@ async def test_config_translations_and_english_fallback(hass):
     ):
         translations = await async_get_translations(hass, language, "config", {DOMAIN})
         assert translations[f"component.{DOMAIN}.config.step.reauth_confirm.title"] == expected
+    translations = await async_get_translations(hass, "de", "options", {DOMAIN})
+    assert "manuelle Timererstellung" in translations[
+        f"component.{DOMAIN}.options.step.init.data.enable_timer_management"
+    ]
 
 
 @pytest.mark.asyncio
@@ -349,4 +353,127 @@ async def test_recordings_list_rejects_malformed_snapshot(hass, hass_ws_client):
         result = await websocket.receive_json()
         assert not result["success"]
         assert result["error"]["code"] == "recordings_error"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_timer_list_returns_safe_paginated_snapshot_and_staleness(hass, hass_ws_client):
+    """Show timer metadata without paths, and identify stale snapshots."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    timers = (
+        {"name": "One", "servicename": "Channel", "begin": 100, "end": 200, "disabled": 0, "repeated": False, "filename": "/secret/a.ts"},
+        {"name": "Two", "begin": 300, "end": 400, "disabled": 1, "repeated": 1, "dirname": "/secret"},
+    )
+    with patch(
+        "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+        new_callable=AsyncMock, side_effect=[ReceiverData(timers=timers, recordings=()), ConnectionError("offline")],
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id, "offset": 1, "limit": 1}
+        await ws.send_json_auto_id(request.copy())
+        result = await ws.receive_json()
+        assert result["success"]
+        assert result["result"]["total"] == 2
+        assert result["result"]["timers"][0]["title"] == "Two"
+        assert result["result"]["timers"][0]["enabled"] is False
+        assert result["result"]["timers"][0]["repeat"] == "unknown"
+        assert "/secret" not in str(result)
+        assert not result["result"]["stale"]
+        await hass.data[DOMAIN][entry.entry_id].async_refresh()
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["result"]["stale"]
+        await ws.send_json_auto_id({**request, "limit": 101})
+        assert not (await ws.receive_json())["success"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_timer_list_rejects_malformed_snapshot(hass, hass_ws_client):
+    """Malformed timer metadata must not become a successful partial result."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+        new_callable=AsyncMock, return_value=ReceiverData(timers=({"begin": "bad"},), recordings=()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        assert (await ws.receive_json())["error"]["code"] == "timers_error"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_epg_browsing_validates_bouquet_and_filters_window(hass, hass_ws_client):
+    """Use receiver-provided bouquets, identify services and filter overlapping events."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    now = 4102444800
+    event = {"id": 42, "sref": "service:", "title": "Test", "begin_timestamp": now - 60, "duration_sec": 120}
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "Test"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", new_callable=AsyncMock, return_value=(event, {**event, "id": 43, "begin_timestamp": now + 7200})) as epg,
+        patch("custom_components.vuplus_manager.websocket_api.dt_util") as clock,
+    ):
+        clock.utcnow.return_value.timestamp.return_value = now
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/epg/bouquets", "entry_id": entry.entry_id, "kind": "tv"})
+        assert (await ws.receive_json())["result"]["bouquets"] == [{"ref": "bouquet:", "name": "Test"}]
+        request = {"type": f"{DOMAIN}/epg/browse", "entry_id": entry.entry_id, "kind": "tv", "bouquet": "bouquet:", "day_offset": 0}
+        await ws.send_json_auto_id(request.copy())
+        result = await ws.receive_json()
+        assert result["success"]
+        assert [item["id"] for item in result["result"]["events"]] == [42]
+        assert result["result"]["events"][0]["timer_status"] == "none"
+        assert result["result"]["services"] == [{"ref": "service:", "name": "Station"}]
+        epg.assert_awaited_once_with("bouquet:", now)
+        await ws.send_json_auto_id({**request, "day_offset": 1})
+        future = await ws.receive_json()
+        assert future["result"]["start"] == now + 86400
+        assert future["result"]["events"] == []
+        epg.assert_awaited_with("bouquet:", now + 86400)
+        await ws.send_json_auto_id({**request, "bouquet": "unknown:"})
+        assert (await ws.receive_json())["error"]["code"] == "invalid_bouquet"
+        assert epg.await_count == 2
+        await ws.send_json_auto_id({**request, "day_offset": 2})
+        assert not (await ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "kind": "radio"})
+        assert not (await ws.receive_json())["success"]
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/status", "entry_id": entry.entry_id})
+        capabilities = (await ws.receive_json())["result"]["capabilities"]
+        assert capabilities["bouquets"]["available"]
+        assert capabilities["timed_epg"]["available"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_epg_browsing_rejects_unexpected_service_and_marks_stale(hass, hass_ws_client):
+    """Do not show events outside the bouquet or claim stale timer state is current."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    now = 4102444800
+    event = {"id": 42, "sref": "service:", "title": "Test", "begin_timestamp": now, "duration_sec": 120}
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "Test"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", new_callable=AsyncMock, side_effect=[({**event, "sref": "other:"},), (event,)]),
+        patch("custom_components.vuplus_manager.websocket_api.dt_util") as clock,
+    ):
+        clock.utcnow.return_value.timestamp.return_value = now
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/epg/browse", "entry_id": entry.entry_id, "kind": "tv", "bouquet": "bouquet:", "day_offset": 0}
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "browse_error"
+        hass.data[DOMAIN][entry.entry_id].last_update_success = False
+        await ws.send_json_auto_id(request.copy())
+        result = await ws.receive_json()
+        assert result["result"]["events"][0]["timer_status"] == "unknown"
+        assert result["result"]["timers_stale"]
         assert await hass.config_entries.async_unload(entry.entry_id)

@@ -7,7 +7,8 @@ from typing import Any
 import aiohttp
 from yarl import URL
 
-from .const import DEFAULT_TIMEOUT, EPG_SEARCH, MOVIE_LIST, TIMER_ADD_BY_EVENT, TIMER_LIST
+from .const import BOUQUETS, DEFAULT_TIMEOUT, EPG_MULTI, EPG_SEARCH, MOVIE_LIST, SERVICES, TIMER_ADD, TIMER_ADD_BY_EVENT, TIMER_DELETE, TIMER_LIST, TIMER_TOGGLE
+from .epg import NamedReference, parse_named_reference
 from .models import InvalidResponse, ReceiverData, parse_items
 
 
@@ -99,15 +100,70 @@ class OpenWebifClient:
         except InvalidResponse as err:
             raise ResponseError("Invalid EPG result") from err
 
+    async def async_get_bouquets(self, kind: str) -> list[NamedReference]:
+        """Read and validate receiver-supplied television or radio bouquets."""
+        payload = await self._get(BOUQUETS, {"stype": kind})
+        bouquets = payload.get("bouquets")
+        if not isinstance(bouquets, list):
+            raise ResponseError("Invalid bouquet list")
+        try:
+            result = []
+            for item in bouquets:
+                if not isinstance(item, list) or len(item) != 2:
+                    raise InvalidResponse("Invalid bouquet entry")
+                result.append(parse_named_reference(item[0], item[1]))
+            if len({item["ref"] for item in result}) != len(result):
+                raise InvalidResponse("Duplicate bouquet reference")
+            return result
+        except InvalidResponse as err:
+            raise ResponseError("Invalid bouquet list") from err
+
+    async def async_get_services(self, bouquet: str) -> tuple[dict[str, Any], ...]:
+        """Read the services belonging to a selected bouquet."""
+        try:
+            return parse_items(await self._get(SERVICES, {"sRef": bouquet}), "services")
+        except InvalidResponse as err:
+            raise ResponseError("Invalid service list") from err
+
+    async def async_get_bouquet_epg(self, bouquet: str, start: int) -> tuple[dict[str, Any], ...]:
+        """Read the verified two-hour bouquet EPG window."""
+        try:
+            return parse_items(
+                await self._get(EPG_MULTI, {"bRef": bouquet, "time": str(start), "endTime": "120"}),
+                "events",
+            )
+        except InvalidResponse as err:
+            raise ResponseError("Invalid bouquet EPG") from err
+
     async def async_create_epg_timer(self, service: str, event_id: int) -> str:
         """Create an EPG timer and require an explicit success response."""
-        payload = await self._get(TIMER_ADD_BY_EVENT, {"sRef": service, "eventid": str(event_id)})
+        return await self._timer_write(TIMER_ADD_BY_EVENT, {"sRef": service, "eventid": str(event_id)})
+
+    async def _timer_write(self, path: str, params: dict[str, str]) -> str:
+        """Require an explicit receiver result for a timer mutation."""
+        payload = await self._get(path, params)
         if payload.get("result") is not True:
-            raise ResponseError("Receiver did not confirm timer creation")
+            raise ResponseError("Receiver did not confirm timer operation")
         message = payload.get("message")
         if not isinstance(message, str):
             raise ResponseError("Receiver returned an invalid timer response")
         return message
+
+    async def async_create_manual_timer(self, service: str, begin: int, end: int, name: str) -> str:
+        """Create a disabled, non-repeating manual timer."""
+        return await self._timer_write(TIMER_ADD, {
+            "sRef": service, "begin": str(begin), "end": str(end),
+            "name": name, "disabled": "1",
+        })
+
+    async def async_change_timer_state(self, action: str, service: str, begin: int, end: int) -> str:
+        """Toggle or delete a uniquely identified timer."""
+        if action not in ("toggle", "delete"):
+            raise ValueError("Invalid timer action")
+        return await self._timer_write(
+            TIMER_TOGGLE if action == "toggle" else TIMER_DELETE,
+            {"sRef": service, "begin": str(begin), "end": str(end)},
+        )
 
     async def async_get_snapshot(self) -> ReceiverData:
         """Fetch both lists as one snapshot."""

@@ -1,0 +1,63 @@
+meta {
+  name: Toggle manual timer
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{receiver_url}}/api/timertogglestatus?sRef={{test_service_ref}}&begin={{test_begin}}&end={{test_end}}
+  body: none
+  auth: none
+}
+
+params:query {
+  sRef: {{test_service_ref}}
+  begin: {{test_begin}}
+  end: {{test_end}}
+}
+
+vars:pre-request {
+  test_service_ref: 1:0:16:3401:3ED:1:FFFF01E2:0:0:0:
+  test_begin: 1796674440
+  test_end: 1796674740
+  test_name: VU-MANAGER-TEST-202611302014-EDITED
+  confirm: 
+}
+
+script:pre-request {
+  bru.runner.skipRequest();
+  if (bru.getRequestVar("confirm") !== "TOGGLE_MANUAL_TEST") {
+    throw new Error("Set confirm to TOGGLE_MANUAL_TEST only for this isolated test.");
+  }
+  const service = bru.getRequestVar("test_service_ref");
+  const begin = String(bru.getRequestVar("test_begin") ?? "");
+  const end = String(bru.getRequestVar("test_end") ?? "");
+  const name = bru.getRequestVar("test_name");
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof service !== "string" || !service.trim() || !/^\d+$/.test(begin) ||
+      !/^\d+$/.test(end) || !Number.isSafeInteger(Number(begin)) || !Number.isSafeInteger(Number(end)) ||
+      Number(begin) < now + 86400 || Number(begin) > now + 30 * 86400 ||
+      Number(end) <= Number(begin) || Number(end) - Number(begin) > 1800 ||
+      typeof name !== "string" || !/^VU-MANAGER-TEST-[A-Za-z0-9-]{1,40}$/.test(name)) {
+    throw new Error("Provide an isolated test timer name, service and future time range.");
+  }
+  bru.setVar("test_service_ref", service);
+  bru.setVar("test_begin", begin);
+  bru.setVar("test_end", end);
+  bru.setVar("test_name", name);
+}
+
+tests {
+  test("HTTP status is successful", function () { expect(res.status).to.equal(200); });
+  test("Receiver reports successful toggle", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body).to.have.property("result", true);
+    expect(body).to.have.property("message").that.is.a("string");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  followRedirects: false
+}

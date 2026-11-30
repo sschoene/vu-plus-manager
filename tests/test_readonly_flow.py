@@ -103,3 +103,56 @@ async def test_readonly_receiver_flow(hass, hass_ws_client, aiohttp_server):
     assert not result["result"]["capabilities"]["autotimer"]["available"]
     assert set(calls) == {"/api/timerlist", "/api/movielist", "/api/epgsearch"}
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_epg_browse_against_local_receiver(hass, hass_ws_client, aiohttp_server):
+    """Read bouquet services and a window through the full integration path."""
+    async def timers(_request):
+        return web.json_response({"timers": []})
+
+    async def movies(_request):
+        return web.json_response({"movies": []})
+
+    async def bouquets(request):
+        assert request.query["stype"] == "tv"
+        return web.json_response({"bouquets": [["bouquet:", "Test bouquet"]]})
+
+    async def services(request):
+        assert request.query["sRef"] == "bouquet:"
+        return web.json_response({"services": [{"servicereference": "service:", "servicename": "Station"}]})
+
+    async def epg(request):
+        assert request.query["bRef"] == "bouquet:"
+        assert request.query["endTime"] == "120"
+        start = int(request.query["time"])
+        return web.json_response({"events": [{
+            "id": 42, "sref": "service:", "title": "Test",
+            "begin_timestamp": start, "duration_sec": 600,
+        }]})
+
+    app = web.Application()
+    app.router.add_get("/api/timerlist", timers)
+    app.router.add_get("/api/movielist", movies)
+    app.router.add_get("/api/bouquets", bouquets)
+    app.router.add_get("/api/getservices", services)
+    app.router.add_get("/api/epgmulti", epg)
+    server = await aiohttp_server(app)
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER},
+        data={CONF_HOST: "127.0.0.1", CONF_SCHEME: "http", CONF_PORT: server.port},
+    )
+    entry = flow["result"]
+    await hass.async_block_till_done()
+    ws = await hass_ws_client()
+    await ws.send_json_auto_id({"type": f"{DOMAIN}/epg/bouquets", "entry_id": entry.entry_id, "kind": "tv"})
+    assert (await ws.receive_json())["result"]["bouquets"][0]["ref"] == "bouquet:"
+    await ws.send_json_auto_id({
+        "type": f"{DOMAIN}/epg/browse", "entry_id": entry.entry_id,
+        "kind": "tv", "bouquet": "bouquet:", "day_offset": 1,
+    })
+    result = await ws.receive_json()
+    assert result["success"]
+    assert result["result"]["events"][0]["timer_status"] == "none"
+    assert result["result"]["end"] - result["result"]["start"] == 7200
+    assert await hass.config_entries.async_unload(entry.entry_id)

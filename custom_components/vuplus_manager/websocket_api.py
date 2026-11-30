@@ -1,19 +1,152 @@
 """Authenticated receiver status and guarded timer API."""
 
+from collections import Counter
+import hashlib
+import hmac
+import json
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
-from .const import CAPABILITIES, CONF_ENABLE_EPG_TIMER_CREATE, DOMAIN
+from .const import CAPABILITIES, CONF_ENABLE_EPG_TIMER_CREATE, CONF_ENABLE_TIMER_MANAGEMENT, DOMAIN
 from .client import ApiError, OpenWebifError
 from .coordinator import VuPlusCoordinator
-from .epg import parse_event
+from .epg import parse_event, parse_integer, parse_named_reference
 from .models import InvalidResponse
 from .recordings import filter_recordings
-from .timers import match_timer_status
+from .timers import actionable_timer, local_timer_timestamp, match_timer_status, parse_timer
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/timers/list",
+        vol.Required("entry_id"): str,
+        vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
+        vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+    }
+)
+@callback
+def websocket_timers_list(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return bounded, path-free timer metadata with snapshot freshness."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    try:
+        timers = [parse_timer(item) for item in coordinator.data.timers]
+    except InvalidResponse:
+        connection.send_error(msg["id"], "timers_error", "The timer list is invalid.")
+        return
+    can_manage = (
+        coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is True
+        and connection.user is not None and connection.user.is_admin
+        and coordinator.last_update_success
+    )
+    if can_manage:
+        now = int(dt_util.utcnow().timestamp())
+        identities = [actionable_timer(item, now) for item in coordinator.data.timers]
+        counts = Counter(_raw_timer_key(item) for item in coordinator.data.timers)
+        for timer, identity in zip(timers, identities, strict=True):
+            if identity is None:
+                continue
+            key = _timer_key(identity)
+            if counts[key] == 1 and key not in coordinator.uncertain_timer_operations:
+                timer["action_token"] = _timer_action_token(coordinator, identity)
+    offset = msg["offset"]
+    connection.send_result(msg["id"], {
+        "timers": timers[offset : offset + msg["limit"]],
+        "total": len(timers),
+        "offset": offset,
+        "stale": not coordinator.last_update_success,
+        "last_success": coordinator.last_success.isoformat() if coordinator.last_success else None,
+        "management_available": can_manage,
+    })
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/epg/bouquets",
+    vol.Required("entry_id"): str,
+    vol.Required("kind"): vol.In(("tv",)),
+})
+@websocket_api.async_response
+async def websocket_epg_bouquets(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """List receiver bouquets for the chosen service kind."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    try:
+        bouquets = await coordinator.client.async_get_bouquets(msg["kind"])
+    except OpenWebifError:
+        connection.send_error(msg["id"], "bouquets_error", "Could not load receiver bouquets.")
+        return
+    if bouquets:
+        coordinator.bouquets_supported = True
+    connection.send_result(msg["id"], {"bouquets": bouquets})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/epg/browse",
+    vol.Required("entry_id"): str,
+    vol.Required("kind"): vol.In(("tv",)),
+    vol.Required("bouquet"): vol.All(str, vol.Length(min=1, max=512)),
+    vol.Required("day_offset"): vol.In((0, 1)),
+})
+@websocket_api.async_response
+async def websocket_epg_browse(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Read a verified two-hour EPG window for a receiver bouquet."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    if type(msg["day_offset"]) is not int:
+        connection.send_error(msg["id"], "invalid_window", "Invalid EPG window.")
+        return
+    start = int(dt_util.utcnow().timestamp()) + msg["day_offset"] * 86400
+    end = start + 7200
+    try:
+        bouquets = await coordinator.client.async_get_bouquets(msg["kind"])
+        if not any(item["ref"] == msg["bouquet"] for item in bouquets):
+            connection.send_error(msg["id"], "invalid_bouquet", "The selected bouquet is not available.")
+            return
+        raw_services = await coordinator.client.async_get_services(msg["bouquet"])
+        services = [parse_named_reference(item.get("servicereference"), item.get("servicename")) for item in raw_services]
+        refs = {item["ref"] for item in services}
+        events = [parse_event(item) for item in await coordinator.client.async_get_bouquet_epg(msg["bouquet"], start)]
+        if any(event["sref"] not in refs for event in events):
+            raise InvalidResponse("EPG contains an unknown service")
+    except (OpenWebifError, InvalidResponse):
+        connection.send_error(msg["id"], "browse_error", "Could not load the bouquet EPG.")
+        return
+    stale = not coordinator.last_update_success
+    if events:
+        coordinator.timed_epg_supported = True
+    connection.send_result(msg["id"], {
+        "services": services,
+        "events": [
+            {**event, "timer_status": "unknown" if stale else match_timer_status(event, coordinator.data.timers)}
+            for event in events
+            if event["begin_timestamp"] < end and event["end_timestamp"] > start
+        ],
+        "start": start,
+        "end": end,
+        "timers_stale": stale,
+        "timer_create_available": (
+            coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
+            and connection.user is not None
+            and connection.user.is_admin
+        ),
+    })
 
 
 @websocket_api.websocket_command(
@@ -26,6 +159,17 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     if coordinator is None:
         connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
         return
+    available = set()
+    if coordinator.epg_search_supported:
+        available.add("epg_search")
+    if coordinator.bouquets_supported:
+        available.add("bouquets")
+    if coordinator.timed_epg_supported:
+        available.add("timed_epg")
+    if coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True:
+        available.add("timer_create")
+    if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is True:
+        available.update(("manual_timer_create", "timer_toggle", "timer_delete"))
     connection.send_result(
         msg["id"],
         {
@@ -34,21 +178,201 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
             "stale": not coordinator.last_update_success,
             "capabilities": {
                 name: {
-                    "available": (
-                        (name == "epg_search" and coordinator.epg_search_supported)
-                        or (name == "timer_create" and coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True)
-                    ),
-                    "reason": (
-                        None
-                        if (name == "epg_search" and coordinator.epg_search_supported)
-                        or (name == "timer_create" and coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True)
-                        else "Not yet verified on this receiver."
-                    ),
+                    "available": name in available,
+                    "reason": None if name in available else "Not enabled or not verified on this receiver.",
                 }
                 for name in CAPABILITIES
             },
         },
     )
+
+
+def _timer_key(identity: dict[str, Any]) -> tuple[str, int, int]:
+    return identity["sref"].rstrip(":"), identity["begin"], identity["end"]
+
+
+def _timer_action_token(coordinator: VuPlusCoordinator, identity: dict[str, Any]) -> str:
+    payload = json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    return hmac.new(coordinator.timer_action_secret, payload, hashlib.sha256).hexdigest()
+
+
+def _raw_timer_key(item: dict[str, Any]) -> tuple[str, int, int] | None:
+    service = item.get("serviceref")
+    begin, end = parse_integer(item.get("begin")), parse_integer(item.get("end"))
+    if not isinstance(service, str) or not service.rstrip(":") or begin is None or end is None:
+        return None
+    return service.rstrip(":"), begin, end
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/timer/manage",
+    vol.Required("entry_id"): str,
+    vol.Required("action"): vol.In(("toggle", "delete")),
+    vol.Required("token"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
+    vol.Required("confirm"): vol.All(bool, vol.In((True,))),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_timer_manage(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Mutate only a uniquely matched future, non-repeating manual timer."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    async with coordinator.timer_create_lock:
+        if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is not True:
+            connection.send_error(msg["id"], "timer_unavailable", "Timer management is not enabled.")
+            return
+        if not coordinator.last_update_success:
+            connection.send_error(msg["id"], "timer_stale", "Receiver data is stale.")
+            return
+        try:
+            before = await coordinator.client.async_get_timers()
+        except OpenWebifError:
+            connection.send_error(msg["id"], "timer_check_failed", "Could not read the current timer list.")
+            return
+        now = int(dt_util.utcnow().timestamp())
+        identities = [identity for item in before if (identity := actionable_timer(item, now)) is not None
+                      and hmac.compare_digest(_timer_action_token(coordinator, identity), msg["token"])]
+        if len(identities) != 1:
+            connection.send_error(msg["id"], "timer_changed", "The timer changed or is not eligible.")
+            return
+        identity = identities[0]
+        key = _timer_key(identity)
+        if sum(_raw_timer_key(item) == key for item in before) != 1:
+            connection.send_error(msg["id"], "timer_changed", "The timer identity is ambiguous.")
+            return
+        if key in coordinator.uncertain_timer_operations:
+            connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
+            return
+        if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is not True:
+            connection.send_error(msg["id"], "timer_unavailable", "Timer management is not enabled.")
+            return
+        coordinator.uncertain_timer_operations.add(key)
+        error: OpenWebifError | None = None
+        try:
+            await coordinator.client.async_change_timer_state(msg["action"], identity["sref"], identity["begin"], identity["end"])
+        except OpenWebifError as err:
+            error = err
+        await coordinator.async_refresh()
+        after = [item for item in coordinator.data.timers if _raw_timer_key(item) == key] if coordinator.last_update_success else None
+        if isinstance(error, ApiError) and after is not None and len(after) == 1 and actionable_timer(after[0], int(dt_util.utcnow().timestamp())) == identity:
+            coordinator.uncertain_timer_operations.discard(key)
+            connection.send_error(msg["id"], "timer_rejected", str(error))
+            return
+        expected = {**identity, "disabled": 1 - identity["disabled"]}
+        verified = (
+            after is not None
+            and (not after if msg["action"] == "delete" else
+                 len(after) == 1 and actionable_timer(after[0], int(dt_util.utcnow().timestamp())) == expected)
+        )
+        if error is not None or not verified:
+            connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
+            return
+        coordinator.uncertain_timer_operations.discard(key)
+        connection.send_result(msg["id"], {"outcome": "deleted" if msg["action"] == "delete" else "toggled"})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/timer/manual_create",
+    vol.Required("entry_id"): str,
+    vol.Required("bouquet"): vol.All(str, vol.Length(min=1, max=512)),
+    vol.Required("sref"): vol.All(str, vol.Length(min=1, max=512)),
+    vol.Required("name"): vol.All(str, vol.Strip, vol.Length(min=1, max=200)),
+    vol.Required("begin"): vol.All(str, vol.Length(min=16, max=16)),
+    vol.Required("end"): vol.All(str, vol.Length(min=16, max=16)),
+    vol.Required("confirm"): vol.All(bool, vol.In((True,))),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_manual_timer_create(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Create a disabled timer for a verified TV service and local interval."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    timezone_name = hass.config.time_zone
+    try:
+        zone = ZoneInfo(timezone_name)
+        begin = local_timer_timestamp(msg["begin"], zone)
+        end = local_timer_timestamp(msg["end"], zone)
+    except (ValueError, ZoneInfoNotFoundError, OverflowError):
+        connection.send_error(msg["id"], "invalid_time", "Use valid, unambiguous local times.")
+        return
+    if begin <= int(dt_util.utcnow().timestamp()) + 60 or end <= begin:
+        connection.send_error(msg["id"], "invalid_time", "Choose a future start and a later end.")
+        return
+    identity = {"sref": msg["sref"], "begin": begin, "end": end}
+    key = _timer_key(identity)
+    async with coordinator.timer_create_lock:
+        if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is not True:
+            connection.send_error(msg["id"], "timer_unavailable", "Timer management is not enabled.")
+            return
+        if any(
+            other[0] == key[0] and begin < other[2] and end > other[1]
+            for other in coordinator.uncertain_timer_operations
+        ) or any(service == key[0] for service, _ in coordinator.uncertain_timer_creations):
+            connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
+            return
+        if not coordinator.last_update_success:
+            connection.send_error(msg["id"], "timer_stale", "Receiver data is stale.")
+            return
+        try:
+            bouquets = await coordinator.client.async_get_bouquets("tv")
+            if not any(item["ref"] == msg["bouquet"] for item in bouquets):
+                connection.send_error(msg["id"], "invalid_service", "The bouquet is no longer available.")
+                return
+            services = await coordinator.client.async_get_services(msg["bouquet"])
+            parsed = [parse_named_reference(item.get("servicereference"), item.get("servicename")) for item in services]
+            if sum(item["ref"] == msg["sref"] for item in parsed) != 1:
+                connection.send_error(msg["id"], "invalid_service", "The service is no longer uniquely available.")
+                return
+            timers = await coordinator.client.async_get_timers()
+        except (OpenWebifError, InvalidResponse):
+            connection.send_error(msg["id"], "timer_check_failed", "Could not verify services and timers.")
+            return
+        for item in timers:
+            other_key = _raw_timer_key(item)
+            if other_key is None or other_key[2] <= other_key[1]:
+                connection.send_error(msg["id"], "timer_check_failed", "The timer list contains an unknown identity.")
+                return
+            if other_key[0] != key[0]:
+                continue
+            repeated = item.get("repeated")
+            if not (repeated is False or parse_integer(repeated) == 0):
+                connection.send_error(msg["id"], "timer_unknown", "A repeating timer exists for this service.")
+                return
+            if begin < other_key[2] and end > other_key[1]:
+                connection.send_error(msg["id"], "timer_exists", "A timer overlaps this service and interval.")
+                return
+        if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is not True:
+            connection.send_error(msg["id"], "timer_unavailable", "Timer management is not enabled.")
+            return
+        if timezone_name != hass.config.time_zone or begin <= int(dt_util.utcnow().timestamp()) + 60:
+            connection.send_error(msg["id"], "invalid_time", "Choose a future start and a later end.")
+            return
+        coordinator.uncertain_timer_operations.add(key)
+        error: OpenWebifError | None = None
+        try:
+            await coordinator.client.async_create_manual_timer(msg["sref"], begin, end, msg["name"])
+        except OpenWebifError as err:
+            error = err
+        await coordinator.async_refresh()
+        matches = [item for item in coordinator.data.timers if _raw_timer_key(item) == key] if coordinator.last_update_success else None
+        if isinstance(error, ApiError) and matches == []:
+            coordinator.uncertain_timer_operations.discard(key)
+            connection.send_error(msg["id"], "timer_rejected", str(error))
+            return
+        expected = {**identity, "name": msg["name"], "disabled": 1}
+        if error is not None or matches is None or len(matches) != 1 or actionable_timer(matches[0], int(dt_util.utcnow().timestamp())) != expected:
+            connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
+            return
+        coordinator.uncertain_timer_operations.discard(key)
+        connection.send_result(msg["id"], {"outcome": "created_disabled"})
 
 
 @websocket_api.websocket_command(
@@ -159,6 +483,14 @@ async def websocket_timer_create(
             connection.send_error(msg["id"], "timer_check_failed", "Could not verify the current EPG and timers.")
             return
         status = match_timer_status(event, timers)
+        if any(
+            other[0] == timer_key[0]
+            and event["begin_timestamp"] < other[2]
+            and event["end_timestamp"] > other[1]
+            for other in coordinator.uncertain_timer_operations
+        ):
+            connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
+            return
         if status != "none":
             code = "timer_unknown" if status == "unknown" else "timer_exists"
             connection.send_error(msg["id"], code, "Timer status is unknown." if status == "unknown" else "A timer already exists for this event.")
@@ -241,5 +573,10 @@ def async_register_commands(hass: HomeAssistant) -> None:
     """Register status commands once for the integration."""
     websocket_api.async_register_command(hass, websocket_status)
     websocket_api.async_register_command(hass, websocket_epg_search)
+    websocket_api.async_register_command(hass, websocket_epg_bouquets)
+    websocket_api.async_register_command(hass, websocket_epg_browse)
     websocket_api.async_register_command(hass, websocket_timer_create)
+    websocket_api.async_register_command(hass, websocket_manual_timer_create)
+    websocket_api.async_register_command(hass, websocket_timer_manage)
+    websocket_api.async_register_command(hass, websocket_timers_list)
     websocket_api.async_register_command(hass, websocket_recordings_list)

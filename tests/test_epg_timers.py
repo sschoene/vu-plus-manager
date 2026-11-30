@@ -1,10 +1,11 @@
 """Tests for parsing EPG search results and matching receiver timers."""
 
 import pytest
+from zoneinfo import ZoneInfo
 
 from custom_components.vuplus_manager.epg import parse_event
 from custom_components.vuplus_manager.models import InvalidResponse
-from custom_components.vuplus_manager.timers import match_timer_status
+from custom_components.vuplus_manager.timers import local_timer_timestamp, match_timer_status, parse_timer
 
 
 @pytest.fixture
@@ -27,12 +28,22 @@ def test_event_times_use_unix_seconds(event):
     assert event["end_timestamp"] == 1792895400
 
 
+def test_manual_times_reject_dst_gaps_and_folds():
+    """Do not silently shift nonexistent or ambiguous local times."""
+    zone = ZoneInfo("Europe/Berlin")
+    assert local_timer_timestamp("2026-03-29T01:30", zone) == 1774744200
+    for value in ("2026-03-29T02:30", "2026-10-25T02:30", "2026-02-30T12:00", "2026-03-29T01:30Z"):
+        with pytest.raises(ValueError):
+            local_timer_timestamp(value, zone)
+
+
 @pytest.mark.parametrize(
     "change",
     [
         {"id": None},
         {"begin_timestamp": "not a timestamp"},
         {"duration_sec": 0},
+        {"begin_timestamp": 8640000000000},
         {"sref": ":"},
         {"shortdesc": []},
     ],
@@ -69,3 +80,29 @@ def test_unusable_timer_data_is_unknown_not_none(event):
     assert match_timer_status(event, ({"serviceref": event["sref"], "eit": 99},)) == "unknown"
     assert match_timer_status(event, ({"serviceref": event["sref"], "eit": 42},)) == "unknown"
     assert match_timer_status(event, ({"eit": 42, "disabled": 0},)) == "unknown"
+
+
+def test_timer_display_fields_are_safe_and_preserve_unknowns():
+    """Expose display metadata without receiver paths or assumed repeat semantics."""
+    timer = parse_timer({
+        "name": "Test", "servicename": "Station", "begin": "100", "end": 200,
+        "disabled": 0, "repeated": False, "filename": "/private/file.ts",
+        "dirname": "/private", "serviceref": "private-reference",
+    })
+    assert timer == {
+        "title": "Test", "service": "Station", "begin": 100, "end": 200,
+        "enabled": True, "repeat": "none",
+    }
+    assert parse_timer({"disabled": 2, "repeated": 4})["enabled"] is None
+    assert parse_timer({"repeated": 4})["repeat"] == "unknown"
+    assert parse_timer({})["begin"] is None
+
+
+@pytest.mark.parametrize("item", [
+    {"name": []}, {"servicename": 1}, {"begin": True}, {"end": "bad"},
+    {"begin": 200, "end": 100}, {"begin": 8640000000001},
+])
+def test_invalid_timer_display_fields_are_rejected(item):
+    """Report malformed receiver data instead of hiding it or crashing the UI."""
+    with pytest.raises(InvalidResponse):
+        parse_timer(item)

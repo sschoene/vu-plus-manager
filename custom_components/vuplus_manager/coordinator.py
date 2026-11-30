@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime
 import logging
+import secrets
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -26,8 +27,12 @@ class VuPlusCoordinator(DataUpdateCoordinator[ReceiverData]):
         self.client = client
         self.last_success: datetime | None = None
         self.epg_search_supported = False
+        self.bouquets_supported = False
+        self.timed_epg_supported = False
         self.timer_create_lock = asyncio.Lock()
         self.uncertain_timer_creations: set[tuple[str, int]] = set()
+        self.uncertain_timer_operations: set[tuple[str, int, int]] = set()
+        self.timer_action_secret = secrets.token_bytes(32)
 
     async def _async_update_data(self) -> ReceiverData:
         """Fetch current receiver data or make the failure visible to HA."""

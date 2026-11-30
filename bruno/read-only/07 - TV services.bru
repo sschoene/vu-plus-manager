@@ -1,0 +1,31 @@
+meta {
+  name: TV services
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{receiver_url}}/api/getallservices?type=tv
+  body: none
+  auth: none
+}
+
+params:query {
+  type: tv
+}
+
+settings {
+  encodeUrl: true
+  followRedirects: false
+}
+
+tests {
+  test("HTTP status is successful", function () {
+    expect(res.status).to.equal(200);
+  });
+  test("Services are returned as an array", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body.result).not.to.equal(false);
+    expect(body).to.have.property("services").that.is.an("array");
+  });
+}

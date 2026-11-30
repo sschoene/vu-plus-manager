@@ -1,0 +1,43 @@
+meta {
+  name: Service EPG
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{receiver_url}}/api/epgservice?sRef={{browse_service_ref}}
+  body: none
+  auth: none
+}
+
+params:query {
+  sRef: {{browse_service_ref}}
+}
+
+vars:pre-request {
+  browse_service_ref: 1:0:16:3401:3ED:1:FFFF01E2:0:0:0:
+}
+
+script:pre-request {
+  const service = bru.getRequestVar("browse_service_ref");
+  if (typeof service !== "string" || !service.trim()) {
+    throw new Error("Set browse_service_ref to a service from the read-only services response.");
+  }
+  bru.setVar("browse_service_ref", service);
+}
+
+settings {
+  encodeUrl: true
+  followRedirects: false
+}
+
+tests {
+  test("HTTP status is successful", function () {
+    expect(res.status).to.equal(200);
+  });
+  test("EPG events are returned as an array", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body.result).not.to.equal(false);
+    expect(body).to.have.property("events").that.is.an("array");
+  });
+}

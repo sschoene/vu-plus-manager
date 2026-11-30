@@ -31,6 +31,10 @@ Do not record credentials, tokens, private addresses, or private program data.
 | Default recording list | User-supplied response parsed successfully; HTTP status and authentication not recorded |
 | EPG search | User-supplied response parsed successfully; HTTP status and authentication not recorded |
 | Timer-list response | User supplied an empty list and a post-create list with one test timer |
+| Timer-list dashboard view | Automated tests only; actual Home Assistant display not verified |
+| TV bouquet, services and time-window EPG | User reports HTTP 200; supplied JSON has valid services and matching EPG events for current and +24-hour two-hour windows |
+| Radio bouquet and EPG | User reports HTTP 200; supplied service list is populated but the EPG is empty, so populated radio event behavior is not verified |
+| New bouquet navigation card | Simulated-browser and automated checks only; not verified on the Home Assistant test instance |
 | EPG timer matching | The supplied test timer matches the selected event by service and event ID |
 | Status display | User reports success |
 | Desktop dashboard card | User reports success |
@@ -74,6 +78,27 @@ the operation, result, cleanup, and receiver behavior without sensitive data.
 The integration's opt-in timer creation path and dashboard still require a
 separately approved, isolated end-to-end test on Home Assistant and the
 receiver; Phase 2 device acceptance remains open.
+
+The user has separately approved personally testing isolated manual creation,
+editing, toggling and a disabled recurring timer. Candidate Bruno requests
+have been prepared. The user reports HTTP 200 for manual creation and supplied
+a response with `result: true`. A refreshed timer list confirms the matching
+identity, interval and disabled state. The user also reports HTTP 200 and
+supplied `result: true` for a name edit. A refreshed list shows the new name,
+unchanged service and interval, and disabled state. The user reports HTTP 200
+for both toggles; responses report success, and refreshed lists show the test
+timer enabled and then disabled again. The user reports HTTP 200 and supplied
+`result: true` for deletion; a refreshed list confirms cleanup. For a separate
+recurring timer, the user reports HTTP 200 and supplied `result: true`; a
+refreshed list confirms the matching identity, `repeated: 1` and disabled
+state. The user reports HTTP 200 for its deletion and supplied a successful
+response; the refreshed list confirms cleanup. Weekday semantics remain
+unconfirmed.
+
+The integration now implements opt-in manual creation, toggle and deletion
+with administrator checks. The user-executed Bruno probes do not validate the
+Home Assistant workflow; test it separately with an explicitly approved,
+isolated timer and verify cleanup before production use.
 
 The user supplied read-only JSON responses on 2026-11-30. These were checked
 locally without reproducing personal data in this document. The initial timer

@@ -1,0 +1,46 @@
+meta {
+  name: Radio bouquet EPG
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{receiver_url}}/api/epgmulti?bRef={{browse_bouquet_ref}}&time={{browse_start}}&endTime=120
+  body: none
+  auth: none
+}
+
+params:query {
+  bRef: {{browse_bouquet_ref}}
+  time: {{browse_start}}
+  endTime: 120
+}
+
+vars:pre-request {
+  browse_bouquet_ref: 1:7:2:0:0:0:0:0:0:0:FROM BOUQUET "userbouquet.favourites.radio" ORDER BY bouquet
+}
+
+script:pre-request {
+  const bouquet = bru.getRequestVar("browse_bouquet_ref");
+  if (typeof bouquet !== "string" || !bouquet.trim()) {
+    throw new Error("Set browse_bouquet_ref to a radio bouquet from the read-only bouquets response.");
+  }
+  bru.setVar("browse_bouquet_ref", bouquet);
+  bru.setVar("browse_start", String(Math.floor(Date.now() / 1000)));
+}
+
+settings {
+  encodeUrl: true
+  followRedirects: false
+}
+
+tests {
+  test("HTTP status is successful", function () {
+    expect(res.status).to.equal(200);
+  });
+  test("EPG events are returned as an array", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body.result).not.to.equal(false);
+    expect(body).to.have.property("events").that.is.an("array");
+  });
+}

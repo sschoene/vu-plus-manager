@@ -5,6 +5,7 @@ from datetime import timedelta
 DOMAIN = "vuplus_manager"
 CONF_SCHEME = "scheme"
 CONF_ENABLE_EPG_TIMER_CREATE = "enable_epg_timer_create"
+CONF_ENABLE_TIMER_MANAGEMENT = "enable_timer_management"
 DEFAULT_PORT = 80
 DEFAULT_TIMEOUT = 15
 UPDATE_INTERVAL = timedelta(minutes=5)
@@ -12,13 +13,21 @@ UPDATE_INTERVAL = timedelta(minutes=5)
 TIMER_LIST = "/api/timerlist"
 MOVIE_LIST = "/api/movielist"
 EPG_SEARCH = "/api/epgsearch"
+BOUQUETS = "/api/bouquets"
+SERVICES = "/api/getservices"
+EPG_MULTI = "/api/epgmulti"
 TIMER_ADD_BY_EVENT = "/api/timeraddbyeventid"
+TIMER_ADD = "/api/timeradd"
+TIMER_TOGGLE = "/api/timertogglestatus"
+TIMER_DELETE = "/api/timerdelete"
 
 CAPABILITIES = (
     "epg_search",
     "bouquets",
     "timed_epg",
     "timer_create",
+    "manual_timer_create",
+    "timer_toggle",
     "timer_edit",
     "timer_delete",
     "recording_folders",

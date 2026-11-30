@@ -19,6 +19,11 @@ EVENT = {
     "id": 42, "sref": "service:", "title": "Test",
     "begin_timestamp": 4102444800, "duration_sec": 3600,
 }
+MANUAL = {
+    "serviceref": "service:", "servicename": "Station", "name": "Manual",
+    "begin": 4102444800, "end": 4102448400, "disabled": 1,
+    "state": 3, "repeated": 0, "cancelled": False, "eit": 0, "justplay": 0,
+}
 TIMER = {
     "serviceref": "service:", "eit": 42, "disabled": 0,
     "begin": 4102444500, "end": 4102449000,
@@ -29,6 +34,228 @@ REQUEST = {
     "begin_timestamp": 4102444800, "end_timestamp": 4102448400,
     "confirm": True,
 }
+
+
+@pytest.mark.asyncio
+async def test_manual_timer_actions_are_guarded_and_verified(hass, hass_ws_client, hass_read_only_access_token):
+    """Expose actions only to opted-in admins and recheck identity before writes."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    timers = [MANUAL.copy()]
+
+    async def snapshot():
+        return ReceiverData(tuple(timers), ())
+
+    async def get_timers():
+        return tuple(timers)
+
+    async def change(action, service, begin, end):
+        assert (service, begin, end) == ("service:", MANUAL["begin"], MANUAL["end"])
+        if action == "delete":
+            timers.clear()
+        else:
+            timers[0].update(disabled=0, state=0)
+        return "OK"
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", side_effect=snapshot),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", side_effect=get_timers),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_change_timer_state", side_effect=change) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        user_ws = await hass_ws_client(access_token=hass_read_only_access_token)
+        request = {"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id}
+        await ws.send_json_auto_id(request.copy())
+        assert "action_token" not in (await ws.receive_json())["result"]["timers"][0]
+        hass.config_entries.async_update_entry(entry, options={"enable_timer_management": True})
+        await user_ws.send_json_auto_id(request.copy())
+        assert "action_token" not in (await user_ws.receive_json())["result"]["timers"][0]
+        await ws.send_json_auto_id(request.copy())
+        timer = (await ws.receive_json())["result"]["timers"][0]
+        token = timer["action_token"]
+        assert "service:" not in str(timer)
+        action = {"type": f"{DOMAIN}/timer/manage", "entry_id": entry.entry_id,
+                  "action": "toggle", "token": token, "confirm": True}
+        await user_ws.send_json_auto_id(action.copy())
+        assert not (await user_ws.receive_json())["success"]
+        await ws.send_json_auto_id({**action, "confirm": False})
+        assert not (await ws.receive_json())["success"]
+        await ws.send_json_auto_id({**action, "token": "0" * 64})
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        write.assert_not_awaited()
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["result"]["outcome"] == "toggled"
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        await ws.send_json_auto_id(request.copy())
+        token = (await ws.receive_json())["result"]["timers"][0]["action_token"]
+        await ws.send_json_auto_id({**action, "action": "delete", "token": token})
+        assert (await ws.receive_json())["result"]["outcome"] == "deleted"
+        assert not timers
+        assert write.await_count == 2
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_timer_manage_blocks_ambiguous_and_uncertain_writes(hass, hass_ws_client):
+    """Reject duplicate or repeating timers and never retry an uncertain toggle."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    timers = [MANUAL.copy()]
+
+    async def snapshot():
+        return ReceiverData(tuple(timers), ())
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", side_effect=snapshot),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", side_effect=lambda: tuple(timers)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_change_timer_state",
+              new_callable=AsyncMock, side_effect=ConnectionError("timeout")) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        token = (await ws.receive_json())["result"]["timers"][0]["action_token"]
+        action = {"type": f"{DOMAIN}/timer/manage", "entry_id": entry.entry_id,
+                  "action": "toggle", "token": token, "confirm": True}
+        timers.append(MANUAL.copy())
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        timers.pop()
+        timers[0]["repeated"] = 1
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        timers[0]["repeated"] = 0
+        timers[0]["state"] = 2
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        timers[0]["state"] = 3
+        timers[0]["eit"] = 42
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        timers[0]["eit"] = 0
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_reported_success_without_state_change_is_uncertain(hass, hass_ws_client):
+    """A positive response is not enough to claim a toggle succeeded."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData((MANUAL,), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              new_callable=AsyncMock, return_value=(MANUAL,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_change_timer_state",
+              new_callable=AsyncMock, return_value="OK") as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        token = (await ws.receive_json())["result"]["timers"][0]["action_token"]
+        action = {"type": f"{DOMAIN}/timer/manage", "entry_id": entry.entry_id,
+                  "action": "toggle", "token": token, "confirm": True}
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        await ws.send_json_auto_id(action.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_manual_create_validates_service_and_verifies_disabled_timer(hass, hass_ws_client, hass_read_only_access_token):
+    """Create only for a current TV service and confirm the receiver's resulting state."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    await hass.config.async_set_time_zone("UTC")
+    timers = []
+
+    async def snapshot():
+        return ReceiverData(tuple(timers), ())
+
+    async def create(service, begin, end, name):
+        timers.append({**MANUAL, "serviceref": service, "begin": begin, "end": end, "name": name})
+        return "OK"
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", side_effect=snapshot),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", side_effect=lambda: tuple(timers)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock,
+              return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock,
+              return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_manual_timer", side_effect=create) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        user_ws = await hass_ws_client(access_token=hass_read_only_access_token)
+        request = {"type": f"{DOMAIN}/timer/manual_create", "entry_id": entry.entry_id,
+                   "bouquet": "bouquet:", "sref": "service:", "name": "Manual",
+                   "begin": "2100-01-01T00:00", "end": "2100-01-01T01:00", "confirm": True}
+        await user_ws.send_json_auto_id(request.copy())
+        assert not (await user_ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "confirm": False})
+        assert not (await ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "sref": "unknown:"})
+        assert (await ws.receive_json())["error"]["code"] == "invalid_service"
+        await ws.send_json_auto_id({**request, "end": request["begin"]})
+        assert (await ws.receive_json())["error"]["code"] == "invalid_time"
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["result"]["outcome"] == "created_disabled"
+        assert timers[0]["disabled"] == 1
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_exists"
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_manual_creation_uncertainty_blocks_overlapping_retry(hass, hass_ws_client):
+    """Prevent overlapping retries after a timeout even if the end changes."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True, "enable_epg_timer_create": True})
+    entry.add_to_hass(hass)
+    await hass.config.async_set_time_zone("UTC")
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", new_callable=AsyncMock, return_value=()),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock,
+              return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock,
+              return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_manual_timer",
+              new_callable=AsyncMock, side_effect=ConnectionError("timeout")) as write,
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg",
+              new_callable=AsyncMock, return_value=(EVENT,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_epg_timer",
+              new_callable=AsyncMock) as epg_write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/timer/manual_create", "entry_id": entry.entry_id,
+                   "bouquet": "bouquet:", "sref": "service:", "name": "Manual",
+                   "begin": "2100-01-01T00:00", "end": "2100-01-01T01:00", "confirm": True}
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        await ws.send_json_auto_id({**request, "end": "2100-01-01T02:00"})
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        await ws.send_json_auto_id({**REQUEST, "entry_id": entry.entry_id})
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        write.assert_awaited_once()
+        epg_write.assert_not_awaited()
+        assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.fixture(autouse=True)
@@ -107,8 +334,8 @@ async def test_options_default_off_and_enable(hass):
         assert await hass.config_entries.async_setup(entry.entry_id)
         flow = await hass.config_entries.options.async_init(entry.entry_id)
         assert flow["type"] == FlowResultType.FORM
-        assert flow["data_schema"]({}) == {"enable_epg_timer_create": False}
-        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"enable_epg_timer_create": True})
+        assert flow["data_schema"]({}) == {"enable_epg_timer_create": False, "enable_timer_management": False}
+        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"enable_epg_timer_create": True, "enable_timer_management": False})
         assert result["type"] == FlowResultType.CREATE_ENTRY
         assert entry.options["enable_epg_timer_create"] is True
         assert await hass.config_entries.async_unload(entry.entry_id)
@@ -289,4 +516,76 @@ async def test_timer_create_through_local_receiver_stub(hass, hass_ws_client, ai
     await ws.send_json_auto_id(request.copy())
     assert (await ws.receive_json())["error"]["code"] == "timer_exists"
     assert len(receiver_timers) == 1
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.enable_socket
+async def test_manual_timer_flow_through_local_receiver_stub(hass, hass_ws_client, aiohttp_server):
+    """Exercise manual create, toggle and delete through the actual HTTP client."""
+    receiver_timers = []
+    await hass.config.async_set_time_zone("UTC")
+
+    async def timers(_request):
+        return web.json_response({"timers": receiver_timers})
+
+    async def movies(_request):
+        return web.json_response({"movies": []})
+
+    async def bouquets(_request):
+        return web.json_response({"bouquets": [["bouquet:", "TV"]]})
+
+    async def services(_request):
+        return web.json_response({"services": [{"servicereference": "service:", "servicename": "Station"}]})
+
+    async def create(request):
+        assert request.query["disabled"] == "1"
+        receiver_timers.append({
+            **MANUAL, "serviceref": request.query["sRef"], "name": request.query["name"],
+            "begin": int(request.query["begin"]), "end": int(request.query["end"]),
+        })
+        return web.json_response({"result": True, "message": "Created"})
+
+    async def toggle(request):
+        assert int(request.query["begin"]) == receiver_timers[0]["begin"]
+        receiver_timers[0].update(disabled=0, state=0)
+        return web.json_response({"result": True, "message": "Enabled"})
+
+    async def delete(request):
+        assert int(request.query["end"]) == receiver_timers[0]["end"]
+        receiver_timers.clear()
+        return web.json_response({"result": True, "message": "Deleted"})
+
+    app = web.Application()
+    for path, handler in (
+        ("/api/timerlist", timers), ("/api/movielist", movies), ("/api/bouquets", bouquets),
+        ("/api/getservices", services), ("/api/timeradd", create),
+        ("/api/timertogglestatus", toggle), ("/api/timerdelete", delete),
+    ):
+        app.router.add_get(path, handler)
+    server = await aiohttp_server(app)
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={CONF_HOST: "127.0.0.1", CONF_SCHEME: "http", CONF_PORT: server.port},
+        options={"enable_timer_management": True},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    ws = await hass_ws_client()
+    await ws.send_json_auto_id({
+        "type": f"{DOMAIN}/timer/manual_create", "entry_id": entry.entry_id,
+        "bouquet": "bouquet:", "sref": "service:", "name": "Manual",
+        "begin": "2100-01-01T00:00", "end": "2100-01-01T01:00", "confirm": True,
+    })
+    assert (await ws.receive_json())["result"]["outcome"] == "created_disabled"
+    await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+    token = (await ws.receive_json())["result"]["timers"][0]["action_token"]
+    action = {"type": f"{DOMAIN}/timer/manage", "entry_id": entry.entry_id,
+              "action": "toggle", "token": token, "confirm": True}
+    await ws.send_json_auto_id(action.copy())
+    assert (await ws.receive_json())["result"]["outcome"] == "toggled"
+    await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+    token = (await ws.receive_json())["result"]["timers"][0]["action_token"]
+    await ws.send_json_auto_id({**action, "token": token, "action": "delete"})
+    assert (await ws.receive_json())["result"]["outcome"] == "deleted"
+    assert receiver_timers == []
     assert await hass.config_entries.async_unload(entry.entry_id)

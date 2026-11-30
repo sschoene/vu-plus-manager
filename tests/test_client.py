@@ -122,3 +122,56 @@ async def test_create_requires_explicit_receiver_result(aiohttp_client, payload,
             await client.async_create_epg_timer("service:&", 42)
     else:
         assert await client.async_create_epg_timer("service:&", 42) == "Created"
+
+
+@pytest.mark.asyncio
+async def test_browse_requests_encode_receiver_parameters(aiohttp_client):
+    """Request the tested bouquet, service and two-hour EPG endpoints."""
+    async def bouquets(request):
+        assert request.query["stype"] == "tv"
+        return web.json_response({"bouquets": [["bouquet:&", "Test"]]})
+
+    async def services(request):
+        assert request.query["sRef"] == "bouquet:&"
+        return web.json_response({"services": [{"servicereference": "service:", "servicename": "Station"}]})
+
+    async def epg(request):
+        assert request.query["bRef"] == "bouquet:&"
+        assert request.query["time"] == "100"
+        assert request.query["endTime"] == "120"
+        return web.json_response({"events": []})
+
+    app = web.Application()
+    app.router.add_get("/api/bouquets", bouquets)
+    app.router.add_get("/api/getservices", services)
+    app.router.add_get("/api/epgmulti", epg)
+    test_client = await aiohttp_client(app)
+    client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
+    assert await client.async_get_bouquets("tv") == [{"ref": "bouquet:&", "name": "Test"}]
+    assert len(await client.async_get_services("bouquet:&")) == 1
+    assert await client.async_get_bouquet_epg("bouquet:&", 100) == ()
+
+
+@pytest.mark.asyncio
+async def test_manual_timer_write_parameters(aiohttp_client):
+    """Use only the tested fields and encode receiver identity safely."""
+    async def write(request):
+        assert request.query["sRef"] == "service:&"
+        assert request.query["begin"] == "100"
+        assert request.query["end"] == "200"
+        if request.path.endswith("timeradd"):
+            assert request.query["name"] == "Test & title"
+            assert request.query["disabled"] == "1"
+            assert "repeated" not in request.query
+        return web.json_response({"result": True, "message": "OK"})
+
+    app = web.Application()
+    for path in ("/api/timeradd", "/api/timertogglestatus", "/api/timerdelete"):
+        app.router.add_get(path, write)
+    test_client = await aiohttp_client(app)
+    client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
+    assert await client.async_create_manual_timer("service:&", 100, 200, "Test & title") == "OK"
+    assert await client.async_change_timer_state("toggle", "service:&", 100, 200) == "OK"
+    assert await client.async_change_timer_state("delete", "service:&", 100, 200) == "OK"
+    with pytest.raises(ValueError):
+        await client.async_change_timer_state("other", "service:&", 100, 200)

@@ -18,7 +18,7 @@ params:query {
 vars:pre-request {
   test_service_ref: 1:0:2:2BB8:3F3:1:FFFF01BA:0:0:0:
   test_event_id: 83
-  confirm_create: CREATE_ONE_TEST_TIMER
+  confirm_create: 
 }
 
 script:pre-request {
@@ -39,7 +39,7 @@ tests {
   test("HTTP status is successful", function () {
     expect(res.status).to.equal(200);
   });
-
+  
   test("Receiver reports successful creation", function () {
     const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
     expect(body).to.have.property("result", true);
