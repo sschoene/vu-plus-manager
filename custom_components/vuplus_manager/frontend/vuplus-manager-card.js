@@ -1,4 +1,5 @@
 import { de } from "./translations/de.js";
+import { AutoTimerPanel } from "./autotimer-panel.js";
 
 const english = {
   missingEntry: "Provide the config entry ID as entry_id.",
@@ -30,6 +31,35 @@ const english = {
   bouquetsError: "Could not load bouquets.",
   browseError: "Could not load the bouquet EPG.",
   recordings: "Recordings",
+  recordingFolder: "Recording folder",
+  recordingDefault: "Default folder (snapshot)",
+  recordingQuery: "Search recordings",
+  recordingService: "Recording channel",
+  recordingAllServices: "All channels",
+  recordingSort: "Sort recordings",
+  recordingNewest: "Newest first",
+  recordingOldest: "Oldest first",
+  recordingTitle: "Title",
+  recordingFoldersError: "Folder navigation unavailable; the default recording snapshot is still available.",
+  autoHelp: "Enabled rules may automatically create future recording timers. Only disabled rules can be created, renamed, have their match text changed, or be deleted here. Other criteria are preserved; activation and automatic scanning are unavailable.",
+  autoName: "Rule name (ASCII)",
+  autoMatch: "Match text (ASCII)",
+  autoCreate: "Create disabled rule",
+  autoLoading: "Loading AutoTimer rules…",
+  autoUnavailable: "AutoTimer API is unavailable or returned invalid data.",
+  autoCount: "{count} rules",
+  autoEnabled: "Enabled (automatic recordings)",
+  autoDisabled: "Disabled",
+  autoServices: "Channels / bouquets",
+  autoOtherSettings: "Additional settings exist; manage them on the receiver.",
+  autoSave: "Save disabled rule",
+  autoConfirm: "{action} disabled rule “{title}”?",
+  autoActioncreate: "Create",
+  autoActionedit: "Edit",
+  autoActiondelete: "Delete",
+  autoDone: "Disabled rule updated and verified.",
+  autoFailed: "Could not update the rule. Refresh and check the receiver.",
+  autoUncertain: "Rule state is uncertain. Check the receiver before retrying. Further rule writes are blocked until integration reload.",
   loadingRecordings: "Loading recordings…",
   previous: "Previous",
   next: "Next",
@@ -49,7 +79,7 @@ const english = {
   weekdaySaturday: "Saturday",
   weekdaySunday: "Sunday",
   repeatUnknown: "Repeat information not verified",
-  unavailable: "Only idle, non-repeating default-profile timers can be renamed; time changes additionally require a disabled timer. Other editing, changing existing repeating timers and automatic search rules are not available yet.",
+  unavailable: "Only idle, non-repeating default-profile timers can be renamed; time changes additionally require a disabled timer. Other timer editing, changing existing repeating timers and activating automatic search rules are not available yet.",
   manualTimer: "Create manual timer",
   manualHelp: "Select a TV bouquet and channel. Times use the Home Assistant time zone. The timer is created disabled.",
   manualRepeat: "Repeat on weekdays (optional)",
@@ -124,6 +154,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._requestId = 0;
     this._timerBusy = false;
     this._browseLoaded = false;
+    this._autoTimer = new AutoTimerPanel(this);
   }
 
   /** Validate and apply the Home Assistant card configuration. */
@@ -147,15 +178,24 @@ class VuPlusManagerCard extends HTMLElement {
       const browseFilter = this._node("browse-filter").value;
       const offset = this._offset;
       const timerOffset = this._timerOffset;
+      const recordingState = ["recording-query", "recording-sort", "recording-service", "recording-folder"].map((id) => [id, this._node(id).value]);
+      const folderOptions = [...this._node("recording-folder").children].slice(1);
+      const serviceOptions = [...this._node("recording-service").children];
       this._renderShell();
       this._node("query").value = query;
       this._node("browse-filter").value = browseFilter;
+      this._node("recording-folder").append(...folderOptions);
+      if (serviceOptions.length) serviceOptions[0].textContent = this._t("recordingAllServices");
+      this._node("recording-service").append(...serviceOptions);
+      for (const [id, value] of recordingState) this._node(id).value = value;
       if (this._loaded) {
         this._requestId += 1;
         this._loadStatus();
         this._loadRecordings(offset);
         this._loadTimers(timerOffset);
         this._loadBouquets();
+        this._loadRecordingFolders();
+        this._autoTimer.load();
         if (query.trim()) this._search();
         return;
       }
@@ -229,6 +269,18 @@ class VuPlusManagerCard extends HTMLElement {
           <p class="notice" id="browse-message" role="status">${this._t("browseChoose")}</p>
           <ul id="browse-events"></ul>
           <h2>${this._t("recordings")}</h2>
+          <form id="recordings-form">
+            <select id="recording-folder" aria-label="${this._t("recordingFolder")}"></select>
+            <input id="recording-query" type="search" aria-label="${this._t("recordingQuery")}" placeholder="${this._t("recordingQuery")}" maxlength="200">
+            <select id="recording-service" aria-label="${this._t("recordingService")}"></select>
+            <select id="recording-sort" aria-label="${this._t("recordingSort")}">
+              <option value="date_desc">${this._t("recordingNewest")}</option>
+              <option value="date_asc">${this._t("recordingOldest")}</option>
+              <option value="title">${this._t("recordingTitle")}</option>
+            </select>
+            <button type="submit">${this._t("search")}</button>
+          </form>
+          <p class="notice" id="recording-folders-message" role="status"></p>
           <p class="notice" id="recordings-message" role="status">${this._t("loadingRecordings")}</p>
           <ul id="recordings"></ul>
           <div class="pages">
@@ -260,12 +312,32 @@ class VuPlusManagerCard extends HTMLElement {
             <button type="button" id="timers-next" disabled>${this._t("next")}</button>
           </div>
           <p class="notice">${this._t("unavailable")}</p>
+          ${this._autoTimer.template()}
         </div>
       </ha-card>`;
     this._offset = 0;
     this._timerOffset = 0;
     this._browseLoaded = false;
     this._browseEvents = [];
+    this._node("recording-sort").value = "date_desc";
+    this._node("recording-folder").value = "";
+    this._node("recording-service").value = "";
+    const defaultFolder = document.createElement("option");
+    defaultFolder.value = "";
+    defaultFolder.textContent = this._t("recordingDefault");
+    this._node("recording-folder").replaceChildren(defaultFolder);
+    this._node("recordings-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      this._loadRecordings(0);
+    });
+    this._node("recording-folder").addEventListener("change", () => {
+      this._node("recording-service").value = "";
+      this._loadRecordings(0);
+      this._loadRecordingFolders();
+    });
+    this._node("recording-service").addEventListener("change", () => this._loadRecordings(0));
+    this._node("recording-sort").addEventListener("change", () => this._loadRecordings(0));
+    this._autoTimer.bind();
     this._node("browse-kind").value = "tv";
     this._node("browse-window").value = "0";
     this._node("browse-hours").value = "0";
@@ -332,6 +404,8 @@ class VuPlusManagerCard extends HTMLElement {
     this._loadRecordings(0);
     this._loadTimers(0);
     this._loadBouquets();
+    this._loadRecordingFolders();
+    this._autoTimer.load();
     if (this._node("query").value.trim()) this._search();
   }
 
@@ -807,7 +881,39 @@ class VuPlusManagerCard extends HTMLElement {
     if (requestId === this._requestId) this._node("timer-action-message").textContent = message;
   }
 
-  /** Load a single page of recording metadata. */
+  /** Discover roots and bookmarks only through server-issued folder IDs. */
+  async _loadRecordingFolders() {
+    const requestId = this._requestId;
+    const sequence = this._folderSequence = (this._folderSequence || 0) + 1;
+    const select = this._node("recording-folder");
+    const selected = select.value;
+    this._node("recording-folders-message").textContent = "";
+    try {
+      const result = await this._hass.callWS({
+        type: "vuplus_manager/recordings/folders", entry_id: this._config.entry_id,
+        ...(selected ? { folder_id: selected } : {}),
+      });
+      if (requestId !== this._requestId || sequence !== this._folderSequence) return;
+      if (!Array.isArray(result.folders)) throw new Error("Invalid recording folders response");
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = this._t("recordingDefault");
+      select.replaceChildren(option);
+      for (const folder of result.folders) {
+        const node = document.createElement("option");
+        node.value = folder.id;
+        node.textContent = folder.name;
+        select.append(node);
+      }
+      select.value = selected;
+    } catch (error) {
+      if (requestId !== this._requestId || sequence !== this._folderSequence) return;
+      this._node("recording-folders-message").textContent = this._t("recordingFoldersError");
+      console.error("Could not load recording folders", error);
+    }
+  }
+
+  /** Load a single filtered page of recording metadata. */
   async _loadRecordings(offset) {
     const requestId = this._requestId;
     const sequence = this._recordingSequence = (this._recordingSequence || 0) + 1;
@@ -821,9 +927,26 @@ class VuPlusManagerCard extends HTMLElement {
         entry_id: this._config.entry_id,
         offset,
         limit: 50,
+        query: this._node("recording-query").value.trim(),
+        sort: this._node("recording-sort").value,
+        ...(this._node("recording-service").value ? { service: this._node("recording-service").value } : {}),
+        ...(this._node("recording-folder").value ? { folder_id: this._node("recording-folder").value } : {}),
       });
       if (requestId !== this._requestId || sequence !== this._recordingSequence) return;
       this._offset = offset;
+      const service = this._node("recording-service");
+      const selectedService = service.value;
+      const allServices = document.createElement("option");
+      allServices.value = "";
+      allServices.textContent = this._t("recordingAllServices");
+      service.replaceChildren(allServices);
+      for (const name of result.services || []) {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        service.append(option);
+      }
+      service.value = (result.services || []).includes(selectedService) ? selectedService : "";
       this._node("recordings-message").textContent = result.stale
         ? this._t("staleRecordings")
         : result.total ? this._t("recordingsCount").replace("{count}", String(result.total)) : this._t("noRecordings");

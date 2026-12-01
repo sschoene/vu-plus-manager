@@ -1,11 +1,22 @@
-"""Read-only views of the receiver's default recording list."""
+"""Read-only recording metadata and receiver-supplied directory validation."""
 
+from pathlib import PurePosixPath
 from typing import Literal, TypedDict
 
 from .epg import parse_integer
 from .models import InvalidResponse
 
 RecordingSort = Literal["date_asc", "date_desc", "title"]
+
+
+def recording_directory(value: object) -> str:
+    """Validate a receiver-supplied absolute directory without traversal."""
+    if (
+        not isinstance(value, str) or not value.startswith("/")
+        or len(value) > 4096 or "\x00" in value or ".." in value.split("/")
+    ):
+        raise InvalidResponse("Invalid recording directory")
+    return str(PurePosixPath(value))
 
 
 class Recording(TypedDict):
@@ -48,7 +59,7 @@ def filter_recordings(
     service: str | None,
     sort: RecordingSort,
 ) -> list[Recording]:
-    """Filter and sort the current default-directory snapshot."""
+    """Filter and sort recording metadata without exposing receiver paths."""
     query = query.casefold()
     recordings = [parse_recording(item) for item in items]
     recordings = [

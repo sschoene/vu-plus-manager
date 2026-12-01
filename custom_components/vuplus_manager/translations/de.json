@@ -41,7 +41,8 @@
           "enable_epg_timer_create": "Ich habe die EPG-Timererstellung geprüft",
           "enable_timer_management": "Ich habe manuelle Timererstellung, Umschalten und Timerlöschen geprüft",
           "enable_timer_edit": "Ich habe das Umbenennen noch nicht laufender Timer mit Standardeinstellungen geprüft",
-          "enable_timer_reschedule": "Ich habe Zeitänderungen deaktivierter Timer mit Standardeinstellungen geprüft (benötigt auch Timerbearbeitung)"
+          "enable_timer_reschedule": "Ich habe Zeitänderungen deaktivierter Timer mit Standardeinstellungen geprüft (benötigt auch Timerbearbeitung)",
+          "enable_autotimer_management": "Deaktivierte AutoTimer-Regeln erstellen, bearbeiten und löschen"
         }
       }
     }

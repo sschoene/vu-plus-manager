@@ -17,8 +17,9 @@ from .client import ApiError, OpenWebifError
 from .coordinator import VuPlusCoordinator
 from .epg import parse_event, parse_integer, parse_named_reference
 from .models import InvalidResponse
-from .recordings import filter_recordings
+from .recordings import filter_recordings, parse_recording, recording_directory
 from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer
+from .websocket_autotimer import websocket_autotimer_list, websocket_autotimer_manage
 
 
 @websocket_api.websocket_command(
@@ -215,6 +216,10 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         available.update(("manual_timer_create", "timer_toggle", "timer_delete"))
     if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_EDIT) is True:
         available.add("timer_edit")
+    if coordinator.recording_folders_supported:
+        available.add("recording_folders")
+    if coordinator.autotimer_supported:
+        available.add("autotimer")
     connection.send_result(
         msg["id"],
         {
@@ -761,19 +766,66 @@ async def websocket_timer_create(
         connection.send_result(msg["id"], {"outcome": "created", "message": message})
 
 
+def _recording_folder(coordinator: VuPlusCoordinator, path: str) -> dict[str, str]:
+    """Register a receiver path and return only its opaque ID and final folder name."""
+    path = recording_directory(path)
+    token = _timer_action_token(coordinator, {"recording_directory": path})
+    coordinator.recording_folders[token] = path
+    return {"id": token, "name": path.rsplit("/", 1)[-1] or "/"}
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/recordings/folders",
+    vol.Required("entry_id"): str,
+    vol.Optional("folder_id"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
+})
+@websocket_api.async_response
+async def websocket_recording_folders(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Discover configured roots and bookmarks without exposing filesystem paths."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    folder_id = msg.get("folder_id")
+    if folder_id is not None and folder_id not in coordinator.recording_folders:
+        connection.send_error(msg["id"], "invalid_folder", "Select a currently listed recording folder.")
+        return
+    try:
+        paths = {recording_directory(path) for path in await coordinator.client.async_get_recording_locations()}
+        if folder_id is not None:
+            directory = coordinator.recording_folders[folder_id]
+            payload = await coordinator.client.async_get_recording_directory(directory)
+            if recording_directory(payload.get("directory")) != directory:
+                raise InvalidResponse("Receiver returned a different directory")
+            bookmarks = payload.get("bookmarks")
+            if not isinstance(bookmarks, list):
+                raise InvalidResponse("Invalid recording bookmarks")
+            paths.update(recording_directory(path) for path in bookmarks)
+            paths.add(directory)
+        folders = [_recording_folder(coordinator, path) for path in sorted(paths)]
+    except (OpenWebifError, InvalidResponse):
+        connection.send_error(msg["id"], "folders_error", "Could not load recording folders.")
+        return
+    coordinator.recording_folders_supported = True
+    connection.send_result(msg["id"], {"folders": folders})
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/recordings/list",
         vol.Required("entry_id"): str,
         vol.Optional("query", default=""): vol.All(str, vol.Strip, vol.Length(max=200)),
         vol.Optional("service"): vol.All(str, vol.Length(min=1, max=200)),
+        vol.Optional("folder_id"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
         vol.Optional("sort", default="date_desc"): vol.In(("date_asc", "date_desc", "title")),
         vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
         vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
     }
 )
-@callback
-def websocket_recordings_list(
+@websocket_api.async_response
+async def websocket_recordings_list(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Return bounded recording metadata and explicitly flag stale data."""
@@ -781,14 +833,26 @@ def websocket_recordings_list(
     if coordinator is None:
         connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
         return
+    folder_id = msg.get("folder_id")
+    if folder_id is not None and folder_id not in coordinator.recording_folders:
+        connection.send_error(msg["id"], "invalid_folder", "Select a currently listed recording folder.")
+        return
     try:
+        items = coordinator.data.recordings
+        if folder_id is not None:
+            directory = coordinator.recording_folders[folder_id]
+            payload = await coordinator.client.async_get_recording_directory(directory)
+            if recording_directory(payload.get("directory")) != directory:
+                raise InvalidResponse("Receiver returned a different directory")
+            items = tuple(payload["movies"])
+        services = sorted({item["service"] for raw in items if (item := parse_recording(raw))["service"]})
         recordings = filter_recordings(
-            coordinator.data.recordings,
+            items,
             query=msg["query"],
             service=msg.get("service"),
             sort=msg["sort"],
         )
-    except InvalidResponse:
+    except (OpenWebifError, InvalidResponse):
         connection.send_error(msg["id"], "recordings_error", "The recording list is invalid.")
         return
     offset = msg["offset"]
@@ -798,8 +862,9 @@ def websocket_recordings_list(
             "recordings": recordings[offset : offset + msg["limit"]],
             "total": len(recordings),
             "offset": offset,
-            "stale": not coordinator.last_update_success,
-            "last_success": coordinator.last_success.isoformat() if coordinator.last_success else None,
+            "services": services,
+            "stale": not coordinator.last_update_success if folder_id is None else False,
+            "last_success": dt_util.utcnow().isoformat() if folder_id is not None else coordinator.last_success.isoformat() if coordinator.last_success else None,
         },
     )
 
@@ -819,3 +884,6 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_timer_manage)
     websocket_api.async_register_command(hass, websocket_timers_list)
     websocket_api.async_register_command(hass, websocket_recordings_list)
+    websocket_api.async_register_command(hass, websocket_recording_folders)
+    websocket_api.async_register_command(hass, websocket_autotimer_list)
+    websocket_api.async_register_command(hass, websocket_autotimer_manage)

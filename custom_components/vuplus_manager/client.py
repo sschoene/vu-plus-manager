@@ -11,6 +11,7 @@ from .const import BOUQUETS, DEFAULT_TIMEOUT, EPG_MULTI, EPG_SEARCH, MOVIE_LIST,
 from .epg import NamedReference, parse_named_reference
 from .models import InvalidResponse, ReceiverData, parse_items
 from .timers import EditableTimerIdentity
+from .autotimer import parse_xml
 
 
 class OpenWebifError(Exception):
@@ -91,6 +92,54 @@ class OpenWebifClient:
             return parse_items(await self._get(MOVIE_LIST), "movies")
         except InvalidResponse as err:
             raise ResponseError("Invalid recording list") from err
+
+    async def async_get_recording_locations(self) -> list[str]:
+        """Read receiver-configured recording locations without accepting browser paths."""
+        payload = await self._get("/api/getlocations")
+        locations = payload.get("locations")
+        if not isinstance(locations, list) or not all(isinstance(item, str) for item in locations):
+            raise ResponseError("Invalid recording locations")
+        return locations
+
+    async def async_get_recording_directory(self, directory: str) -> dict[str, Any]:
+        """Read recordings and bookmarks for a server-validated receiver directory."""
+        payload = await self._get(MOVIE_LIST, {"dirname": directory})
+        try:
+            parse_items(payload, "movies")
+        except InvalidResponse as err:
+            raise ResponseError("Invalid recording directory") from err
+        return payload
+
+    async def async_autotimer_request(self, path: str = "/autotimer", params: dict[str, str] | None = None) -> bytes:
+        """Fetch bounded AutoTimer XML using the receiver's configured authentication."""
+        try:
+            async with self._session.get(
+                self._base_url.with_path(path), params=params, auth=self._auth,
+                timeout=aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT), allow_redirects=False,
+            ) as response:
+                if response.status in (401, 403):
+                    raise AuthenticationError("Receiver authentication failed")
+                if response.status != 200:
+                    raise ResponseError(f"AutoTimer returned HTTP {response.status}")
+                chunks = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    chunks.extend(chunk)
+                    if len(chunks) > 2_000_000:
+                        raise ResponseError("AutoTimer response is too large")
+        except (asyncio.TimeoutError, aiohttp.ClientError) as err:
+            raise ConnectionError("AutoTimer connection failed or timed out") from err
+        return bytes(chunks)
+
+    async def async_write_autotimer(self, action: str, params: dict[str, str]) -> None:
+        """Require an explicit XML success result for a disabled-rule mutation."""
+        if action not in ("edit", "remove"):
+            raise ValueError("Invalid AutoTimer action")
+        try:
+            root = parse_xml(await self.async_autotimer_request(f"/autotimer/{action}", params))
+        except InvalidResponse as err:
+            raise ResponseError("Invalid AutoTimer write response") from err
+        if root.tag != "e2simplexmlresult" or root.findtext("e2state") != "True":
+            raise ResponseError("AutoTimer did not confirm the operation")
 
     async def async_search_epg(self, query: str) -> tuple[dict[str, Any], ...]:
         """Search EPG on demand; the caller must provide a non-empty query."""

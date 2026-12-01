@@ -161,3 +161,36 @@ The user supplied read-only JSON responses on 2026-11-30. These were checked
 locally without reproducing personal data in this document. The initial timer
 list contained no timers; a later user-supplied response contained the test
 timer. Raw responses may contain private information and must not be committed.
+
+## Phase 4 evidence (2026-12-01)
+
+- Read-only `/api/getlocations` returned two configured recording roots.
+  `/api/movielist?dirname=...` returned the requested directory, recording
+  metadata and bookmarks for both. The implemented integration client and
+  parser accepted both lists (23 and 0 recordings; 3 and 5 bookmarks).
+  Full paths and program metadata are not recorded here.
+- `/autotimer` returned four existing rules using configuration format 7.
+  `/autotimer/get` reported API version 1.3 and a version value of 7; this
+  is not an independently established plugin package/release version.
+- The user explicitly approved creating, editing and deleting isolated
+  disabled test rules, without activation or triggering a rule scan.
+  Two uniquely named test rules were created disabled, had name/match text
+  changed, and were removed. Refreshed lists verified cleanup; the first
+  before/after comparison also confirmed all pre-existing rules unchanged.
+  Structural attribute and child-element comparison verified the narrow edit.
+- The implementation exposes only supported name/match edits on disabled
+  rules without additional unsupported settings. Disabled rules can also be
+  deleted. New rules inherit receiver defaults and remain disabled.
+  Active rules are read-only; activation and explicit scans are unavailable.
+- Local HTTP-stub and authenticated HA WebSocket tests cover folder tokens,
+  bookmarks, filters, pagination, authorization, opt-in, stale rules,
+  unsupported APIs, XML entity rejection and uncertain mutation outcomes.
+- Integrated-browser checks used the actual packaged modules with simulated
+  Home Assistant replies. At 375 and 1280 pixels there was no horizontal
+  overflow. Folder/filter/sort requests and confirmed disabled-rule editing
+  were exercised; receiver-supplied HTML-like titles remained plain text.
+  This does not constitute a real HA-to-receiver dashboard acceptance.
+
+Duplicate and conflict policies remain receiver/plugin responsibilities.
+The integration neither triggers parsing nor guarantees that independently
+configured automatic rules cannot overlap manual or other automatic timers.

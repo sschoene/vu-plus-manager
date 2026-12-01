@@ -29,6 +29,11 @@ class Element {
   append(...children) {
     this.children.push(...children);
   }
+
+  /** Store accessibility attributes used by dynamically rendered controls. */
+  setAttribute(name, value) {
+    this[name] = value;
+  }
 }
 
 /** Load the real card class into an isolated fake DOM. */
@@ -59,7 +64,8 @@ function loadCard(window = { confirm() { return true; } }) {
     path.join(__dirname, "../../custom_components/vuplus_manager/frontend/translations/de.js"),
     "utf8",
   );
-  const script = `${german.replace("export const de", "const de")}\n${source.replace('import { de } from "./translations/de.js";', "")}`;
+  const panel = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/autotimer-panel.js"), "utf8");
+  const script = `${german.replace("export const de", "const de")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${source.replace('import { de } from "./translations/de.js";', "").replace('import { AutoTimerPanel } from "./autotimer-panel.js";', "")}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(_name, component) { Card = component; } },
@@ -702,4 +708,115 @@ test("manual timer channel errors are visible and prevent creation", async () =>
   assert.match(nodes.get("manual-services-message").textContent, /could not load channels/i);
   await card._createManualTimer();
   assert.equal(calls.some((call) => call.type.endsWith("/timer/manual_create")), false);
+});
+
+test("recording controls send opaque folders, filters, sorting and pagination", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/autotimer/list")) return { rules: [], management_available: false };
+      if (message.type.endsWith("/recordings/folders")) return { folders: [{ id: "opaque", name: "<Archive>" }] };
+      if (message.type.endsWith("/recordings/list")) return {
+        stale: false, total: 101, services: ["Station"],
+        recordings: [{ title: "Test", service: "Station", recording_time: 100 }],
+      };
+      throw new Error("Unexpected request");
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("recording-folder").children[1].textContent, "<Archive>");
+  nodes.get("recording-folder").value = "opaque";
+  await nodes.get("recording-folder").listeners.change();
+  await new Promise((resolve) => setImmediate(resolve));
+  nodes.get("recording-query").value = " Series ";
+  nodes.get("recording-service").value = "Station";
+  nodes.get("recording-sort").value = "title";
+  await card._loadRecordings(50);
+  const request = calls.filter((call) => call.type.endsWith("/recordings/list")).at(-1);
+  assert.equal(request.folder_id, "opaque");
+  assert.equal(request.query, "Series");
+  assert.equal(request.service, "Station");
+  assert.equal(request.sort, "title");
+  assert.equal(request.offset, 50);
+  await nodes.get("recording-sort").listeners.change();
+  assert.equal(calls.filter((call) => call.type.endsWith("/recordings/list")).at(-1).offset, 0);
+  assert.equal(calls.some((call) => "dirname" in call), false);
+});
+
+test("AutoTimer displays active-rule warnings and confirms disabled-rule actions", async () => {
+  let confirmed = false;
+  const { card, nodes } = loadCard({ confirm() { return confirmed; } });
+  const calls = [];
+  const rules = [
+    { id: "1", name: "<Active>", match: "<script>", enabled: true, service_count: 1, bouquet_count: 0, criteria: {}, filters: [], has_other_settings: true },
+    { id: "2", name: "Disabled", match: "Series", enabled: false, token: "rule-token", service_count: 0, bouquet_count: 0, criteria: { searchType: "partial" }, filters: [] },
+  ];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/recordings/folders")) return { folders: [] };
+      if (message.type.endsWith("/autotimer/list")) return { api_version: "1.3", rules, management_available: true };
+      if (message.type.endsWith("/autotimer/manage")) return { outcome: message.action };
+      throw new Error("Unexpected request");
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("auto-create").hidden, false);
+  const active = nodes.get("auto-rules").children[0];
+  assert.equal(active.children[0].textContent, "<Active>");
+  assert.match(active.children[1].textContent, /automatic recordings/);
+  assert.equal(active.children.length, 2);
+  const disabled = nodes.get("auto-rules").children[1];
+  assert.equal(disabled.children.length, 6);
+  disabled.children[2].value = "Renamed";
+  await disabled.children[4].listeners.click();
+  assert.equal(calls.filter((call) => call.type.endsWith("/autotimer/manage")).length, 0);
+  confirmed = true;
+  await disabled.children[4].listeners.click();
+  const request = calls.find((call) => call.type.endsWith("/autotimer/manage"));
+  assert.equal(request.action, "edit");
+  assert.equal(request.name, "Renamed");
+  assert.equal(request.token, "rule-token");
+  assert.equal(request.confirm, true);
+  assert.equal("enabled" in request, false);
+});
+
+test("AutoTimer uncertainty hides write controls rather than showing success", async () => {
+  const { card, nodes } = loadCard();
+  let uncertain = false;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/recordings/folders")) return { folders: [] };
+      if (message.type.endsWith("/autotimer/list")) return { rules: [], management_available: !uncertain, uncertain };
+      if (message.type.endsWith("/autotimer/manage")) {
+        uncertain = true;
+        throw { code: "autotimer_uncertain" };
+      }
+      throw new Error("Unexpected request");
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  await card._autoTimer.manage({ action: "create", name: "Test", match: "Test" });
+  assert.equal(nodes.get("auto-create").hidden, true);
+  assert.match(nodes.get("auto-action-message").textContent, /uncertain/);
+  assert.doesNotMatch(nodes.get("auto-action-message").textContent, /verified/);
 });

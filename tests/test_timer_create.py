@@ -917,12 +917,13 @@ async def test_options_default_off_and_enable(hass):
         assert await hass.config_entries.async_setup(entry.entry_id)
         flow = await hass.config_entries.options.async_init(entry.entry_id)
         assert flow["type"] == FlowResultType.FORM
-        assert flow["data_schema"]({}) == {"enable_epg_timer_create": False, "enable_timer_management": False, "enable_timer_edit": False, "enable_timer_reschedule": False}
-        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"enable_epg_timer_create": True, "enable_timer_management": False, "enable_timer_edit": True, "enable_timer_reschedule": True})
+        assert flow["data_schema"]({}) == {"enable_epg_timer_create": False, "enable_timer_management": False, "enable_timer_edit": False, "enable_timer_reschedule": False, "enable_autotimer_management": False}
+        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"enable_epg_timer_create": True, "enable_timer_management": False, "enable_timer_edit": True, "enable_timer_reschedule": True, "enable_autotimer_management": True})
         assert result["type"] == FlowResultType.CREATE_ENTRY
         assert entry.options["enable_epg_timer_create"] is True
         assert entry.options["enable_timer_edit"] is True
         assert entry.options["enable_timer_reschedule"] is True
+        assert entry.options["enable_autotimer_management"] is True
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 

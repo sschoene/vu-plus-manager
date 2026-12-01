@@ -17,8 +17,8 @@ from a Vu+ receiver through its local OpenWebif interface.
 - View a paginated timer list with enabled/disabled status and snapshot
   freshness. Recurring weekdays are displayed from a Monday-first bitmask;
   not every combination has been verified on the target receiver.
-- Query recording metadata from the default recording directory, with search,
-  service filtering, sorting, and pagination.
+- Browse configured recording locations and their bookmarks, with search,
+  channel filtering, sorting, and pagination directly in the card.
 - Report connection freshness and unavailable capabilities.
 - Display EPG search results and recording metadata in a dashboard card.
 - Create EPG timers after an administrator explicitly enables the verified
@@ -31,6 +31,9 @@ from a Vu+ receiver through its local OpenWebif interface.
   timers matching the narrowly verified default profile.
 - With an additional default-off option, change the times of eligible
   disabled timers matching that profile.
+- Discover AutoTimer and display rule criteria and enabled status. With a
+  separate administrator opt-in, create disabled rules, edit name/match text
+  for supported disabled rules, and delete disabled rules.
 
 The card uses Home Assistant's authenticated WebSocket API; the integration
 does not currently provide entities.
@@ -38,10 +41,11 @@ Receiver data remains on the receiver; no external cloud service is required.
 
 ### Not yet available
 
-- Recording folder navigation and recording search/filter controls in the card.
 - Saved EPG searches, radio EPG browsing, and arbitrary EPG time windows outside the offered two-hour steps.
 - General timer editing or modifying existing repeating timers.
-- Stopping or deleting recordings, and AutoTimer rule management.
+- Stopping or deleting recordings.
+- AutoTimer activation, editing active rules, advanced criteria editing and
+  manually triggering automatic rule scans.
 
 Live TV, playback, streaming, and receiver channel switching are outside the
 project scope. Receiver-specific limitations are documented below.
@@ -182,6 +186,29 @@ in-memory retry block does not survive a reload or restart. The receiver
 probe demonstrated one one-minute shift; the Home Assistant workflow and
 other time changes still require device acceptance.
 
+### AutoTimer rules
+
+The card discovers AutoTimer on demand and displays names, match text,
+selected criteria, channel/bouquet counts and enabled state. An enabled rule
+can create future recording timers automatically through the receiver plugin.
+The integration does not run scans or provide an independent duplicate or
+conflict guarantee; those behaviors belong to the plugin and its settings.
+
+Enable the separate **disabled AutoTimer rule management** option to allow
+administrator-only creation, name/match editing and deletion. Every write
+requires confirmation, checks fresh rule state and verifies the result.
+New rules are always disabled and inherit receiver defaults. Rules with
+additional, unsupported settings cannot be edited here; disabled rules can
+still be deleted. Name and match inputs use printable ASCII without percent
+signs because the receiver API additionally URL-decodes these fields.
+
+Isolated disabled-rule creation, editing and cleanup were checked on the
+receiver. The actual Home Assistant-to-receiver workflow remains to be
+accepted. On any write error or unexpected rule state, further rule writes
+are blocked until integration reload. Check the receiver before reloading;
+the block is in memory only. Other receiver clients can race the checks.
+Activation, changes to active rules and rule scans remain unavailable.
+
 ### Dashboard card
 
 The card is bundled with the integration. Register its resource once:
@@ -292,8 +319,29 @@ radio EPG remains unverified.
 `query` and `service` are optional; `service` matches the receiver's service
 name exactly. Sort values are `date_desc` (default), `date_asc`, and `title`.
 The default page size is 50 and the maximum is 100. The response includes
-`recordings`, `total`, `offset`, `stale`, and `last_success`. Only the
-receiver's default recording directory is queried.
+`recordings`, `services`, `total`, `offset`, `stale`, and `last_success`.
+Without a folder ID, it queries the periodically polled default snapshot.
+
+Use `vuplus_manager/recordings/folders` with `entry_id` to discover configured
+locations. Pass a returned opaque `folder_id` to `recordings/list` for a fresh
+directory query, or to `recordings/folders` to discover that directory's
+bookmarks. Only receiver-supplied folders are accepted; raw paths are never
+accepted from the browser or exposed in the response. Folder IDs expire on
+integration reload. Unsupported folder navigation reports an error without
+removing access to the default snapshot.
+
+### AutoTimer API
+
+`vuplus_manager/autotimer/list` accepts `entry_id` and reports the detected API
+and configuration versions, path-free rule metadata and management
+availability. Missing or invalid plugin APIs produce an explicit unavailable
+error, not an empty rule list.
+
+The admin-only `vuplus_manager/autotimer/manage` requires `entry_id`, `action`
+(`create`, `edit`, `delete`) and `confirm: true`. Create and edit require `name`
+and `match`; edit and delete additionally require the current rule `token`
+returned by the list. Only disabled rules are writable; the server does not
+accept an enabled-state parameter. Management is default-off.
 
 ### Timer list
 

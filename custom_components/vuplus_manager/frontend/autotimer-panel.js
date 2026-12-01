@@ -1,0 +1,122 @@
+/** Render and manage disabled AutoTimer rules through the authenticated card. */
+export class AutoTimerPanel {
+  /** Retain the host card for localization, nodes and authenticated requests. */
+  constructor(card) {
+    this.card = card;
+    this.busy = false;
+    this.sequence = 0;
+  }
+
+  /** Build a static localized shell without receiver-provided HTML. */
+  template() {
+    /** Look up the host card's current language. */
+    const t = (key) => this.card._t(key);
+    return `<h2>AutoTimer</h2>
+      <p class="notice">${t("autoHelp")}</p>
+      <button type="button" id="auto-refresh">${t("refresh")}</button>
+      <p class="notice" role="status" id="auto-message"></p>
+      <p class="notice" role="status" id="auto-action-message"></p>
+      <form id="auto-create" hidden>
+        <input id="auto-name" aria-label="${t("autoName")}" placeholder="${t("autoName")}" maxlength="200" required>
+        <input id="auto-match" aria-label="${t("autoMatch")}" placeholder="${t("autoMatch")}" maxlength="200" required>
+        <button type="submit">${t("autoCreate")}</button>
+      </form>
+      <ul id="auto-rules"></ul>`;
+  }
+
+  /** Bind the shell's refresh and disabled-rule creation controls. */
+  bind() {
+    this.card._node("auto-refresh").addEventListener("click", () => this.load());
+    this.card._node("auto-create").addEventListener("submit", (event) => {
+      event.preventDefault();
+      this.manage({
+        action: "create",
+        name: this.card._node("auto-name").value.trim(),
+        match: this.card._node("auto-match").value.trim(),
+      });
+    });
+  }
+
+  /** Fetch rules and discard responses for old card configurations or requests. */
+  async load() {
+    const card = this.card;
+    const requestId = card._requestId;
+    const sequence = ++this.sequence;
+    card._node("auto-message").textContent = card._t("autoLoading");
+    card._node("auto-create").hidden = true;
+    card._node("auto-rules").replaceChildren();
+    try {
+      const result = await card._hass.callWS({ type: "vuplus_manager/autotimer/list", entry_id: card._config.entry_id });
+      if (requestId !== card._requestId || sequence !== this.sequence) return;
+      if (!Array.isArray(result.rules)) throw new Error("Invalid AutoTimer response");
+      card._node("auto-message").textContent = result.uncertain ? card._t("autoUncertain")
+        : `${card._t("autoCount").replace("{count}", result.rules.length)} · API ${result.api_version || "?"}`;
+      card._node("auto-create").hidden = !result.management_available || this.busy;
+      for (const rule of result.rules) this.appendRule(rule);
+    } catch (error) {
+      if (requestId !== card._requestId || sequence !== this.sequence) return;
+      card._node("auto-message").textContent = card._t("autoUnavailable");
+      console.error("Could not load AutoTimer rules", error);
+    }
+  }
+
+  /** Insert path-free rule metadata and actions only for eligible disabled rules. */
+  appendRule(rule) {
+    const card = this.card;
+    const item = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = rule.name;
+    const details = document.createElement("span");
+    details.textContent = [
+      rule.enabled ? card._t("autoEnabled") : card._t("autoDisabled"),
+      `${card._t("autoMatch")}: ${rule.match}`,
+      `${card._t("autoServices")}: ${rule.service_count} / ${rule.bouquet_count}`,
+      ...Object.entries(rule.criteria).map(([key, value]) => `${key}: ${value}`),
+      ...rule.filters.map((filter) => `${filter.kind} (${filter.field}): ${filter.value}`),
+      rule.has_other_settings ? card._t("autoOtherSettings") : "",
+    ].filter(Boolean).join(" · ");
+    item.append(title, details);
+    if (rule.token && !this.busy) {
+      const name = document.createElement("input");
+      name.value = rule.name;
+      name.maxLength = 200;
+      name.setAttribute("aria-label", card._t("autoName"));
+      const match = document.createElement("input");
+      match.value = rule.match;
+      match.maxLength = 200;
+      match.setAttribute("aria-label", card._t("autoMatch"));
+      const save = document.createElement("button");
+      save.textContent = card._t("autoSave");
+      save.addEventListener("click", () => this.manage({ action: "edit", token: rule.token, name: name.value.trim(), match: match.value.trim() }));
+      const remove = document.createElement("button");
+      remove.textContent = card._t("timerManageDelete");
+      remove.addEventListener("click", () => this.manage({ action: "delete", token: rule.token }, rule.name));
+      if (!rule.has_other_settings) item.append(name, match, save);
+      item.append(remove);
+    }
+    card._node("auto-rules").append(item);
+  }
+
+  /** Confirm one disabled-rule mutation and reload the authoritative rule list. */
+  async manage(request, title = request.name) {
+    const card = this.card;
+    if (this.busy || !window.confirm(card._t("autoConfirm").replace("{action}", card._t(`autoAction${request.action}`)).replace("{title}", title))) return;
+    const requestId = card._requestId;
+    this.busy = true;
+    card._node("auto-action-message").textContent = card._t("timerActionBusy");
+    card._node("auto-create").hidden = true;
+    let message;
+    try {
+      await card._hass.callWS({ ...request, type: "vuplus_manager/autotimer/manage", entry_id: card._config.entry_id, confirm: true });
+      message = card._t("autoDone");
+    } catch (error) {
+      message = error.code === "autotimer_uncertain" ? card._t("autoUncertain") : card._t("autoFailed");
+      console.error("Could not change AutoTimer rule", error);
+    } finally {
+      this.busy = false;
+    }
+    if (requestId !== card._requestId) return;
+    await this.load();
+    if (requestId === card._requestId) card._node("auto-action-message").textContent = message;
+  }
+}

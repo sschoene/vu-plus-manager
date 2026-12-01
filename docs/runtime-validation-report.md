@@ -1,5 +1,31 @@
 # Runtime Validation Report
 
+## Phase 4 update (2026-12-01)
+
+- Full suites: 144 Python and 35 frontend tests passed, zero failures.
+- Python compilation and JavaScript syntax checks passed.
+- Config-entry tests verify serving the new AutoTimer panel module.
+- Local HTTP receiver stubs and authenticated HA WebSocket tests cover
+  recording roots/bookmarks, opaque identifiers, folder mismatch, filters,
+  sorting and pagination, plus AutoTimer discovery, opt-in, admin permissions,
+  stale identities, field preservation, unsupported settings and uncertain
+  writes. XML DTD/entity declarations are rejected using `defusedxml`.
+- The implemented read-only receiver client successfully queried both
+  configured roots and parsed the AutoTimer rules/settings.
+- Separately approved isolated disabled-rule receiver probes verified
+  creation, narrow name/match editing and deletion/cleanup. No active rule
+  was modified or activated, and no parsing/scan endpoint was invoked.
+- Integrated-browser checks exercised the packaged modules with simulated
+  HA data, recording filters and confirmed disabled-rule edits. At 375 and
+  1280 pixels there was no horizontal overflow; HTML-like recording titles
+  did not create DOM elements.
+- The actual HA dashboard-to-receiver flow, active-rule management,
+  activation and automatic scans remain unverified/unavailable. This update
+  does not claim release-wide or Phase 6 acceptance.
+
+The following sections retain earlier validation history and their original
+counts; they are not the current suite totals.
+
 **Date:** 2026-11-30  
 **Scope:** Vu+ Manager integration and dashboard card, including the opt-in
 EPG timer creation implementation, TV EPG browsing and read-only timer list.

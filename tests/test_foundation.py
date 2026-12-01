@@ -161,6 +161,9 @@ async def test_card_resource_survives_reload(hass, hass_client):
         response = await client.get("/vuplus_manager/translations/de.js")
         assert response.status == 200
         assert "Receiver verbunden." in await response.text()
+        response = await client.get("/vuplus_manager/autotimer-panel.js")
+        assert response.status == 200
+        assert "export class AutoTimerPanel" in await response.text()
         assert await hass.config_entries.async_reload(entry.entry_id)
         response = await client.get("/vuplus_manager/vuplus-manager-card.js")
         assert response.status == 200
