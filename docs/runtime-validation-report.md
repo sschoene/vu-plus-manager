@@ -1,5 +1,37 @@
 # Runtime Validation Report
 
+## Phase 6: Local delivery validation (2026-12-01)
+
+Saved searches (former Plan 6.1, T010/T027) are deferred to Phase 7 by the
+user's decision. No persistence mechanism was approved or implemented.
+Phase 6 now validates delivery of the currently supported feature scope.
+
+| Check | Result | Exit code | Evidence / boundary |
+|---|---|---|---|
+| `.venv/bin/python -m pytest -q` | PASS | 0 | 155 passed, zero failed/skipped; includes local HTTP receiver stubs and authenticated HA test WebSockets |
+| `node --test tests/frontend/*.test.cjs` | PASS | 0 | 40 passed, zero failed/skipped |
+| Local package preflight | PASS | 0 | JSON parses; manifest domain/config flow/local-polling and HACS content layout agree; in-memory `git archive HEAD` includes matching integration, frontend, translation, license and HACS assets |
+| Python compilation and four frontend module syntax checks | PASS | 0 | Existing Python and Node tools; no dependency installation or build system added |
+| Current real-HA desktop/mobile E2E | UNVERIFIED | n/a | No authenticated target HA browser session was available; shared page was blank |
+| HA 2026.11.3 compatibility | UNVERIFIED | n/a | User-reported target, not the local test runtime |
+| Fresh HACS installation / repeat current-package update | UNVERIFIED | n/a | Requires the target HA/HACS instance; older user-reported updates remain historical evidence |
+| Official HACS validation | UNVERIFIED | n/a | No official validator run; local metadata checks are not a substitute |
+
+Actual local environment: Python **3.13.0**, HA **2025.4.4**, pytest
+**8.3.5**, pytest-homeassistant-custom-component **0.13.236**,
+defusedxml **0.7.1**, Node **24.22.1**. Test logs are retained in this session
+as `phase6-python.log` and `phase6-frontend.log`.
+
+No receiver mutation, deployment, release publication or live HA configuration
+change was made. Existing simulated-browser evidence above/below is retained
+as component evidence, not relabeled as target-HA E2E. The README now documents
+restart/cache behavior, Sections sizing, update/rollback and release limits.
+
+**Verdict: local checks PASS; overall NEEDS SIGNOFF.** T024 delivery
+documentation is complete; T023 remains open for its external acceptance
+checks. Deferred saved searches are not a release blocker for this scoped
+feature set, but the missing HA/HACS acceptance checks still are.
+
 ## Sections sizing update (2026-12-01)
 
 - Added the native card sizing API: `columns: "full"`, `rows: "auto"`.

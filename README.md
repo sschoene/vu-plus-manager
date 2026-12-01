@@ -45,7 +45,8 @@ Receiver data remains on the receiver; no external cloud service is required.
 
 ### Not yet available
 
-- Saved EPG searches, radio EPG browsing, and arbitrary EPG time windows outside the offered two-hour steps.
+- Saved EPG searches (deferred to a later phase; no new persistence is enabled).
+- Radio EPG browsing and arbitrary EPG time windows outside the offered two-hour steps.
 - General timer editing or modifying existing repeating timers.
 - Stopping recurring recordings or recordings without a verified timer
   association; deleting unsupported recording formats or ambiguous identities.
@@ -87,6 +88,28 @@ not yet been verified.
 
 See the [HACS custom repository instructions](https://hacs.xyz/docs/faq/custom_repositories/)
 if the menu differs in your version.
+
+### Updates and rollback
+
+1. Back up the Home Assistant configuration and note the currently installed
+   integration version. Check the feature limits before enabling any writes.
+2. Download the update through the existing Vu+ Manager HACS entry.
+3. **Restart Home Assistant** to load the updated Python integration and
+   register all bundled frontend modules; integration reload alone is not a
+   substitute when static resource registrations change.
+4. Hard-refresh each dashboard browser or clear its frontend cache. Keep the
+   existing `/vuplus_manager/vuplus-manager-card.js` JavaScript module resource;
+   do not add separate resource entries for its imported modules.
+5. Check the Home Assistant logs, connection status, EPG search, timer list and
+   recordings before trying opt-in actions. In Sections views, verify the
+   section width and any saved card layout overrides as described below.
+
+If an update fails, disable the integration's write options before reverting.
+Restore the previous complete integration version through HACS, if available,
+or restore the backed-up integration files, then restart Home Assistant and
+hard-refresh browsers again. Reverting code cannot undo receiver timer/rule
+changes or restore deleted recordings. Inspect the receiver after any uncertain
+operation; do not treat a restart or rollback as proof that an action succeeded.
 
 ### Manual installation
 
@@ -525,6 +548,27 @@ The current validation evidence and remaining gaps are recorded in
 [docs/runtime-validation-report.md](docs/runtime-validation-report.md).
 Prepared receiver API checks and safety instructions are available in
 [bruno/README.md](bruno/README.md).
+
+### Release acceptance
+
+The current local release checks pass with **155 Python tests** and
+**40 frontend tests**, zero failures or skips. They include authenticated
+Home Assistant test WebSockets, local receiver HTTP stubs and bundled frontend
+delivery. Metadata/JSON, tracked package assets and source syntax also pass
+local checks. These are not official HACS validation or production acceptance.
+
+The validation runtime is Python **3.13.0**, Home Assistant **2025.4.4**,
+`pytest-homeassistant-custom-component` **0.13.236** and Node **24.22.1**.
+The user-reported target **HA 2026.11.3** has not been tested by this local
+suite. A fresh HACS installation, a repeat update of the current package,
+official HACS validation and real-HA desktop/mobile journeys through to the
+receiver remain outstanding. Prior successful HACS updates and isolated
+receiver probes do not replace those checks.
+
+Saved searches and their unresolved per-user storage decision are deferred
+to Phase 7, not silently implemented with browser storage or a new database.
+Release-wide signoff is still pending; see
+[receiver acceptance](docs/device-acceptance.md) for the remaining boundaries.
 
 ## License
 

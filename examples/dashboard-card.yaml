@@ -1,2 +1,4 @@
+# Card configuration only; use dashboard-sections.yaml for a wide Sections view
+# or dashboard-panel.yaml for a dedicated single-card Panel view.
 type: custom:vuplus-manager-card
 entry_id: CONFIG_ENTRY_ID

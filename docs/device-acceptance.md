@@ -4,6 +4,23 @@ Status: **Not completed overall**. Individual approved receiver probes are
 recorded below; actual Home Assistant dashboard-to-receiver acceptance remains
 open. Later phase sections supersede earlier historical availability statements.
 
+## Phase 6 delivery status (2026-12-01)
+
+- Saved searches and their storage decision are deferred to Phase 7 by user
+  request; no storage change or new automatic timer behavior was introduced.
+- Local regression checks pass: 155 Python and 40 frontend tests, exit 0 with
+  no failures or skips. These run with HA 2025.4.4 and local receiver stubs,
+  not the target HA 2026.11.3 instance.
+- User-supplied desktop screenshots show the tabbed card, connected status
+  and timer list in a Sections dashboard. They establish visible rendering,
+  not successful action payloads, full-width acceptance or mobile behavior.
+- Still required: fresh HACS installation, repeat update of the current
+  package, official HACS validation, target-HA desktop/mobile browser flows
+  and dashboard-to-receiver action acceptance with isolated approved data.
+  Prior scoped receiver probes retain their existing evidence status.
+- No new receiver write, deletion, HACS operation or target-HA configuration
+  change was performed for this phase. Release-wide signoff remains open.
+
 ## Known environment
 
 - User-reported receiver: Vu+ Uno 4K.
