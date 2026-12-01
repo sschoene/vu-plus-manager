@@ -101,6 +101,12 @@ class OpenWebifClient:
             raise ResponseError("Invalid recording locations")
         return locations
 
+    async def async_delete_recording(self, reference: str) -> None:
+        """Use receiver-managed deletion, never bypassing its trash configuration."""
+        payload = await self._get("/api/moviedelete", {"sRef": reference})
+        if payload.get("result") is not True:
+            raise ResponseError("Receiver did not confirm recording deletion")
+
     async def async_get_recording_directory(self, directory: str) -> dict[str, Any]:
         """Read recordings and bookmarks for a server-validated receiver directory."""
         payload = await self._get(MOVIE_LIST, {"dirname": directory})

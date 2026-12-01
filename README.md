@@ -5,7 +5,8 @@ from a Vu+ receiver through its local OpenWebif interface.
 
 > **Early development:** This integration is not ready for production use.
 > Start with a test Home Assistant instance and a backup. The dashboard card
-> supports opt-in timer actions; test them only with isolated timers.
+> supports opt-in timer and recording actions; use only isolated disposable
+> data for tests. Recording deletion can be permanent.
 
 ## Current features
 
@@ -34,6 +35,9 @@ from a Vu+ receiver through its local OpenWebif interface.
 - Discover AutoTimer and display rule criteria and enabled status. With a
   separate administrator opt-in, create disabled rules, edit name/match text
   for supported disabled rules, and delete disabled rules.
+- With separate default-off administrator options, delete completed TS
+  recordings, or stop and delete uniquely associated non-repeating running
+  TS recordings. Both require explicit destructive confirmation.
 
 The card uses Home Assistant's authenticated WebSocket API; the integration
 does not currently provide entities.
@@ -43,7 +47,8 @@ Receiver data remains on the receiver; no external cloud service is required.
 
 - Saved EPG searches, radio EPG browsing, and arbitrary EPG time windows outside the offered two-hour steps.
 - General timer editing or modifying existing repeating timers.
-- Stopping or deleting recordings.
+- Stopping recurring recordings or recordings without a verified timer
+  association; deleting unsupported recording formats or ambiguous identities.
 - AutoTimer activation, editing active rules, advanced criteria editing and
   manually triggering automatic rule scans.
 
@@ -209,6 +214,42 @@ are blocked until integration reload. Check the receiver before reloading;
 the block is in memory only. Other receiver clients can race the checks.
 Activation, changes to active rules and rule scans remain unavailable.
 
+### Enable recording deletion
+
+Two independent **Configure** options enable completed recording deletion and
+running recording stop/delete. Both default to off and require administrator
+access. Enable them only after isolated device tests confirm the relevant
+operation, trash behavior, companion-file handling and cleanup on your receiver.
+Reload the integration and refresh the browser after updating the package.
+
+The card offers **Delete recording** or **Stop and delete** only for eligible
+TS recordings. Confirmations identify the title, channel and recording time,
+warn that deletion may be permanent and, for running recordings, explicitly
+include stopping and removing the one-time timer. Recurring running timers,
+missing or ambiguous filenames and unsupported identities receive no action.
+Percent signs in media paths are unsupported because of receiver URL decoding.
+
+The server refreshes recordings and timers, validates an opaque signed identity,
+and serializes the operation with timer writes. Running recordings are matched
+only by the exact observed timer filename plus `.ts`. The non-repeating timer
+is removed, its absence and stopped state checked, then recording identity and
+timer state are checked again before receiver-managed deletion. A successful
+response must be followed by absence from a refreshed recording list.
+
+Deletion never uses `force`: the receiver's current trash policy applies.
+The approved tests removed the media and observed companion files from their
+source directory, with no test copies in the checked conventional trash
+locations. Recovery, all image settings and all companion formats are not
+guaranteed. The integration checks movie-list absence for each operation;
+it does not independently inventory every companion file on every deletion.
+
+Failures distinguish an unverified stop from **stopped, but deletion failed or
+is unverified**. Any uncertain operation blocks further recording writes until
+integration reload. Inspect the receiver before reloading; this guard is only
+in memory. Other receiver clients can still race the checks, and OpenWebif
+provides no atomic file-generation identity. The real HA dashboard-to-receiver
+flow remains a separate acceptance check.
+
 ### Dashboard card
 
 The card is bundled with the integration. Register its resource once:
@@ -238,10 +279,11 @@ Radio browsing remains disabled because the tested radio EPG returned no
 events. Browse capability is checked against the configured receiver and
 may fail visibly on unverified images.
 When enabled for a verified receiver, administrators can confirm creation
-from an eligible EPG result. Automatic display refresh and other timer or
-recording actions are not yet available. Use **Refresh** to reload the displayed
-status and data from the most recent coordinator snapshot; it does not force
-a new receiver poll. For YAML-managed dashboard resources, see the
+from an eligible EPG result and use the separately enabled supported timer and
+recording actions described above. Use **Refresh** to reload the displayed
+status and lists. Default read-only lists use the latest coordinator snapshot;
+selected recording folders and eligible administrator recording-action lists
+are fetched on demand. For YAML-managed dashboard resources, see the
 [Home Assistant resource instructions](https://contributors.home-assistant.io/frontend/custom-ui/resources/).
 The card uses English by default and switches to German when the Home Assistant
 interface language is German.
@@ -319,8 +361,11 @@ radio EPG remains unverified.
 `query` and `service` are optional; `service` matches the receiver's service
 name exactly. Sort values are `date_desc` (default), `date_asc`, and `title`.
 The default page size is 50 and the maximum is 100. The response includes
-`recordings`, `services`, `total`, `offset`, `stale`, and `last_success`.
-Without a folder ID, it queries the periodically polled default snapshot.
+`recordings`, `services`, `total`, `offset`, `stale`, `last_success`, and
+`actions_uncertain`. Without a folder ID, it normally queries the periodically
+polled default snapshot. Administrators with recording actions enabled receive
+fresh recording/timer checks and eligible entries include `action` and
+`action_token`; no paths or raw receiver recording references are returned.
 
 Use `vuplus_manager/recordings/folders` with `entry_id` to discover configured
 locations. Pass a returned opaque `folder_id` to `recordings/list` for a fresh
@@ -329,6 +374,16 @@ bookmarks. Only receiver-supplied folders are accepted; raw paths are never
 accepted from the browser or exposed in the response. Folder IDs expire on
 integration reload. Unsupported folder navigation reports an error without
 removing access to the default snapshot.
+
+### Recording actions
+
+The admin-only `vuplus_manager/recordings/manage` accepts `entry_id`, `action`
+(`delete` or `stop_delete`), the current `action_token` as `token`, and
+`confirm: true`. Include the same `folder_id` when acting in a selected folder.
+The corresponding independent option must be enabled. Success returns
+`outcome: "deleted"` and `stopped`; errors use `recording_stop_uncertain`,
+`recording_stopped_delete_failed`, or `recording_uncertain` for uncertain
+mutations. Never retry automatically after these errors.
 
 ### AutoTimer API
 

@@ -9,6 +9,8 @@ CONF_ENABLE_TIMER_MANAGEMENT = "enable_timer_management"
 CONF_ENABLE_TIMER_EDIT = "enable_timer_edit"
 CONF_ENABLE_TIMER_RESCHEDULE = "enable_timer_reschedule"
 CONF_ENABLE_AUTOTIMER_MANAGEMENT = "enable_autotimer_management"
+CONF_ENABLE_RECORDING_DELETE = "enable_recording_delete"
+CONF_ENABLE_RECORDING_STOP_DELETE = "enable_recording_stop_delete"
 DEFAULT_PORT = 80
 DEFAULT_TIMEOUT = 15
 UPDATE_INTERVAL = timedelta(minutes=5)

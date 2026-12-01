@@ -1,5 +1,45 @@
 # Runtime Validation Report
 
+## Phase 5 update (2026-12-01)
+
+- Full suites: `.venv/bin/python -m pytest -q` — **155 passed**, exit 0;
+  `node --test tests/frontend/*.test.cjs` — **37 passed**, exit 0.
+  Neither suite skipped tests.
+- Python compilation and packaged JavaScript syntax checks passed.
+- New tests cover completed deletion and ordered running stop/delete through
+  authenticated Home Assistant WebSockets and local HTTP receiver stubs.
+  They verify independent default-off options, non-admin denial, confirmation,
+  stale data/identities, duplicate paths, registered folders, recurrence
+  protection, ambiguous filenames, stop timeouts, an unverified stop,
+  successful responses with retained recordings, partial errors and retry
+  guards. Existing timer, folder and AutoTimer behavior remains green.
+- Separately approved real receiver probes created exactly two new bounded
+  disposable recordings. Completed deletion and running stop/verify/delete
+  succeeded. Source-directory inventories confirmed removal of the observed
+  media and sidecars; checked conventional trash locations contained no test
+  files. Original movie reference set unchanged, zero timers remaining.
+  See [receiver evidence](device-acceptance.md#phase-5-evidence-2026-12-01).
+- Integrated Playwright checked the actual packaged modules with synthetic HA
+  replies: cancellation caused no write; confirmed completed/running actions
+  refreshed the list; German stopped-but-delete-failed feedback remained
+  visible and action buttons disappeared. Viewports 375 and 1280 pixels had
+  no horizontal overflow. The temporary server returned HTTP 200 for the
+  harness and real module and was stopped afterward.
+- Environment: Python 3.13 / HA 2025.4.4 test harness, Node 24.22.1,
+  integrated Playwright available. Docker CLI exists but `docker info`
+  failed; the planned in-process HTTP receiver stubs require no Docker.
+  No new package, linter, build system or browser dependency was installed.
+- Changed-code whitespace validation passed. Whole-worktree `git diff --check`
+  reports pre-existing trailing whitespace in user-edited `AGENTS.md`, which
+  was preserved.
+
+**Verdict: implementation and scoped receiver probes PASS; overall
+NEEDS SIGNOFF.** Browser results are component evidence, not actual HA
+dashboard-to-receiver E2E. No real-HA session was available for that journey;
+HA 2026.11.3 compatibility, fresh HACS installation and release-wide acceptance
+remain open. Trash recovery, split recordings and other image configurations
+are not established by these probes.
+
 ## Phase 4 update (2026-12-01)
 
 - Full suites: 144 Python and 35 frontend tests passed, zero failures.

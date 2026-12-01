@@ -35,6 +35,8 @@ class VuPlusCoordinator(DataUpdateCoordinator[ReceiverData]):
         self.uncertain_recurring_services: set[str] = set()
         self.recording_folders: dict[str, str] = {}
         self.recording_folders_supported = False
+        self.recording_uncertain = False
+        self.consumed_recording_tokens: set[str] = set()
         self.autotimer_supported = False
         self.autotimer_lock = asyncio.Lock()
         self.autotimer_uncertain = False

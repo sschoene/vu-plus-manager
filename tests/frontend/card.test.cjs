@@ -78,6 +78,80 @@ function loadCard(window = { confirm() { return true; } }) {
   return { card: new Card(), nodes };
 }
 
+test("recording actions confirm destructive scope and never send receiver paths", async () => {
+  const confirmations = [];
+  let approved = false;
+  const { card, nodes } = loadCard({ confirm(text) { confirmations.push(text); return approved; } });
+  const calls = [];
+  let recordings = [{
+    title: "<Test>", service: "Station", recording_time: 100,
+    action: "stop_delete", action_token: "opaque-token",
+  }];
+  let finish;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+      if (message.type.endsWith("/recordings/list")) return { recordings, total: recordings.length };
+      if (message.type.endsWith("/recordings/manage")) {
+        await new Promise((resolve) => { finish = resolve; });
+        recordings = [];
+        return { outcome: "deleted", stopped: true };
+      }
+      return { folders: [], rules: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  nodes.get("recording-folder").value = "opaque-folder";
+  await card._loadRecordings(0);
+  const button = nodes.get("recordings").children[0].children.at(-1);
+  assert.equal(button.textContent, "Stop and delete");
+  await button.listeners.click();
+  assert.equal(calls.filter((call) => call.type.endsWith("/recordings/manage")).length, 0);
+  approved = true;
+  const pending = button.listeners.click();
+  assert.equal(button.disabled, true);
+  await button.listeners.click();
+  finish();
+  await pending;
+  const writes = calls.filter((call) => call.type.endsWith("/recordings/manage"));
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].token, "opaque-token");
+  assert.equal(writes[0].folder_id, "opaque-folder");
+  assert.equal(writes[0].confirm, true);
+  assert.match(confirmations.at(-1), /Stop the running recording.*one-time timer.*permanent/);
+  assert.equal(nodes.get("recordings").children.length, 0);
+  assert.match(nodes.get("recording-action-message").textContent, /deleted.*verified/);
+});
+
+test("recording partial failure stays visible after refresh and stale data has no actions", async () => {
+  const { card, nodes } = loadCard();
+  const recording = { title: "Test", recording_time: 100, action: "delete", action_token: "token" };
+  let stale = false;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+      if (message.type.endsWith("/recordings/list")) return { recordings: [recording], total: 1, stale };
+      if (message.type.endsWith("/recordings/manage")) throw { code: "recording_stopped_delete_failed" };
+      return { folders: [], rules: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  await card._manageRecording(recording, "");
+  assert.match(nodes.get("recording-action-message").textContent, /stopped, but deletion failed.*reload/);
+  stale = true;
+  await card._loadRecordings(0);
+  assert.equal(nodes.get("recordings").children[0].children.some((item) => item.type === "button"), false);
+});
+
 test("card displays receiver data as text and flags stale results", async () => {
   const { card, nodes } = loadCard();
   card.setConfig({ entry_id: "entry" });

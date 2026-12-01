@@ -1,7 +1,7 @@
-"""Read-only recording metadata and receiver-supplied directory validation."""
+"""Recording metadata, validated identities and conservative action eligibility."""
 
 from pathlib import PurePosixPath
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from .epg import parse_integer
 from .models import InvalidResponse
@@ -27,6 +27,103 @@ class Recording(TypedDict):
     service: str | None
     recording_time: int | None
     length: str | None
+    action_token: NotRequired[str]
+    action: NotRequired[Literal["delete", "stop_delete"]]
+
+
+class RecordingIdentity(TypedDict):
+    """Stable receiver identity excluding file size and duration, which may grow."""
+
+    reference: str
+    filename: str
+    recording_time: int
+    title: str | None
+    description: str | None
+    service: str | None
+
+
+class StopTimer(TypedDict):
+    """Exact non-repeating running timer approved for stopping."""
+
+    service: str
+    begin: int
+    end: int
+    filename: str
+    name: str
+
+
+class RecordingAction(TypedDict):
+    """Bind the recording, action and optional running timer in one token."""
+
+    action: Literal["delete", "stop_delete"]
+    recording: RecordingIdentity
+    timer: StopTimer | None
+
+
+def recording_identity(item: dict[str, object]) -> RecordingIdentity:
+    """Require the observed TS movie-reference format and an identical media path."""
+    filename, reference = item.get("filename"), item.get("serviceref")
+    metadata = parse_recording(item)
+    if (
+        not isinstance(filename, str) or not filename.endswith(".ts")
+        or recording_directory(filename) != filename or "%" in filename
+        or not isinstance(reference, str)
+        or reference != "1:0:0:0:0:0:0:0:0:0:" + filename
+        or metadata["recording_time"] is None or metadata["recording_time"] <= 0
+    ):
+        raise InvalidResponse("Invalid recording identity")
+    return RecordingIdentity(
+        reference=reference, filename=filename, recording_time=metadata["recording_time"],
+        title=metadata["title"], description=metadata["description"], service=metadata["service"],
+    )
+
+
+def recording_action(item: dict[str, object], timers: tuple[dict[str, object], ...]) -> RecordingAction | None:
+    """Offer deletion only when fresh timer filenames establish a safe state."""
+    try:
+        identity = recording_identity(item)
+    except InvalidResponse:
+        return None
+    associated: list[dict[str, object]] = []
+    for timer in timers:
+        state = parse_integer(timer.get("state"))
+        filename = timer.get("filename")
+        if state not in (0, 1, 2, 3):
+            return None
+        if state in (1, 2):
+            try:
+                if not isinstance(filename, str) or recording_directory(filename) != filename or "%" in filename:
+                    return None
+            except InvalidResponse:
+                return None
+        if isinstance(filename, str) and identity["filename"] in (filename, filename + ".ts") and state != 3:
+            associated.append(timer)
+    if not associated:
+        return RecordingAction(action="delete", recording=identity, timer=None)
+    if len(associated) != 1:
+        return None
+    timer = associated[0]
+    begin, end = parse_integer(timer.get("begin")), parse_integer(timer.get("end"))
+    service, name, filename = timer.get("serviceref"), timer.get("name"), timer.get("filename")
+    if (
+        parse_integer(timer.get("state")) != 2 or parse_integer(timer.get("repeated")) != 0
+        or parse_integer(timer.get("justplay")) != 0 or parse_integer(timer.get("disabled")) != 0
+        or begin is None or end is None or end <= begin
+        or not isinstance(service, str) or len(service.split(":")) != 11
+        or not service.startswith("1:") or not service.endswith(":")
+        or not isinstance(name, str) or not isinstance(filename, str)
+        or filename + ".ts" != identity["filename"]
+        or sum(
+            isinstance(other_service := other.get("serviceref"), str)
+            and ":".join(other_service.split(":")[:11]).rstrip(":") == service.rstrip(":")
+            and parse_integer(other.get("begin")) == begin and parse_integer(other.get("end")) == end
+            for other in timers
+        ) != 1
+    ):
+        return None
+    return RecordingAction(action="stop_delete", recording=identity, timer=StopTimer(
+        service=service, begin=begin, end=end, filename=filename, name=name,
+    ))
 
 
 def _text(item: dict[str, object], key: str) -> str | None:
@@ -60,8 +157,16 @@ def filter_recordings(
     sort: RecordingSort,
 ) -> list[Recording]:
     """Filter and sort recording metadata without exposing receiver paths."""
+    return filter_recording_metadata(
+        [parse_recording(item) for item in items], query=query, service=service, sort=sort,
+    )
+
+
+def filter_recording_metadata(
+    recordings: list[Recording], *, query: str, service: str | None, sort: RecordingSort,
+) -> list[Recording]:
+    """Filter decorated path-free metadata without discarding its action tokens."""
     query = query.casefold()
-    recordings = [parse_recording(item) for item in items]
     recordings = [
         item
         for item in recordings

@@ -1,7 +1,8 @@
 # Receiver Acceptance
 
-Status: **Not completed**. This document records outstanding device validation;
-it is not evidence that the operations below work on the target receiver.
+Status: **Not completed overall**. Individual approved receiver probes are
+recorded below; actual Home Assistant dashboard-to-receiver acceptance remains
+open. Later phase sections supersede earlier historical availability statements.
 
 ## Known environment
 
@@ -59,8 +60,8 @@ and that configured pre- and post-recording margins were applied. The actual
 request endpoint and response were not reported; conflict behavior has not
 been verified. This is not authorization for the assistant to access or
 change the receiver, and no receiver mutation was performed by the assistant.
-General timer editing, recording stop/deletion, and AutoTimer rule management
-remain unavailable. EPG creation and eligible non-repeating timer actions
+At that stage, general timer editing, recording stop/deletion, and AutoTimer
+rule management remained unavailable. EPG creation and eligible non-repeating timer actions
 are implemented behind explicit per-receiver opt-ins; their Home Assistant
 integration paths have not yet been tested on the device. Additional device
 writes require explicit authorization and isolated test data.
@@ -194,3 +195,53 @@ timer. Raw responses may contain private information and must not be committed.
 Duplicate and conflict policies remain receiver/plugin responsibilities.
 The integration neither triggers parsing nor guarantees that independently
 configured automatic rules cannot overlap manual or other automatic timers.
+
+## Phase 5 evidence (2026-12-01)
+
+- The user explicitly approved creating two short, uniquely named disposable
+  recordings, deleting the completed one, and stopping/deleting the running
+  non-repeating one. No existing recording was selected for mutation.
+- Preflight: default movie list contained 17 recordings and the timer list was
+  empty. Both new enabled one-time timers had bounded end times and no
+  receiver power action. TV services were obtained from the receiver.
+- Both running test timers returned a filename stem exactly equal to the
+  movie filename without `.ts`; the movie service reference embedded that
+  exact full media filename. Titles were not used as the stop association.
+- The first bounded test ended naturally. An initial strict check expected a
+  finished timer entry and stopped when it was unavailable; the subsequent
+  fresh timer list was empty. No replacement test was created. Only the
+  previously identified completed test was then deleted.
+- `GET /api/moviedelete` with the receiver-supplied `sRef`, without `force`,
+  returned explicit `result: true` for both tests; refreshed movie lists
+  confirmed absence. The completed test's observed `.ts`, `.eit`, `.ts.meta`,
+  `.ts.cuts`, `.ts.ap`, and `.ts.sc` files were removed from the source
+  directory. The stopped test had the same observed files except `.ts.ap`;
+  all were removed.
+- For the running test, a fresh check confirmed state 2, `repeated: 0`,
+  `justplay: 0` and the same exact filename. `GET /api/timerdelete` with
+  `sRef`, `begin`, and `end` returned explicit success. A fresh timer list
+  confirmed absence before the recording was deleted. No recurring timer
+  was created, stopped, deleted or modified.
+- Read-only `/file?dir=...` inventories verified source-file removal. Explicit
+  checks of `.Trash` and `movie_trash` under the recording directory and its
+  parent found no test files; the parent's `movie_trash` existed. No trash
+  recovery or forced deletion was attempted. This demonstrates the observed
+  deletion behavior, not all image configurations or physical data erasure.
+- Final default movie reference set exactly matched the original 17 entries;
+  zero timers remained. Both disposable tests were cleaned up.
+- Implementation adds independent default-off completed-delete and
+  stop/delete options, opaque recording identities, fresh checks, a shared
+  timer-write lock, recurrence/ambiguity protection, explicit partial errors
+  and a recording-write uncertainty guard. Recurrence protection and failure
+  paths are tested locally, not by stopping a recurring device timer.
+- Authenticated HA tests with local HTTP receiver stubs cover both actions,
+  permissions, opt-in, confirmation, selected folders, stale/changed/duplicate
+  identities, retained files despite a success response, stop timeouts,
+  unverified stops and retry blocking. Packaged-browser checks with simulated
+  HA replies exercised cancellation, both actions and German partial-failure
+  feedback at 375/1280 pixels without horizontal overflow.
+
+Actual HA-to-receiver dashboard writes, other media formats, split recordings,
+other trash settings and independent recovery remain unverified. Unknown
+active timer filenames suppress recording actions rather than assuming that a
+recording is completed. All destructive actions remain administrator opt-in.

@@ -17,9 +17,10 @@ from .client import ApiError, OpenWebifError
 from .coordinator import VuPlusCoordinator
 from .epg import parse_event, parse_integer, parse_named_reference
 from .models import InvalidResponse
-from .recordings import filter_recordings, parse_recording, recording_directory
+from .recordings import filter_recording_metadata, parse_recording, recording_directory
 from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer
 from .websocket_autotimer import websocket_autotimer_list, websocket_autotimer_manage
+from .websocket_recordings import action_enabled, load_recordings, recording_views, websocket_recording_manage
 
 
 @websocket_api.websocket_command(
@@ -220,6 +221,10 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         available.add("recording_folders")
     if coordinator.autotimer_supported:
         available.add("autotimer")
+    if action_enabled(coordinator, "delete") and not coordinator.recording_uncertain:
+        available.add("recording_delete")
+    if action_enabled(coordinator, "stop_delete") and not coordinator.recording_uncertain:
+        available.add("recording_stop")
     connection.send_result(
         msg["id"],
         {
@@ -839,15 +844,26 @@ async def websocket_recordings_list(
         return
     try:
         items = coordinator.data.recordings
+        can_act = (
+            connection.user is not None and connection.user.is_admin and coordinator.last_update_success
+            and not coordinator.recording_uncertain
+            and (action_enabled(coordinator, "delete") or action_enabled(coordinator, "stop_delete"))
+        )
         if folder_id is not None:
             directory = coordinator.recording_folders[folder_id]
             payload = await coordinator.client.async_get_recording_directory(directory)
             if recording_directory(payload.get("directory")) != directory:
                 raise InvalidResponse("Receiver returned a different directory")
             items = tuple(payload["movies"])
+        elif can_act:
+            items = await load_recordings(coordinator, None)
+        views = (
+            recording_views(coordinator, items, await coordinator.client.async_get_timers())
+            if can_act else [parse_recording(item) for item in items]
+        )
         services = sorted({item["service"] for raw in items if (item := parse_recording(raw))["service"]})
-        recordings = filter_recordings(
-            items,
+        recordings = filter_recording_metadata(
+            views,
             query=msg["query"],
             service=msg.get("service"),
             sort=msg["sort"],
@@ -863,6 +879,7 @@ async def websocket_recordings_list(
             "total": len(recordings),
             "offset": offset,
             "services": services,
+            "actions_uncertain": coordinator.recording_uncertain,
             "stale": not coordinator.last_update_success if folder_id is None else False,
             "last_success": dt_util.utcnow().isoformat() if folder_id is not None else coordinator.last_success.isoformat() if coordinator.last_success else None,
         },
@@ -885,5 +902,6 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_timers_list)
     websocket_api.async_register_command(hass, websocket_recordings_list)
     websocket_api.async_register_command(hass, websocket_recording_folders)
+    websocket_api.async_register_command(hass, websocket_recording_manage)
     websocket_api.async_register_command(hass, websocket_autotimer_list)
     websocket_api.async_register_command(hass, websocket_autotimer_manage)

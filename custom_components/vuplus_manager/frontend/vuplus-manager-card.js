@@ -41,6 +41,17 @@ const english = {
   recordingOldest: "Oldest first",
   recordingTitle: "Title",
   recordingFoldersError: "Folder navigation unavailable; the default recording snapshot is still available.",
+  recordingHelp: "Deletion follows the receiver's trash setting and may be permanent. Only verified TS recordings offer actions. Running recurring recordings and uncertain identities must be managed on the receiver.",
+  recordingDelete: "Delete recording",
+  recordingStopDelete: "Stop and delete",
+  recordingConfirmDelete: "Delete recording “{title}” ({service}, {date}) and its receiver-managed companion files? This may be permanent.",
+  recordingConfirmStop: "Stop the running recording “{title}” ({service}, {date}), remove its one-time timer and delete the recording and receiver-managed companion files? This may be permanent.",
+  recordingActionBusy: "Updating recording…",
+  recordingActionDone: "Recording deleted and absence verified.",
+  recordingActionFailed: "Recording operation failed. Refresh and check the receiver.",
+  recordingActionUncertain: "The result is uncertain. Check the receiver; recording writes are blocked until integration reload.",
+  recordingStopUncertain: "Stopping could not be verified. No recording deletion was attempted. Check the receiver; recording writes are blocked until integration reload.",
+  recordingPartialFailure: "The recording was stopped, but deletion failed or is unverified. Check the receiver; recording writes are blocked until integration reload.",
   autoHelp: "Enabled rules may automatically create future recording timers. Only disabled rules can be created, renamed, have their match text changed, or be deleted here. Other criteria are preserved; activation and automatic scanning are unavailable.",
   autoName: "Rule name (ASCII)",
   autoMatch: "Match text (ASCII)",
@@ -282,6 +293,8 @@ class VuPlusManagerCard extends HTMLElement {
           </form>
           <p class="notice" id="recording-folders-message" role="status"></p>
           <p class="notice" id="recordings-message" role="status">${this._t("loadingRecordings")}</p>
+          <p class="notice">${this._t("recordingHelp")}</p>
+          <p class="notice" id="recording-action-message" role="status"></p>
           <ul id="recordings"></ul>
           <div class="pages">
             <button type="button" id="previous" disabled>${this._t("previous")}</button>
@@ -919,6 +932,7 @@ class VuPlusManagerCard extends HTMLElement {
     const sequence = this._recordingSequence = (this._recordingSequence || 0) + 1;
     this._node("recordings-message").textContent = this._t("loadingRecordings");
     this._node("recordings").replaceChildren();
+    this._recordingActionButtons = [];
     this._node("previous").disabled = true;
     this._node("next").disabled = true;
     try {
@@ -950,13 +964,26 @@ class VuPlusManagerCard extends HTMLElement {
       this._node("recordings-message").textContent = result.stale
         ? this._t("staleRecordings")
         : result.total ? this._t("recordingsCount").replace("{count}", String(result.total)) : this._t("noRecordings");
+      if (result.actions_uncertain) {
+        this._node("recording-action-message").textContent = this._t("recordingActionUncertain");
+      }
       for (const recording of result.recordings) {
-        this._appendItem("recordings", recording.title || this._t("noTitle"), [
+        const item = this._appendItem("recordings", recording.title || this._t("noTitle"), [
           recording.service || this._t("unknownService"),
           recording.recording_time === null ? this._t("unknownDate") : this._formatDate(recording.recording_time),
           recording.length || "",
           recording.description || "",
         ]);
+        if (!result.stale && recording.action_token && ["delete", "stop_delete"].includes(recording.action)) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = this._t(recording.action === "delete" ? "recordingDelete" : "recordingStopDelete");
+          button.disabled = Boolean(this._recordingActionBusy);
+          const folderId = this._node("recording-folder").value;
+          button.addEventListener("click", () => this._manageRecording(recording, folderId));
+          this._recordingActionButtons.push(button);
+          item.append(button);
+        }
       }
       this._node("previous").disabled = offset === 0;
       this._node("next").disabled = offset + result.recordings.length >= result.total;
@@ -965,6 +992,42 @@ class VuPlusManagerCard extends HTMLElement {
       this._node("recordings-message").textContent = this._t("recordingsError");
       console.error("Could not load recordings", error);
     }
+  }
+
+  /** Confirm the destructive action and preserve explicit partial-failure feedback. */
+  async _manageRecording(recording, folderId) {
+    if (this._recordingActionBusy) return;
+    const confirmation = this._t(recording.action === "delete" ? "recordingConfirmDelete" : "recordingConfirmStop")
+      .replace("{title}", recording.title || this._t("noTitle"))
+      .replace("{service}", recording.service || this._t("unknownService"))
+      .replace("{date}", recording.recording_time ? this._formatDate(recording.recording_time) : this._t("unknownDate"));
+    if (!window.confirm(confirmation)) return;
+    const requestId = this._requestId;
+    this._recordingActionBusy = true;
+    for (const button of this._recordingActionButtons || []) button.disabled = true;
+    this._node("recording-action-message").textContent = this._t("recordingActionBusy");
+    let message;
+    try {
+      await this._hass.callWS({
+        type: "vuplus_manager/recordings/manage", entry_id: this._config.entry_id,
+        action: recording.action, token: recording.action_token, confirm: true,
+        ...(folderId ? { folder_id: folderId } : {}),
+      });
+      message = this._t("recordingActionDone");
+    } catch (error) {
+      const key = {
+        recording_stopped_delete_failed: "recordingPartialFailure",
+        recording_stop_uncertain: "recordingStopUncertain",
+        recording_uncertain: "recordingActionUncertain",
+      }[error.code] || "recordingActionFailed";
+      message = this._t(key);
+      console.error("Could not complete recording operation", error);
+    } finally {
+      this._recordingActionBusy = false;
+    }
+    if (requestId !== this._requestId) return;
+    await Promise.all([this._loadRecordings(this._offset), this._loadTimers(this._timerOffset || 0), this._loadStatus()]);
+    if (requestId === this._requestId) this._node("recording-action-message").textContent = message;
   }
 
   /** Render a title and metadata without interpreting receiver text as HTML. */
