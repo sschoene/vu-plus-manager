@@ -10,44 +10,67 @@ export class CardLayout {
   /** Style the card with Home Assistant theme variables and mobile touch targets. */
   styles() {
     return `<style>
-      :host { display: block; container-type: inline-size; color: var(--primary-text-color, #212121); }
+      :host { display: block; container-type: inline-size; color: var(--primary-text-color, #212121); --manager-muted: var(--secondary-text-color, #727272); --manager-border: var(--divider-color, #ddd); }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
-      .content { padding: 16px; }
+      ha-card { border-radius: var(--ha-card-border-radius, 16px); overflow: hidden; }
+      .content { padding: 24px; }
       .toolbar, .section-heading, .dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-      .toolbar { align-items: flex-start; margin-bottom: 16px; }
-      h1 { font-size: 1.2rem; margin: 0 0 4px; }
+      .toolbar { align-items: flex-start; margin-bottom: 24px; }
+      .toolbar > div { min-width: 0; }
+      h1 { font-size: 1.35rem; font-weight: 600; letter-spacing: -.02em; margin: 0 0 8px; }
       h2 { font-size: 1.1rem; margin: 0; }
       h3 { font-size: 1rem; margin: 0 0 12px; }
       .toolbar .notice { margin: 0; font-size: .85rem; }
-      .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-bottom: 20px; }
-      .tabs button { border-color: transparent; background: transparent; }
-      .tabs button[aria-selected="true"], .modes button[aria-selected="true"] { color: var(--primary-color, #03a9f4); background: var(--secondary-background-color, #f3f5f7); border-color: var(--primary-color, #03a9f4); font-weight: 600; }
-      .modes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+      .icon { width: 22px; height: 22px; flex: none; vertical-align: middle; }
+      .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border-bottom: 1px solid var(--manager-border); margin-bottom: 24px; }
+      .tabs button { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; min-height: 58px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--manager-muted); }
+      .tabs button[aria-selected="true"] { color: var(--primary-color, #03a9f4); border-bottom-color: var(--primary-color, #03a9f4); font-weight: 600; }
+      .modes { display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; max-width: 100%; padding: 4px; border: 1px solid var(--manager-border); border-radius: 12px; margin-bottom: 20px; }
+      .modes button { border-color: transparent; background: transparent; color: var(--manager-muted); }
+      .modes button[aria-selected="true"] { color: var(--primary-color, #03a9f4); border-color: var(--manager-border); background: var(--secondary-background-color, #f3f5f7); font-weight: 600; }
       .section-heading { margin-bottom: 16px; flex-wrap: wrap; }
-      form, .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
-      .filters { margin-top: 10px; }
-      label { display: flex; flex-direction: column; gap: 5px; font-size: .9rem; min-width: 0; flex: 1 1 150px; }
-      input, select, button { font: inherit; border: 1px solid var(--divider-color, #ddd); border-radius: 8px; }
-      input, select { background: var(--card-background-color, #fff); color: inherit; flex: 1 1 150px; min-width: 0; max-width: 100%; padding: 10px; min-height: 44px; }
+      form, .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; min-width: 0; }
+      .filters { margin-top: 12px; }
+      #recordings-form, #browse-form { padding: 16px; border: 1px solid var(--manager-border); border-radius: 12px; }
+      label { display: flex; flex-direction: column; gap: 7px; color: var(--manager-muted); font-size: .85rem; min-width: 0; flex: 1 1 150px; }
+      input, select, button { font: inherit; border: 1px solid var(--manager-border); border-radius: 9px; }
+      input, select { background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121); flex: 1 1 150px; min-width: 0; max-width: 100%; padding: 10px 12px; min-height: 44px; font-size: .95rem; }
       label input, label select { flex: initial; width: 100%; }
-      button { min-height: 44px; padding: 9px 14px; cursor: pointer; color: inherit; background: var(--card-background-color, #fff); }
+      button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; max-width: 100%; padding: 9px 14px; cursor: pointer; color: inherit; background: transparent; }
+      button:hover:not(:disabled), summary:hover { background: var(--secondary-background-color, #f3f5f7); }
       button:disabled { opacity: .5; cursor: default; }
       button.primary { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: transparent; }
+      button.primary:hover:not(:disabled) { filter: brightness(.92); }
+      #manual-open { background: transparent; color: inherit; border-color: var(--manager-border); }
       button.danger { color: var(--error-color, #db4437); }
       :is(button, input, select, summary):focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 3px; }
-      .notice { color: var(--secondary-text-color, #727272); line-height: 1.45; overflow-wrap: anywhere; }
+      .tabs button:focus-visible { outline-offset: -4px; }
+      .search-input { display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0; color: var(--manager-muted); }
+      .search-input input { width: 100%; }
+      .notice { color: var(--manager-muted); line-height: 1.5; overflow-wrap: anywhere; }
       p[role="status"]:empty { display: none; }
-      .help { margin: 12px 0; font-size: .9rem; }
-      summary { cursor: pointer; padding: 10px 0; min-height: 44px; }
+      .collection-status { display: inline-block; border: 1px solid var(--manager-border); border-radius: 20px; padding: 4px 12px; margin: 16px 0; font-size: .85rem; }
+      #action-notice:not(:empty) { padding: 12px 16px; border: 1px solid var(--primary-color, #03a9f4); border-radius: 10px; }
+      .help, #auto-create-section { border: 1px solid var(--manager-border); border-radius: 12px; padding: 0 14px; margin: 16px 0; font-size: .9rem; }
+      summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; padding: 12px 0; min-height: 44px; list-style: none; }
+      summary::-webkit-details-marker { display: none; }
+      summary::after { content: ""; flex: none; width: 8px; height: 8px; border-right: 2px solid var(--manager-muted); border-bottom: 2px solid var(--manager-muted); transform: rotate(45deg); margin: 0 5px 5px; }
+      details[open] > summary::after { transform: rotate(225deg); margin-bottom: 0; }
       ul { list-style: none; padding: 0; margin: 0; }
-      li { border-top: 1px solid var(--divider-color, #ddd); padding: 14px 0; overflow-wrap: anywhere; }
-      li strong { display: block; margin-bottom: 5px; }
-      li > span { color: var(--secondary-text-color, #727272); font-size: .9rem; line-height: 1.6; }
-      li > span + span::before { content: " \\00b7 "; white-space: pre; }
-      .item-body { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 4px 0; }
+      .item-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; border-top: 1px solid var(--manager-border); padding: 18px 0; overflow-wrap: anywhere; }
+      .item-row > strong { grid-column: 1; align-self: center; min-width: 0; font-size: 1rem; font-weight: 600; line-height: 1.4; }
+      .item-metadata { grid-column: 1 / -1; color: var(--manager-muted); font-size: .9rem; line-height: 1.6; min-width: 0; }
+      .item-metadata span + span::before { content: " \\00b7\\0020"; white-space: pre; }
+      .status-badge { grid-column: 2; grid-row: 1; align-self: start; border: 1px solid var(--manager-border); border-radius: 20px; color: var(--manager-muted); padding: 3px 10px; font-size: .8rem; line-height: 1.4; max-width: 220px; }
+      .status-badge[data-state="active"] { color: var(--success-color, #2e7d32); color: color-mix(in srgb, var(--success-color, #2e7d32) 70%, var(--primary-text-color, #212121)); border-color: currentColor; }
+      .status-badge[data-state="unknown"] { color: var(--primary-text-color, #212121); border-color: var(--warning-color, #b26a00); }
+      .item-row > details, .item-row > button { grid-column: 1 / -1; min-width: 0; }
+      .item-row > button { justify-self: start; margin-top: 4px; }
+      .item-row > details > summary { color: var(--manager-muted); font-size: .85rem; }
+      .item-body { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 12px; border: 1px solid var(--manager-border); border-radius: 10px; min-width: 0; }
       .item-body p, .item-body .notice { flex: 1 0 100%; margin: 0 0 8px; white-space: pre-wrap; }
-      .pages { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
+      .pages { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--manager-border); padding-top: 16px; margin-top: 8px; }
       fieldset { border: 1px solid var(--divider-color, #ddd); border-radius: 8px; width: 100%; min-width: 0; margin: 0; }
       .weekdays { display: flex; flex-wrap: wrap; gap: 4px 12px; }
       .weekdays label { flex: 0 1 auto; flex-direction: row; align-items: center; min-height: 44px; }
@@ -58,25 +81,45 @@ export class CardLayout {
       dialog form > .notice { flex-basis: 100%; margin: 0; }
       form > .repeat-options { flex: 1 0 100%; min-width: 0; }
       #manual-name { flex-basis: 100%; }
-      #status[data-stale="true"] { color: var(--error-color, #db4437); font-weight: 600; }
+      #status::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--manager-muted); margin-inline-end: 7px; }
+      #status[data-loading="false"][data-stale="false"]::before { background: var(--success-color, #2e7d32); }
+      #status[data-loading="false"][data-stale="true"] { color: var(--error-color, #db4437); font-weight: 600; }
+      #status[data-loading="false"][data-stale="true"]::before { background: currentColor; }
       @container (min-width: 560px) {
         .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }
-      @media (max-width: 420px) {
-        .content { padding: 12px; }
-        .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      @container (max-width: 420px) {
+        .content { padding: 16px; }
         .toolbar { gap: 8px; }
+        #refresh { padding: 9px 10px; }
+        #refresh .icon { display: none; }
+        .tabs button { gap: 7px; padding-inline: 8px; }
+        .status-badge { max-width: 140px; }
         .filters > *, form > label { flex-basis: 100%; }
         .item-body > button { flex: 1 1 120px; }
       }
     </style>`;
   }
 
+  /** Draw small decorative icons without external images or icon libraries. */
+  icon(name) {
+    const shapes = {
+      epg: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h3m4 0h3M7 13h3m4 0h3M9 22h6"/>',
+      timers: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6m-3 0v3m6 1 2-2"/>',
+      recordings: '<path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M8 12h8m-8 4h5"/>',
+      autotimer: '<path d="M20 9a8 8 0 0 0-14-3L3 9m0-6v6h6M4 15a8 8 0 0 0 14 3l3-3m0 6v-6h-6"/>',
+      refresh: '<path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/>',
+      search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+      add: '<path d="M12 5v14M5 12h14"/>',
+    };
+    return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shapes[name]}</svg>`;
+  }
+
   /** Render the four primary sections with linked ARIA tabs and panels. */
   navigation() {
     return `<div class="tabs" role="tablist" aria-label="${this.card._t("navigation")}">
       ${["epg", "timers", "recordings", "autotimer"].map((id) =>
-        `<button type="button" role="tab" id="tab-${id}" aria-controls="panel-${id}">${id === "epg" ? "EPG" : id === "autotimer" ? "AutoTimer" : this.card._t(id)}</button>`).join("")}
+        `<button type="button" role="tab" id="tab-${id}" aria-controls="panel-${id}">${this.icon(id)}<span>${id === "epg" ? "EPG" : id === "autotimer" ? "AutoTimer" : this.card._t(id)}</span></button>`).join("")}
     </div>`;
   }
 

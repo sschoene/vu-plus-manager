@@ -251,7 +251,7 @@ class VuPlusManagerCard extends HTMLElement {
         <div class="content">
           <header class="toolbar">
             <div><h1>Vu+ Manager</h1><p class="notice" id="status" role="status">${this._t("loadingStatus")}</p></div>
-            <button type="button" id="refresh">${this._t("refresh")}</button>
+            <button type="button" id="refresh">${this._layout.icon("refresh")}${this._t("refresh")}</button>
           </header>
           <p class="notice" id="action-notice" role="status"></p>
           ${this._layout.navigation()}
@@ -260,7 +260,7 @@ class VuPlusManagerCard extends HTMLElement {
           <p class="notice" id="timer-message" role="status"></p>
           <section id="epg-panel-search" role="tabpanel" aria-labelledby="epg-tab-search" tabindex="0">
           <form id="search-form">
-            <input id="query" aria-label="${this._t("epgSearch")}" placeholder="${this._t("searchPlaceholder")}" maxlength="200" required>
+            <div class="search-input">${this._layout.icon("search")}<input id="query" type="search" aria-label="${this._t("epgSearch")}" placeholder="${this._t("searchPlaceholder")}" maxlength="200" required></div>
             <button type="submit">${this._t("search")}</button>
           </form>
           <p class="notice" id="epg-message" role="status">${this._t("noSearch")}</p>
@@ -305,7 +305,7 @@ class VuPlusManagerCard extends HTMLElement {
             <button type="submit">${this._t("search")}</button>
           </form>
           <p class="notice" id="recording-folders-message" role="status"></p>
-          <p class="notice" id="recordings-message" role="status">${this._t("loadingRecordings")}</p>
+          <p class="notice collection-status" id="recordings-message" role="status">${this._t("loadingRecordings")}</p>
           <details class="help"><summary>${this._t("featureLimits")}</summary><p class="notice">${this._t("recordingHelp")}</p></details>
           <p class="notice" id="recording-action-message" role="status"></p>
           <ul id="recordings"></ul>
@@ -317,7 +317,7 @@ class VuPlusManagerCard extends HTMLElement {
           <section id="panel-timers" role="tabpanel" aria-labelledby="tab-timers" tabindex="0" hidden>
           <div class="section-heading">
             <h2>${this._t("timers")}</h2>
-            <button type="button" id="manual-open" class="primary" aria-haspopup="dialog" hidden>${this._t("manualTimer")}</button>
+            <button type="button" id="manual-open" class="primary" aria-haspopup="dialog" hidden>${this._layout.icon("add")}${this._t("manualTimer")}</button>
           </div>
           <dialog id="manual-dialog" aria-labelledby="manual-title">
           <div class="dialog-heading"><h2 id="manual-title">${this._t("manualTimer")}</h2><button type="button" id="manual-close">${this._t("close")}</button></div>
@@ -341,7 +341,7 @@ class VuPlusManagerCard extends HTMLElement {
           </form>
           </dialog>
           <p class="notice" id="timer-action-message" role="status"></p>
-          <p class="notice" id="timers-message" role="status">${this._t("loadingTimers")}</p>
+          <p class="notice collection-status" id="timers-message" role="status">${this._t("loadingTimers")}</p>
           <ul id="timers"></ul>
           <div class="pages">
             <button type="button" id="timers-previous" disabled>${this._t("previous")}</button>
@@ -454,12 +454,14 @@ class VuPlusManagerCard extends HTMLElement {
   async _loadStatus() {
     const requestId = this._requestId;
     this._node("status").textContent = this._t("loadingStatus");
+    this._node("status").setAttribute("data-loading", "true");
     try {
       const result = await this._hass.callWS({
         type: "vuplus_manager/status",
         entry_id: this._config.entry_id,
       });
       if (requestId !== this._requestId) return;
+      this._node("status").setAttribute("data-loading", "false");
       this._node("status").setAttribute("data-stale", String(Boolean(result.stale)));
       this._node("status").textContent = result.stale
         ? this._t("offline")
@@ -469,6 +471,7 @@ class VuPlusManagerCard extends HTMLElement {
       }
     } catch (error) {
       if (requestId !== this._requestId) return;
+      this._node("status").setAttribute("data-loading", "false");
       this._node("status").textContent = this._t("statusError");
       this._node("status").setAttribute("data-stale", "true");
       console.error("Could not load receiver status", error);
@@ -511,11 +514,14 @@ class VuPlusManagerCard extends HTMLElement {
   /** Render one EPG event with an optional confirmed timer action. */
   _appendEvent(listId, event, available, query) {
     const timerLabels = { active: this._t("timerActive"), disabled: this._t("timerDisabled"), none: this._t("timerNone"), unknown: this._t("timerUnknown") };
+    const state = Object.hasOwn(timerLabels, event.timer_status) ? event.timer_status : "unknown";
     const item = this._appendItem(listId, event.title, [
       event.sname || this._t("unknownService"),
       `${this._formatDate(event.begin_timestamp)} – ${this._formatDate(event.end_timestamp)}`,
-      timerLabels[event.timer_status] || this._t("timerUnknown"),
-    ]);
+    ], {
+      label: timerLabels[state],
+      state,
+    });
     if (event.longdesc || event.shortdesc) {
       const details = this._itemDetails(item, "eventDetails");
       const description = document.createElement("p");
@@ -768,9 +774,11 @@ class VuPlusManagerCard extends HTMLElement {
           timer.service || this._t("unknownService"),
           timer.begin === null || timer.end === null ? this._t("unknownDate")
             : `${this._formatDate(timer.begin)} – ${this._formatDate(timer.end)}`,
-          timer.enabled === true ? this._t("timerEnabled") : timer.enabled === false ? this._t("timerDisabled") : this._t("timerUnknown"),
           this._formatRepeat(timer.repeat),
-        ]);
+        ], {
+          label: timer.enabled === true ? this._t("timerEnabled") : timer.enabled === false ? this._t("timerDisabled") : this._t("timerUnknown"),
+          state: result.stale ? "unknown" : timer.enabled === true ? "active" : timer.enabled === false ? "disabled" : "unknown",
+        });
         if (result.management_available && !result.stale) {
           for (const action of ["toggle", "delete"]) {
             const token = action === "delete" ? (timer.delete_token || timer.action_token) : timer.action_token;
@@ -1108,16 +1116,27 @@ class VuPlusManagerCard extends HTMLElement {
     return item._detailsBody;
   }
 
-  /** Render a title and metadata without interpreting receiver text as HTML. */
-  _appendItem(listId, title, details) {
+  /** Render aligned metadata and an optional state badge using text-only receiver data. */
+  _appendItem(listId, title, details, status) {
     const item = document.createElement("li");
+    item.className = "item-row";
     const heading = document.createElement("strong");
     heading.textContent = title;
     item.append(heading);
+    const metadata = document.createElement("div");
+    metadata.className = "item-metadata";
     for (const detail of details.filter(Boolean)) {
       const line = document.createElement("span");
       line.textContent = detail;
-      item.append(line);
+      metadata.append(line);
+    }
+    if (metadata.children.length) item.append(metadata);
+    if (status) {
+      const badge = document.createElement("span");
+      badge.className = "status-badge";
+      badge.textContent = status.label;
+      badge.setAttribute("data-state", status.state);
+      item.append(badge);
     }
     this._node(listId).append(item);
     return item;

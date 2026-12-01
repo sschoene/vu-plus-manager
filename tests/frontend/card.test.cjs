@@ -440,7 +440,9 @@ test("card displays paginated timer data and its freshness", async () => {
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(nodes.get("timers-message").textContent, /stale/);
   assert.equal(nodes.get("timers").children[0].children[0].textContent, "<b>Test</b>");
-  assert.equal(nodes.get("timers").children[0].children[3].textContent, "Timer disabled");
+  const badge = descendants(nodes.get("timers"), (node) => node.className === "status-badge")[0];
+  assert.equal(badge.textContent, "Timer disabled");
+  assert.equal(badge["data-state"], "unknown");
   assert.equal(nodes.get("timers-next").disabled, false);
   await nodes.get("timers-next").listeners.click();
   assert.deepEqual(offsets, [0, 50]);
@@ -477,9 +479,60 @@ for (const [language, labels] of [
   };
   await new Promise((resolve) => setImmediate(resolve));
   for (const [index, item] of nodes.get("timers").children.entries()) {
-    assert.equal(item.children[4].textContent, labels[Math.min(index, 5)]);
+    assert.equal(descendants(item, (node) => node.textContent === labels[Math.min(index, 5)]).length, 1);
     assert.equal(descendants(item, (child) => child.type === "button").length, 0);
   }
+});
+
+test("timer badges distinguish enabled, disabled and unknown states without hiding metadata", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return {
+        stale: false, total: 3,
+        timers: [true, false, null].map((enabled) =>
+          ({ title: "<Timer>", service: "Station", begin: 100, end: 200, enabled, repeat: 1 })),
+      };
+      if (message.type.endsWith("/recordings/list")) return { total: 0, recordings: [] };
+      return { bouquets: [], folders: [], rules: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const rows = nodes.get("timers").children;
+  for (const [index, state] of ["active", "disabled", "unknown"].entries()) {
+    const row = rows[index];
+    assert.equal(row.children[0].textContent, "<Timer>");
+    assert.equal(descendants(row, (node) => node.className === "status-badge")[0]["data-state"], state);
+    assert.equal(descendants(row, (node) => node.textContent === "Station").length, 1);
+    assert.equal(descendants(row, (node) => node.textContent === "Repeats on: Monday").length, 1);
+  }
+});
+
+test("connection indicator enters loading state while the next status request is pending", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return { total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { total: 0, recordings: [] };
+      return { bouquets: [], folders: [], rules: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("status")["data-loading"], "false");
+  let finish;
+  card._hass.callWS = () => new Promise((resolve) => { finish = resolve; });
+  const pending = card._loadStatus();
+  assert.equal(nodes.get("status")["data-loading"], "true");
+  finish({ stale: true });
+  await pending;
+  assert.equal(nodes.get("status")["data-loading"], "false");
+  assert.equal(nodes.get("status")["data-stale"], "true");
 });
 
 test("card filters loaded bouquet events by channel and text without receiver requests", async () => {

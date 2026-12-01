@@ -370,6 +370,15 @@ to the card width, including narrow cards in desktop dashboards; controls have
 44-pixel minimum touch heights. Connection status and action feedback remain
 visible above the tabs, including uncertain or partially failed operations.
 
+The visual layout uses icon tabs with an accent underline, outlined count
+chips, grouped filter controls and consistently spaced list rows. Timer, EPG
+and AutoTimer states appear as text badges separate from their metadata.
+Color supplements the text rather than replacing it. The connection indicator
+is neutral while loading, green for a fresh connection and red for stale/error
+status. Stale timer badges do not use the active-state color. All colors follow
+the current Home Assistant theme, with responsive spacing based on card width.
+Decorative icons are bundled inline; no external icon service is used.
+
 After installing this UI update, **restart Home Assistant once** to register the
 new bundled layout module, then hard-refresh the dashboard browser. No extra
 Lovelace resource entry or card configuration is needed.
@@ -552,7 +561,7 @@ Prepared receiver API checks and safety instructions are available in
 ### Release acceptance
 
 The current local release checks pass with **155 Python tests** and
-**40 frontend tests**, zero failures or skips. They include authenticated
+**42 frontend tests**, zero failures or skips. They include authenticated
 Home Assistant test WebSockets, local receiver HTTP stubs and bundled frontend
 delivery. Metadata/JSON, tracked package assets and source syntax also pass
 local checks. These are not official HACS validation or production acceptance.

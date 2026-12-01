@@ -14,7 +14,7 @@ export class AutoTimerPanel {
     return `<div class="section-heading"><h2>AutoTimer</h2>
       <button type="button" id="auto-refresh">${t("refresh")}</button></div>
       <details class="help"><summary>${t("featureLimits")}</summary><p class="notice">${t("autoHelp")}</p></details>
-      <p class="notice" role="status" id="auto-message"></p>
+      <p class="notice collection-status" role="status" id="auto-message"></p>
       <p class="notice" role="status" id="auto-action-message"></p>
       <details id="auto-create-section" hidden><summary>${t("ruleCreate")}</summary>
       <form id="auto-create" hidden>
@@ -66,12 +66,10 @@ export class AutoTimerPanel {
   /** Insert path-free rule metadata and actions only for eligible disabled rules. */
   appendRule(rule) {
     const card = this.card;
-    const item = document.createElement("li");
-    const title = document.createElement("strong");
-    title.textContent = rule.name;
-    const details = document.createElement("span");
-    details.textContent = rule.enabled ? card._t("autoEnabled") : card._t("autoDisabled");
-    item.append(title, details);
+    const item = card._appendItem("auto-rules", rule.name, [], {
+      label: rule.enabled ? card._t("autoEnabled") : card._t("autoDisabled"),
+      state: rule.enabled ? "active" : "disabled",
+    });
     const body = card._itemDetails(item);
     const criteria = document.createElement("p");
     criteria.textContent = [
@@ -101,7 +99,6 @@ export class AutoTimerPanel {
       if (!rule.has_other_settings) body.append(name, match, save);
       body.append(remove);
     }
-    card._node("auto-rules").append(item);
   }
 
   /** Confirm one disabled-rule mutation and reload the authoritative rule list. */

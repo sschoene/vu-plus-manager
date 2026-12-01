@@ -1,5 +1,38 @@
 # Runtime Validation Report
 
+## Reference-inspired visual refinement (2026-12-01)
+
+- Added decorative inline icons and underlined active tabs, outlined list-count
+  chips, bordered filter toolbars, aligned metadata/status badges, consistent
+  disclosure chevrons and quieter secondary actions. Light/dark colors use
+  Home Assistant theme variables; no external assets, dependencies, storage,
+  API contracts or destructive confirmation behavior changed.
+- Canonical suites: **155 Python / 42 frontend tests**, both exit 0 with zero
+  failures or skips. Two new behavior tests first failed without the change
+  and now cover enabled/disabled/unknown badges with retained metadata and
+  connection-indicator loading transitions. Existing permission, confirmation,
+  uncertainty and plain-text rendering regressions pass with the new markup.
+- Changed frontend module syntax and scoped whitespace checks pass.
+- Integrated Playwright checked **32 combinations**: four panels at widths
+  **320, 375, 768 and 1440** in **light and dark** themes. Each had one visible
+  main panel, no horizontal overflow, four decorative navigation icons and
+  visible buttons at least 44 pixels high.
+- At 320 pixels, expanded timer name/time controls, recording details/actions,
+  and AutoTimer create/edit forms fit without horizontal overflow. The manual
+  dialog was 282 pixels wide, preserved its draft, trapped reverse-Tab focus,
+  closed on Escape and returned focus to its opener.
+- Input/results survived tab changes; Home/End navigation still worked.
+  A 350-pixel card in a desktop viewport used two navigation columns without
+  overflow. Synthetic stale replies hid manual creation and timer/recording
+  actions and used unknown-state badges rather than fresh active styling.
+- A desktop element screenshot also confirmed the four-column underlined
+  navigation and right-aligned badges. Browser checks used the actual packaged
+  modules with **synthetic HA replies and a minimal ha-card host**, not the
+  user's live HA instance. No receiver requests were made.
+
+**Verdict: scoped visual refinement PASS; real-HA acceptance remains open.**
+The temporary preview server was stopped after validation.
+
 ## Phase 6: Local delivery validation (2026-12-01)
 
 Saved searches (former Plan 6.1, T010/T027) are deferred to Phase 7 by the
