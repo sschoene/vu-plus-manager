@@ -406,6 +406,32 @@ async def test_timer_list_rejects_malformed_snapshot(hass, hass_ws_client):
 
 
 @pytest.mark.asyncio
+async def test_manual_channel_list_validates_bouquet_without_loading_epg(hass, hass_ws_client):
+    """Only return channels for receiver-supplied TV bouquets."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)) as services,
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", new_callable=AsyncMock) as epg,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/epg/services", "entry_id": entry.entry_id, "bouquet": "bouquet:"}
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["result"]["services"] == [{"ref": "service:", "name": "Station"}]
+        await ws.send_json_auto_id({**request, "bouquet": "unknown:"})
+        assert (await ws.receive_json())["error"]["code"] == "invalid_bouquet"
+        services.assert_awaited_once_with("bouquet:")
+        epg.assert_not_awaited()
+        services.return_value = ({"servicereference": "service:", "servicename": "Station"},) * 2
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "services_error"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_epg_browsing_validates_bouquet_and_filters_window(hass, hass_ws_client):
     """Use receiver-provided bouquets, identify services and filter overlapping events."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
@@ -452,8 +478,14 @@ async def test_epg_browsing_validates_bouquet_and_filters_window(hass, hass_ws_c
         await ws.send_json_auto_id({**request, "bouquet": "unknown:"})
         assert (await ws.receive_json())["error"]["code"] == "invalid_bouquet"
         assert epg.await_count == 3
-        await ws.send_json_auto_id({**request, "day_offset": 3})
-        assert not (await ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "day_offset": 6, "hour_offset": 22})
+        future = await ws.receive_json()
+        assert future["result"]["start"] == now + 6 * 86400 + 22 * 3600
+        epg.assert_awaited_with("bouquet:", now + 6 * 86400 + 22 * 3600)
+        for invalid in ({"day_offset": 7}, {"day_offset": True},
+                        {"hour_offset": 1}, {"hour_offset": 24}, {"hour_offset": False}):
+            await ws.send_json_auto_id({**request, **invalid})
+            assert not (await ws.receive_json())["success"]
         await ws.send_json_auto_id({**request, "kind": "radio"})
         assert not (await ws.receive_json())["success"]
         await ws.send_json_auto_id({"type": f"{DOMAIN}/status", "entry_id": entry.entry_id})

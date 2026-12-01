@@ -33,6 +33,7 @@ Do not record credentials, tokens, private addresses, or private program data.
 | Timer-list response | User supplied an empty list and a post-create list with one test timer |
 | Timer-list dashboard view | Automated tests only; actual Home Assistant display not verified |
 | TV bouquet, services and time-window EPG | User reports HTTP 200; supplied JSON has matching EPG events for current, +24-hour and +48-hour two-hour windows. For +48 hours, the user also reports the Bruno overlap assertion passed |
+| Extended TV EPG windows | Read-only receiver requests for +6, +72 and +166 elapsed hours returned HTTP 200; all returned events overlapped their requested two-hour windows (81, 106 and 43 events respectively). The extended Home Assistant card flow remains unverified |
 | Radio bouquet and EPG | User reports HTTP 200; supplied service list is populated but the EPG is empty, so populated radio event behavior is not verified |
 | New bouquet navigation card | Simulated-browser and automated checks only; not verified on the Home Assistant test instance |
 | EPG timer matching | The supplied test timer matches the selected event by service and event ID |
@@ -104,10 +105,18 @@ consistent with a bitmask but does not independently establish other values.
 The user later selected all seven days for the same timer; a new list shows
 `repeated: 127` and the timer still disabled.
 
-The integration now implements opt-in manual creation, toggle and deletion
-with administrator checks. The user-executed Bruno probes do not validate the
-Home Assistant workflow; test it separately with an explicitly approved,
-isolated timer and verify cleanup before production use.
+The integration now implements opt-in manual creation and toggle, plus
+deletion of eligible manual and EPG-associated timers, with administrator
+checks. The user-executed Bruno probes do not validate the Home Assistant
+workflow; test it separately with an explicitly approved, isolated timer and
+verify cleanup before production use.
+
+The manual form also supports creating disabled repeating timers with selected
+weekdays. Automated tests cover weekday masks, conflicting timers and
+uncertain results. The user's isolated receiver test established a Monday
+creation, but the new Home Assistant recurring-creation workflow has not
+been tested on the receiver. Home Assistant and receiver time zones must
+match; verify the created timer before enabling it.
 
 In an additional user-approved isolated name-edit probe, the saved before and
 after timer lists show the same identity and disabled state, but the
@@ -124,10 +133,15 @@ preservation of enabled VPS overwrite or arbitrary non-default properties.
 General timer editing remains unavailable.
 
 The integration now offers a separately opted-in rename for the matching
-disabled, non-repeating default profile. Its automated tests cover property
+idle, non-repeating default profile. Its automated tests cover property
 preservation and uncertain outcomes, but the actual Home Assistant-to-receiver
 rename workflow has not been tested; it needs separate authorization and an
 isolated timer before production use.
+
+The user ran the isolated active-timer probe and reported that creation,
+renaming, property comparison and deletion were verified. This covers one
+enabled, not-yet-running non-repeating timer with the tested default profile;
+it does not establish safety for running, recurring or non-default timers.
 
 For a separately approved time-change probe, the user reports HTTP 200 and
 `result: true`. Saved before and after lists show a disabled, non-repeating
@@ -136,6 +150,12 @@ fields were unchanged. The name also changed: the user confirmed entering a
 different name in the request. The user reports deleting this test timer and
 an empty timer list; no cleanup response was saved. This single probe is not
 evidence of safe general editing.
+
+The integration now offers a separately opted-in time change for eligible
+disabled, non-repeating default-profile timers with minute-aligned timestamps.
+This implementation has automated tests, but its Home Assistant-to-receiver
+workflow and time changes other than the observed one-minute shift have not
+been verified on the device.
 
 The user supplied read-only JSON responses on 2026-11-30. These were checked
 locally without reproducing personal data in this document. The initial timer

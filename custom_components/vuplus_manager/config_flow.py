@@ -9,7 +9,7 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .client import AuthenticationError, OpenWebifClient, OpenWebifError
-from .const import CONF_ENABLE_EPG_TIMER_CREATE, CONF_ENABLE_TIMER_EDIT, CONF_ENABLE_TIMER_MANAGEMENT, CONF_SCHEME, DEFAULT_PORT, DOMAIN
+from .const import CONF_ENABLE_EPG_TIMER_CREATE, CONF_ENABLE_TIMER_EDIT, CONF_ENABLE_TIMER_MANAGEMENT, CONF_ENABLE_TIMER_RESCHEDULE, CONF_SCHEME, DEFAULT_PORT, DOMAIN
 
 SCHEMA = vol.Schema(
     {
@@ -137,6 +137,10 @@ class VuPlusOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(
                     CONF_ENABLE_TIMER_EDIT,
                     default=self.config_entry.options.get(CONF_ENABLE_TIMER_EDIT, False),
+                ): bool,
+                vol.Required(
+                    CONF_ENABLE_TIMER_RESCHEDULE,
+                    default=self.config_entry.options.get(CONF_ENABLE_TIMER_RESCHEDULE, False),
                 ): bool,
             }),
         )

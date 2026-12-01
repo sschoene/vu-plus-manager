@@ -28,6 +28,12 @@ class EditableTimerIdentity(TimerIdentity):
     eit: int
 
 
+class EpgTimerIdentity(TimerIdentity):
+    """Include the event identity when deleting an EPG-associated timer."""
+
+    eit: int
+
+
 def _future_non_repeating_recording(item: dict[str, Any], now: int) -> TimerIdentity | None:
     """Identify a future recording with a known idle state and no recurrence."""
     sref, name = item.get("serviceref"), item.get("name")
@@ -54,21 +60,34 @@ def actionable_timer(item: dict[str, Any], now: int) -> TimerIdentity | None:
     return _future_non_repeating_recording(item, now)
 
 
-def created_manual_timer(item: dict[str, Any], now: int) -> TimerIdentity | None:
+def created_manual_timer(item: dict[str, Any], now: int, repeated: int = 0) -> TimerIdentity | None:
     """Verify a newly created timer even when the receiver associates an EPG event."""
     event_id = parse_integer(item.get("eit"))
     if event_id is None or event_id < 0:
         return None
+    if repeated:
+        if parse_integer(item.get("repeated")) != repeated:
+            return None
+        item = {**item, "repeated": 0}
     return _future_non_repeating_recording(item, now)
 
 
+def deletable_timer(item: dict[str, Any], now: int) -> TimerIdentity | EpgTimerIdentity | None:
+    """Identify an idle, future timer with a verified manual or EPG event ID."""
+    identity = _future_non_repeating_recording(item, now)
+    event_id = parse_integer(item.get("eit"))
+    if identity is None or event_id is None or event_id < 0:
+        return None
+    return identity if event_id == 0 else EpgTimerIdentity(**identity, eit=event_id)
+
+
 def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | None:
-    """Accept only the disabled default timer profile observed in edit probes."""
+    """Accept only the idle, default timer profile observed in edit probes."""
     identity = _future_non_repeating_recording(item, now)
     description = item.get("description")
     eit = parse_integer(item.get("eit"))
     if (
-        identity is None or identity["disabled"] != 1
+        identity is None
         or not identity["name"].isascii() or not identity["name"].isprintable()
         or not isinstance(description, str) or len(description) > 2000
         or not description.isascii() or (description and not description.isprintable())
@@ -114,6 +133,7 @@ class TimerView(TypedDict):
     enabled: bool | None
     repeat: int | None
     action_token: NotRequired[str]
+    delete_token: NotRequired[str]
     edit_token: NotRequired[str]
 
 

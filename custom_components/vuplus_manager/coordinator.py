@@ -32,6 +32,7 @@ class VuPlusCoordinator(DataUpdateCoordinator[ReceiverData]):
         self.timer_create_lock = asyncio.Lock()
         self.uncertain_timer_creations: set[tuple[str, int]] = set()
         self.uncertain_timer_operations: set[tuple[str, int, int]] = set()
+        self.uncertain_recurring_services: set[str] = set()
         self.timer_action_secret = secrets.token_bytes(32)
 
     async def _async_update_data(self) -> ReceiverData:

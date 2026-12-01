@@ -39,8 +39,9 @@
         "description": "Enable timer actions only after isolated tests and cleanup on this receiver. Only administrators can use them.",
         "data": {
           "enable_epg_timer_create": "I verified EPG timer creation",
-          "enable_timer_management": "I verified manual timer creation, toggling and deletion",
-          "enable_timer_edit": "I verified renaming disabled default-profile timers"
+          "enable_timer_management": "I verified manual timer creation, toggling and timer deletion",
+          "enable_timer_edit": "I verified renaming idle default-profile timers",
+          "enable_timer_reschedule": "I verified time changes for disabled default-profile timers (also requires timer editing)"
         }
       }
     }

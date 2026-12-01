@@ -7,6 +7,7 @@ CONF_SCHEME = "scheme"
 CONF_ENABLE_EPG_TIMER_CREATE = "enable_epg_timer_create"
 CONF_ENABLE_TIMER_MANAGEMENT = "enable_timer_management"
 CONF_ENABLE_TIMER_EDIT = "enable_timer_edit"
+CONF_ENABLE_TIMER_RESCHEDULE = "enable_timer_reschedule"
 DEFAULT_PORT = 80
 DEFAULT_TIMEOUT = 15
 UPDATE_INTERVAL = timedelta(minutes=5)

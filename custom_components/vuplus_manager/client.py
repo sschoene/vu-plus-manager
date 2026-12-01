@@ -127,7 +127,7 @@ class OpenWebifClient:
             raise ResponseError("Invalid service list") from err
 
     async def async_get_bouquet_epg(self, bouquet: str, start: int) -> tuple[dict[str, Any], ...]:
-        """Read the verified two-hour bouquet EPG window."""
+        """Read a two-hour bouquet EPG window."""
         try:
             return parse_items(
                 await self._get(EPG_MULTI, {"bRef": bouquet, "time": str(start), "endTime": "120"}),
@@ -150,12 +150,15 @@ class OpenWebifClient:
             raise ResponseError("Receiver returned an invalid timer response")
         return message
 
-    async def async_create_manual_timer(self, service: str, begin: int, end: int, name: str) -> str:
-        """Create a disabled, non-repeating manual timer."""
-        return await self._timer_write(TIMER_ADD, {
+    async def async_create_manual_timer(self, service: str, begin: int, end: int, name: str, repeated: int = 0) -> str:
+        """Create a disabled manual timer with optional weekday recurrence."""
+        params = {
             "sRef": service, "begin": str(begin), "end": str(end),
             "name": name, "disabled": "1",
-        })
+        }
+        if repeated:
+            params["repeated"] = str(repeated)
+        return await self._timer_write(TIMER_ADD, params)
 
     async def async_change_timer_state(self, action: str, service: str, begin: int, end: int) -> str:
         """Toggle or delete a uniquely identified timer."""
@@ -168,10 +171,18 @@ class OpenWebifClient:
 
     async def async_rename_timer(self, identity: EditableTimerIdentity, name: str) -> str:
         """Rename only the observed default timer profile, preserving its fields."""
+        return await self._async_edit_timer(identity, name, identity["begin"], identity["end"])
+
+    async def async_reschedule_timer(self, identity: EditableTimerIdentity, begin: int, end: int) -> str:
+        """Change the interval while preserving the original timer properties."""
+        return await self._async_edit_timer(identity, identity["name"], begin, end)
+
+    async def _async_edit_timer(self, identity: EditableTimerIdentity, name: str, begin: int, end: int) -> str:
+        """Send the observed property-preserving timer change request."""
         return await self._timer_write(TIMER_CHANGE, {
-            "sRef": identity["sref"], "begin": str(identity["begin"]), "end": str(identity["end"]),
+            "sRef": identity["sref"], "begin": str(begin), "end": str(end),
             "channelOld": identity["sref"], "beginOld": str(identity["begin"]), "endOld": str(identity["end"]),
-            "name": name, "description": identity["description"], "disabled": "1", "justplay": "0",
+            "name": name, "description": identity["description"], "disabled": str(identity["disabled"]), "justplay": "0",
             "afterevent": "3", "repeated": "0", "vpsplugin_enabled": "0",
             "vpsplugin_overwrite": "0", "vpsplugin_time": "-1",
         })

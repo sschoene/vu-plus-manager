@@ -44,17 +44,19 @@ REQUEST = {
 
 
 @pytest.mark.asyncio
-async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_client, hass_read_only_access_token):
+@pytest.mark.parametrize(("disabled", "state"), [(0, 0), (1, 3)])
+async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_client, hass_read_only_access_token, disabled, state):
     """Only admins may rename a uniquely identified timer with the verified profile."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
     entry.add_to_hass(hass)
-    timers = [EDITABLE.copy()]
+    timers = [{**EDITABLE, "disabled": disabled, "state": state}]
 
     async def snapshot():
         return ReceiverData(tuple(timers), ())
 
     async def rename(identity, name):
         assert identity["description"] == "Test description"
+        assert identity["disabled"] == disabled
         timers[0]["name"] = name
         return "OK"
 
@@ -95,6 +97,159 @@ async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_clie
         assert (await ws.receive_json())["result"]["outcome"] == "renamed"
         assert timers[0]["name"] == "Renamed"
         assert timers[0]["description"] == "Test description"
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_reschedule_disabled_timer_checks_and_verifies_times(hass, hass_ws_client, hass_read_only_access_token):
+    """Only reschedule a verified timer after checking conflicts and both identities."""
+    await hass.config.async_set_time_zone("UTC")
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_edit": True, "enable_timer_reschedule": True})
+    entry.add_to_hass(hass)
+    timers = [EDITABLE.copy()]
+
+    async def snapshot():
+        return ReceiverData(tuple(timers), ())
+
+    async def reschedule(identity, begin, end):
+        assert identity["description"] == "Test description"
+        timers[0].update(begin=begin, end=end)
+        return "OK"
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", side_effect=snapshot),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", side_effect=lambda: tuple(timers)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_reschedule_timer", side_effect=reschedule, create=True) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        token = (await ws.receive_json())["result"]["timers"][0]["edit_token"]
+        request = {"type": f"{DOMAIN}/timer/reschedule", "entry_id": entry.entry_id,
+                   "token": token, "begin": "2100-01-01T00:01", "end": "2100-01-01T01:01", "confirm": True}
+        user_ws = await hass_ws_client(access_token=hass_read_only_access_token)
+        await user_ws.send_json_auto_id(request.copy())
+        assert not (await user_ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "confirm": False})
+        assert not (await ws.receive_json())["success"]
+        hass.config_entries.async_update_entry(entry, options={"enable_timer_edit": True})
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_unavailable"
+        hass.config_entries.async_update_entry(entry, options={"enable_timer_edit": True, "enable_timer_reschedule": True})
+        timers[0]["description"] = "Changed elsewhere"
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        timers[0]["description"] = "Test description"
+        timers.append({**MANUAL, "begin": EDITABLE["begin"] + 60, "end": EDITABLE["end"] + 60})
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_exists"
+        timers.pop()
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["result"]["outcome"] == "rescheduled"
+        assert timers[0]["begin"] == EDITABLE["begin"] + 60
+        assert timers[0]["end"] == EDITABLE["end"] + 60
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_reschedule_unexpected_preserved_field_blocks_retry(hass, hass_ws_client):
+    """Do not report success if the receiver changed a preserved field."""
+    await hass.config.async_set_time_zone("UTC")
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_edit": True, "enable_timer_reschedule": True})
+    entry.add_to_hass(hass)
+    timers = [EDITABLE.copy()]
+
+    async def reschedule(identity, begin, end):
+        timers[0].update(begin=begin, end=end, description="Unexpected")
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              side_effect=lambda: ReceiverData(tuple(timers), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              side_effect=lambda: tuple(timers)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_reschedule_timer",
+              side_effect=reschedule) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        token = (await ws.receive_json())["result"]["timers"][0]["edit_token"]
+        request = {"type": f"{DOMAIN}/timer/reschedule", "entry_id": entry.entry_id, "token": token,
+                   "begin": "2100-01-01T00:01", "end": "2100-01-01T01:01", "confirm": True}
+        await ws.send_json_auto_id(request)
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        keys = hass.data[DOMAIN][entry.entry_id].uncertain_timer_operations
+        assert ("service", EDITABLE["begin"], EDITABLE["end"]) in keys
+        assert ("service", EDITABLE["begin"] + 60, EDITABLE["end"] + 60) in keys
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("timer_change", "begin", "end", "expected"), [
+    ({}, "2100-01-01T00:00", "2100-01-01T01:00", "invalid_time"),
+    ({}, "2100-01-01T01:00", "2100-01-01T00:00", "invalid_time"),
+    ({"disabled": 0, "state": 0}, "2100-01-01T00:01", "2100-01-01T01:01", "timer_changed"),
+    ({"begin": 4102444801}, "2100-01-01T00:01", "2100-01-01T01:01", "timer_changed"),
+])
+async def test_reschedule_rejects_unverified_or_invalid_changes(hass, hass_ws_client, timer_change, begin, end, expected):
+    """Reject no-op, invalid, enabled and sub-minute original intervals."""
+    await hass.config.async_set_time_zone("UTC")
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_edit": True, "enable_timer_reschedule": True})
+    entry.add_to_hass(hass)
+    timer = {**EDITABLE, **timer_change}
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData((timer,), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              new_callable=AsyncMock, return_value=(timer,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_reschedule_timer",
+              new_callable=AsyncMock) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        token = (await ws.receive_json())["result"]["timers"][0]["edit_token"]
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timer/reschedule", "entry_id": entry.entry_id,
+                                    "token": token, "begin": begin, "end": end, "confirm": True})
+        assert (await ws.receive_json())["error"]["code"] == expected
+        write.assert_not_awaited()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_reschedule_error_blocks_old_and_new_timer_keys(hass, hass_ws_client):
+    """A rejected edit may mutate the timer before returning an error."""
+    await hass.config.async_set_time_zone("UTC")
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_edit": True, "enable_timer_reschedule": True})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData((EDITABLE,), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              new_callable=AsyncMock, return_value=(EDITABLE,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_reschedule_timer",
+              new_callable=AsyncMock, side_effect=ApiError("conflict"), create=True) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        token = (await ws.receive_json())["result"]["timers"][0]["edit_token"]
+        request = {"type": f"{DOMAIN}/timer/reschedule", "entry_id": entry.entry_id,
+                   "token": token, "begin": "2100-01-01T00:01", "end": "2100-01-01T01:01", "confirm": True}
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        keys = hass.data[DOMAIN][entry.entry_id].uncertain_timer_operations
+        assert ("service", EDITABLE["begin"], EDITABLE["end"]) in keys
+        assert ("service", EDITABLE["begin"] + 60, EDITABLE["end"] + 60) in keys
         write.assert_awaited_once()
         assert await hass.config_entries.async_unload(entry.entry_id)
 
@@ -199,7 +354,7 @@ async def test_rename_unexpected_post_write_properties_remain_uncertain(hass, ha
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("change", [
-    {"disabled": 0}, {"repeated": 1}, {"tags": "tag"}, {"dirname": "/custom"},
+    {"disabled": 0, "state": 2}, {"disabled": 1, "state": 0}, {"repeated": 1}, {"tags": "tag"}, {"dirname": "/custom"},
     {"vpsplugin_enabled": True}, {"vpsplugin_overwrite": True},
     {"description": "Umlaut \N{LATIN SMALL LETTER A WITH DIAERESIS}"}, {"autoadjust": 1},
     {"afterevent": 0}, {"always_zap": 1}, {"eit": None},
@@ -215,6 +370,107 @@ async def test_rename_is_not_offered_for_unverified_profiles(hass, hass_ws_clien
         ws = await hass_ws_client()
         await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
         assert "edit_token" not in (await ws.receive_json())["result"]["timers"][0]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_epg_timer_delete_is_guarded_and_does_not_allow_toggle(hass, hass_ws_client, hass_read_only_access_token):
+    """Allow deletion of a uniquely identified EPG timer without enabling toggling."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    timers = [{**MANUAL, "eit": 42, "disabled": 0, "state": 0}]
+
+    async def snapshot():
+        return ReceiverData(tuple(timers), ())
+
+    async def delete(action, _service, _begin, _end):
+        assert action == "delete"
+        timers.clear()
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", side_effect=snapshot),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", side_effect=lambda: tuple(timers)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_change_timer_state", side_effect=delete) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        user_ws = await hass_ws_client(access_token=hass_read_only_access_token)
+        listing = {"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id}
+        await user_ws.send_json_auto_id(listing.copy())
+        assert "delete_token" not in (await user_ws.receive_json())["result"]["timers"][0]
+        await ws.send_json_auto_id(listing.copy())
+        timer = (await ws.receive_json())["result"]["timers"][0]
+        assert "action_token" not in timer
+        token = timer["delete_token"]
+        request = {"type": f"{DOMAIN}/timer/manage", "entry_id": entry.entry_id,
+                   "action": "delete", "token": token, "confirm": True}
+        await user_ws.send_json_auto_id(request.copy())
+        assert not (await user_ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "confirm": False})
+        assert not (await ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "action": "toggle"})
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        timers[0]["eit"] = 43
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        timers[0]["eit"] = 42
+        timers.append(timers[0].copy())
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+        timers.pop()
+        write.assert_not_awaited()
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["result"]["outcome"] == "deleted"
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_uncertain_epg_timer_deletion_blocks_retry(hass, hass_ws_client):
+    """A timed-out deletion must not be sent again without reconciliation."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    timer = {**MANUAL, "eit": 42, "disabled": 0, "state": 0}
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData((timer,), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              new_callable=AsyncMock, return_value=(timer,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_change_timer_state",
+              new_callable=AsyncMock, side_effect=ConnectionError("timeout")) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        listing = {"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id}
+        await ws.send_json_auto_id(listing.copy())
+        token = (await ws.receive_json())["result"]["timers"][0]["delete_token"]
+        request = {"type": f"{DOMAIN}/timer/manage", "entry_id": entry.entry_id,
+                   "action": "delete", "token": token, "confirm": True}
+        for _ in range(2):
+            await ws.send_json_auto_id(request.copy())
+            assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        await ws.send_json_auto_id(listing.copy())
+        assert "delete_token" not in (await ws.receive_json())["result"]["timers"][0]
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [{"repeated": 1}, {"state": 2}, {"cancelled": True}, {"eit": None}])
+async def test_epg_timer_delete_not_offered_for_ineligible_timers(hass, hass_ws_client, change):
+    """Do not offer EPG deletion for recurring, running or unknown timers."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    timer = {**MANUAL, "eit": 42, "disabled": 0, "state": 0, **change}
+    with patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+               new_callable=AsyncMock, return_value=ReceiverData((timer,), ())):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        assert "delete_token" not in (await ws.receive_json())["result"]["timers"][0]
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -414,6 +670,135 @@ async def test_manual_create_validates_service_and_verifies_disabled_timer(hass,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("repeat", [16, 80, 127])
+async def test_manual_recurring_create_verifies_mask_and_rejects_conflicts(hass, hass_ws_client, hass_read_only_access_token, repeat):
+    """Create a disabled recurring timer only after validating its weekday and service."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    await hass.config.async_set_time_zone("UTC")
+    timers = []
+
+    async def create(service, begin, end, name, repeated):
+        timers.append({**MANUAL, "serviceref": service, "begin": begin, "end": end,
+                       "name": name, "repeated": repeated})
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              side_effect=lambda: ReceiverData(tuple(timers), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              side_effect=lambda: tuple(timers)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_manual_timer",
+              side_effect=create) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        user_ws = await hass_ws_client(access_token=hass_read_only_access_token)
+        request = {"type": f"{DOMAIN}/timer/manual_create", "entry_id": entry.entry_id,
+                   "bouquet": "bouquet:", "sref": "service:", "name": "Manual",
+                   "begin": "2100-01-01T00:00", "end": "2100-01-01T01:00",
+                   "confirm": True, "repeated": repeat}
+        await user_ws.send_json_auto_id(request.copy())
+        assert not (await user_ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "repeated": 1})
+        assert (await ws.receive_json())["error"]["code"] == "invalid_repeat"
+        await ws.send_json_auto_id({**request, "repeated": 128})
+        assert not (await ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "repeated": True})
+        assert not (await ws.receive_json())["success"]
+        timers.append({**MANUAL, "begin": MANUAL["begin"] + 86400, "end": MANUAL["end"] + 86400})
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_unknown"
+        timers.clear()
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["result"]["outcome"] == "created_disabled"
+        assert timers[0]["repeated"] == repeat and timers[0]["disabled"] == 1
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_uncertain_recurring_creation_blocks_later_service_writes(hass, hass_ws_client):
+    """An uncertain recurring timer may overlap future writes on its service."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True, "enable_epg_timer_create": True})
+    entry.add_to_hass(hass)
+    await hass.config.async_set_time_zone("UTC")
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              new_callable=AsyncMock, return_value=()),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_manual_timer",
+              new_callable=AsyncMock, side_effect=ConnectionError("timeout")) as write,
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_epg_timer",
+              new_callable=AsyncMock) as epg_write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/timer/manual_create", "entry_id": entry.entry_id,
+                   "bouquet": "bouquet:", "sref": "service:", "name": "Manual",
+                   "begin": "2100-01-01T00:00", "end": "2100-01-01T01:00",
+                   "confirm": True, "repeated": 16}
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        await ws.send_json_auto_id({**request, "repeated": 0, "begin": "2100-01-02T00:00", "end": "2100-01-02T01:00"})
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        await ws.send_json_auto_id({**REQUEST, "entry_id": entry.entry_id})
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        write.assert_awaited_once()
+        epg_write.assert_not_awaited()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_recurring_creation_rejects_mismatched_receiver_mask(hass, hass_ws_client):
+    """A positive response with a different recurrence is not a verified creation."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    await hass.config.async_set_time_zone("UTC")
+    timers = []
+
+    async def create(service, begin, end, name, repeated):
+        timers.append({**MANUAL, "serviceref": service, "begin": begin, "end": end,
+                       "name": name, "repeated": 127})
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              side_effect=lambda: ReceiverData(tuple(timers), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              side_effect=lambda: tuple(timers)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_manual_timer",
+              side_effect=create) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/timer/manual_create", "entry_id": entry.entry_id,
+                   "bouquet": "bouquet:", "sref": "service:", "name": "Manual",
+                   "begin": "2100-01-01T00:00", "end": "2100-01-01T01:00",
+                   "confirm": True, "repeated": 16}
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "timer_uncertain"
+        write.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_manual_creation_uncertainty_blocks_overlapping_retry(hass, hass_ws_client):
     """Prevent overlapping retries after a timeout even if the end changes."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
@@ -532,11 +917,12 @@ async def test_options_default_off_and_enable(hass):
         assert await hass.config_entries.async_setup(entry.entry_id)
         flow = await hass.config_entries.options.async_init(entry.entry_id)
         assert flow["type"] == FlowResultType.FORM
-        assert flow["data_schema"]({}) == {"enable_epg_timer_create": False, "enable_timer_management": False, "enable_timer_edit": False}
-        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"enable_epg_timer_create": True, "enable_timer_management": False, "enable_timer_edit": True})
+        assert flow["data_schema"]({}) == {"enable_epg_timer_create": False, "enable_timer_management": False, "enable_timer_edit": False, "enable_timer_reschedule": False}
+        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"enable_epg_timer_create": True, "enable_timer_management": False, "enable_timer_edit": True, "enable_timer_reschedule": True})
         assert result["type"] == FlowResultType.CREATE_ENTRY
         assert entry.options["enable_epg_timer_create"] is True
         assert entry.options["enable_timer_edit"] is True
+        assert entry.options["enable_timer_reschedule"] is True
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -720,9 +1106,10 @@ async def test_timer_create_through_local_receiver_stub(hass, hass_ws_client, ai
 
 @pytest.mark.asyncio
 @pytest.mark.enable_socket
-async def test_rename_through_local_receiver_stub(hass, hass_ws_client, aiohttp_server):
+@pytest.mark.parametrize(("disabled", "state"), [(0, 0), (1, 3)])
+async def test_rename_through_local_receiver_stub(hass, hass_ws_client, aiohttp_server, disabled, state):
     """Exercise the actual WebSocket and HTTP rename path with a local receiver."""
-    receiver_timer = EDITABLE.copy()
+    receiver_timer = {**EDITABLE, "disabled": disabled, "state": state}
 
     async def timers(_request):
         return web.json_response({"timers": [receiver_timer]})
@@ -732,6 +1119,7 @@ async def test_rename_through_local_receiver_stub(hass, hass_ws_client, aiohttp_
 
     async def rename(request):
         assert request.query["description"] == receiver_timer["description"]
+        assert request.query["disabled"] == str(disabled)
         assert request.query["vpsplugin_overwrite"] == "0"
         assert request.query["channelOld"] == receiver_timer["serviceref"]
         receiver_timer["name"] = request.query["name"]

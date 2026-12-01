@@ -242,6 +242,44 @@ Do not blindly retry after a timeout or unexpected result. Remove only this
 test timer in OpenWebif and verify cleanup, unless the user decides to keep it.
 Clear private request variables before committing.
 
+### Isolated active timer name-edit probe
+
+Alternatively, run `python3 scripts/active_timer_probe.py` from the repository
+root. The standard-library-only script asks locally for the receiver URL,
+optional credentials and a TV service reference. Password input is hidden;
+Basic authentication over HTTP is unencrypted. It creates a uniquely named
+five-minute active test timer approximately seven days ahead, verifies its
+profile, renames it and deletes it after separate confirmations. It reads the
+timer list before and after each write. On rejection, timeout, unexpected
+properties or an ambiguous identity it stops without retrying or automatically
+cleaning up: inspect and remove only the named test timer in OpenWebif.
+The timer-list checks cannot prevent races with other receiver clients.
+Run either the script or the Bruno request for a particular test, not both.
+
+Request **11 - Edit active isolated timer** is prepared for the user-operated
+test; it has not been run. Create a new, uniquely named, active but not
+running, non-repeating test recording in OpenWebif, at least 24 hours ahead,
+for no longer than 30 minutes. Use a name beginning `VU-MANAGER-TEST-` and
+description `VU-MANAGER-DESCRIPTION-TEST`. Check the timer list immediately
+before the request: the service and interval must identify exactly this test
+timer, and it must have `disabled=0`, `state=0`, `justplay=0`,
+`afterevent=3`, `repeated=0`, both VPS flags false, `vpsplugin_time=-1`,
+empty tags and the default recording location. Stop if any field differs,
+the identity is ambiguous, or the guard rejects the values.
+
+Enter the exact receiver-returned service, begin and end timestamps and the
+original name in request 11. Set `confirm` to `EDIT_ACTIVE_TIMER_TEST`, send
+the single request once and immediately clear the confirmation. The request
+changes only the name intentionally; it asks to retain the active state and
+the specified settings. Read the timer list again and compare all properties
+before and after, especially state, description, times, recurrence and VPS.
+HTTP success alone is not proof of preservation. On timeout, rejection or
+unexpected state, inspect the timer list and do not retry. Remove only the
+isolated test timer in OpenWebif and confirm it is absent. Clear all private
+request variables before committing. The script does not check the actual
+receiver state and cannot protect a different timer with the same identity.
+This one test cannot establish safe editing for every timer type or setting.
+
 ## Share results safely
 
 Report the request name, HTTP status, test pass/fail, `result` boolean,

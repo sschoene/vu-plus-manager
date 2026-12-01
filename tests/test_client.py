@@ -156,6 +156,7 @@ async def test_browse_requests_encode_receiver_parameters(aiohttp_client):
 @pytest.mark.asyncio
 async def test_manual_timer_write_parameters(aiohttp_client):
     """Use only the tested fields and encode receiver identity safely."""
+    repeats = []
     async def write(request):
         assert request.query["sRef"] == "service:&"
         assert request.query["begin"] == "100"
@@ -163,7 +164,7 @@ async def test_manual_timer_write_parameters(aiohttp_client):
         if request.path.endswith("timeradd"):
             assert request.query["name"] == "Test & title"
             assert request.query["disabled"] == "1"
-            assert "repeated" not in request.query
+            repeats.append(request.query.get("repeated"))
         return web.json_response({"result": True, "message": "OK"})
 
     app = web.Application()
@@ -172,6 +173,8 @@ async def test_manual_timer_write_parameters(aiohttp_client):
     test_client = await aiohttp_client(app)
     client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
     assert await client.async_create_manual_timer("service:&", 100, 200, "Test & title") == "OK"
+    assert await client.async_create_manual_timer("service:&", 100, 200, "Test & title", 80) == "OK"
+    assert repeats == [None, "80"]
     assert await client.async_change_timer_state("toggle", "service:&", 100, 200) == "OK"
     assert await client.async_change_timer_state("delete", "service:&", 100, 200) == "OK"
     with pytest.raises(ValueError):
@@ -179,14 +182,15 @@ async def test_manual_timer_write_parameters(aiohttp_client):
 
 
 @pytest.mark.asyncio
-async def test_rename_sends_preserved_timer_properties(aiohttp_client):
+@pytest.mark.parametrize("disabled", [0, 1])
+async def test_rename_sends_preserved_timer_properties(aiohttp_client, disabled):
     """Keep the original identity and preserve the observed default settings."""
     async def rename(request):
         assert dict(request.query) == {
             "sRef": "service:&", "begin": "100", "end": "200",
             "channelOld": "service:&", "beginOld": "100", "endOld": "200",
             "name": "New & name", "description": "Test & description",
-            "disabled": "1", "justplay": "0", "afterevent": "3", "repeated": "0",
+            "disabled": str(disabled), "justplay": "0", "afterevent": "3", "repeated": "0",
             "vpsplugin_enabled": "0", "vpsplugin_overwrite": "0", "vpsplugin_time": "-1",
         }
         return web.json_response({"result": True, "message": "OK"})
@@ -197,6 +201,30 @@ async def test_rename_sends_preserved_timer_properties(aiohttp_client):
     client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
     identity: EditableTimerIdentity = {
         "sref": "service:&", "begin": 100, "end": 200, "name": "Old",
-        "disabled": 1, "description": "Test & description", "eit": 42,
+        "disabled": disabled, "description": "Test & description", "eit": 42,
     }
     assert await client.async_rename_timer(identity, "New & name") == "OK"
+
+
+@pytest.mark.asyncio
+async def test_reschedule_preserves_original_identity_and_properties(aiohttp_client):
+    """Send new times while preserving the original identity and description."""
+    async def change(request):
+        assert request.query["begin"] == "160"
+        assert request.query["end"] == "260"
+        assert request.query["beginOld"] == "100"
+        assert request.query["endOld"] == "200"
+        assert request.query["name"] == "Original"
+        assert request.query["description"] == "Description"
+        assert request.query["disabled"] == "1"
+        return web.json_response({"result": True, "message": "OK"})
+
+    app = web.Application()
+    app.router.add_get("/api/timerchange", change)
+    test_client = await aiohttp_client(app)
+    client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
+    identity: EditableTimerIdentity = {
+        "sref": "service:", "begin": 100, "end": 200, "name": "Original",
+        "disabled": 1, "description": "Description", "eit": 42,
+    }
+    assert await client.async_reschedule_timer(identity, 160, 260) == "OK"

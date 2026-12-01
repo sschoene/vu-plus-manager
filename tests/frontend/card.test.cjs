@@ -140,7 +140,7 @@ test("card follows German language changes and defaults other languages to Engli
   assert.equal(nodes.get("status").textContent, "Receiver verbunden.");
   assert.equal(nodes.get("epg-message").textContent, "Keine Sendungen gefunden.");
   assert.equal(nodes.get("query").value, "News");
-  assert.match(card.shadowRoot.innerHTML, /<option value="2">In 48 Stunden<\/option>/);
+  assert.match(card.shadowRoot.innerHTML, /<option value="2">In 2 Tagen<\/option>/);
   assert.throws(() => card.setConfig({}), /Bitte die Config-Entry-ID/);
   card.hass = { ...hass, language: "fr" };
   await new Promise((resolve) => setImmediate(resolve));
@@ -298,6 +298,7 @@ test("card filters loaded bouquet events by channel and text without receiver re
       if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Favourites" }] };
+      if (message.type.endsWith("/epg/services")) return { services: [] };
       if (message.type.endsWith("/epg/browse")) return {
         start: 100, end: 7300, timers_stale: false, timer_create_available: false,
         services: [{ ref: "s1:", name: "One" }, { ref: "s2:", name: "Two" }],
@@ -312,10 +313,13 @@ test("card filters loaded bouquet events by channel and text without receiver re
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes.get("browse-bouquet").value, "bouquet:");
   assert.equal(nodes.get("browse-filter").disabled, true);
-  assert.match(card.shadowRoot.innerHTML, /<option value="2">In 48 hours<\/option>/);
+  assert.match(card.shadowRoot.innerHTML, /<option value="6">In 6 days<\/option>/);
+  assert.match(card.shadowRoot.innerHTML, /<option value="22">\+22 hours<\/option>/);
   nodes.get("browse-window").value = "2";
+  nodes.get("browse-hours").value = "4";
   await card._browse();
   assert.equal(calls.find((call) => call.type.endsWith("/epg/browse")).day_offset, 2);
+  assert.equal(calls.find((call) => call.type.endsWith("/epg/browse")).hour_offset, 4);
   assert.equal(nodes.get("browse-events").children.length, 2);
   assert.equal(nodes.get("browse-filter").disabled, false);
   nodes.get("browse-service").value = "s2:";
@@ -336,6 +340,38 @@ test("card filters loaded bouquet events by channel and text without receiver re
   nodes.get("browse-filter").listeners.input();
   assert.equal(nodes.get("browse-events").children.length, 2);
   assert.equal(calls.filter((call) => call.type.endsWith("/epg/browse")).length, 1);
+  nodes.get("browse-hours").listeners.change();
+  assert.equal(nodes.get("browse-events").children.length, 0);
+  assert.equal(nodes.get("browse-filter").disabled, true);
+});
+
+test("changing the EPG time discards an earlier in-flight response", async () => {
+  const { card, nodes } = loadCard();
+  let resolveBrowse;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "TV" }] };
+      if (message.type.endsWith("/epg/services")) return { services: [] };
+      if (message.type.endsWith("/epg/browse")) return new Promise((resolve) => { resolveBrowse = resolve; });
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const pending = card._browse();
+  nodes.get("browse-hours").value = "2";
+  nodes.get("browse-hours").listeners.change();
+  resolveBrowse({
+    start: 100, end: 7300, timers_stale: false, timer_create_available: false,
+    services: [], events: [{ id: 1, sref: "s:", title: "Old", begin_timestamp: 100, end_timestamp: 200 }],
+  });
+  await pending;
+  assert.equal(nodes.get("browse-events").children.length, 0);
+  assert.equal(nodes.get("browse-filter").disabled, true);
 });
 
 test("card displays distinct long EPG descriptions as text", async () => {
@@ -377,6 +413,7 @@ test("card creates an eligible browsed event and reloads the bouquet", async () 
       if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Test" }] };
+      if (message.type.endsWith("/epg/services")) return { services: [] };
       if (message.type.endsWith("/timer/create")) {
         created = true;
         return { outcome: "created" };
@@ -433,6 +470,34 @@ test("card offers confirmed actions only for manageable fresh timers", async () 
   assert.equal(nodes.get("timers").children[0].children.filter((child) => child.type === "button").length, 0);
 });
 
+test("card offers delete but not toggle for an eligible EPG timer", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/timers/list")) return {
+        stale: false, management_available: true, total: 1,
+        timers: [{ title: "Test", service: "Station", begin: 100, end: 200, enabled: true, repeat: 0, delete_token: "delete-token" }],
+      };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const actions = nodes.get("timers").children[0].children.filter((child) => child.type === "button");
+  assert.deepEqual(actions.map((button) => button.textContent), ["Delete"]);
+  await actions[0].listeners.click();
+  const request = calls.find((call) => call.type.endsWith("/timer/manage"));
+  assert.equal(request.action, "delete");
+  assert.equal(request.token, "delete-token");
+  assert.equal(request.confirm, true);
+});
+
 test("card offers rename only for fresh eligible timers and requires confirmation", async () => {
   let confirmed = false;
   const { card, nodes } = loadCard({ confirm() { return confirmed; } });
@@ -482,6 +547,46 @@ test("card offers rename only for fresh eligible timers and requires confirmatio
   }
 });
 
+test("card changes disabled timer times in the Home Assistant time zone", async () => {
+  let confirmed = false;
+  const { card, nodes } = loadCard({ confirm() { return confirmed; } });
+  const calls = [];
+  let enabled = false;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "Europe/Berlin" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/timers/list")) return {
+        stale: false, edit_available: true, reschedule_available: true, total: 1,
+        timers: [{ title: "Test", service: "Station", begin: 4102444800, end: 4102448400, enabled, repeat: 0, edit_token: "edit-token" }],
+      };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const item = nodes.get("timers").children[0];
+  const inputs = item.children.flatMap((child) => child.children.filter((node) => node.type === "datetime-local"));
+  assert.deepEqual(inputs.map((node) => node.value), ["2100-01-01T01:00", "2100-01-01T02:00"]);
+  const button = item.children.find((child) => child.textContent === "Change times");
+  inputs[0].value = "2100-01-01T01:01";
+  await button.listeners.click();
+  assert.equal(calls.some((call) => call.type.endsWith("/timer/reschedule")), false);
+  confirmed = true;
+  await button.listeners.click();
+  const request = calls.find((call) => call.type.endsWith("/timer/reschedule"));
+  assert.equal(request.begin, "2100-01-01T01:01");
+  assert.equal(request.end, "2100-01-01T02:00");
+  assert.equal(request.token, "edit-token");
+  assert.equal(request.confirm, true);
+  enabled = true;
+  await card._loadTimers(0);
+  assert.equal(nodes.get("timers").children[0].children.some((child) => child.textContent === "Change times"), false);
+});
+
 test("card creates a manual timer only after selecting a loaded channel", async () => {
   const { card, nodes } = loadCard();
   const calls = [];
@@ -494,19 +599,19 @@ test("card creates a manual timer only after selecting a loaded channel", async 
       if (message.type.endsWith("/timers/list")) return { stale: false, management_available: true, total: 0, timers: [] };
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "TV" }] };
-      if (message.type.endsWith("/epg/browse")) return {
-        start: 100, end: 7300, timers_stale: false, timer_create_available: false,
-        services: [{ ref: "service:", name: "Station" }], events: [],
+      if (message.type.endsWith("/epg/services")) return {
+        services: [{ ref: "service:", name: "Station" }],
       };
       return {};
     },
   };
   await new Promise((resolve) => setImmediate(resolve));
   await card._createManualTimer();
-  assert.match(nodes.get("timer-action-message").textContent, /select one channel/i);
+  assert.match(nodes.get("timer-action-message").textContent, /select a bouquet and channel/i);
   assert.equal(calls.some((call) => call.type.endsWith("/timer/manual_create")), false);
-  await card._browse();
-  nodes.get("browse-service").value = "service:";
+  assert.equal(nodes.get("manual-service").disabled, false);
+  assert.equal(nodes.get("manual-service").children[1].textContent, "Station");
+  nodes.get("manual-service").value = "service:";
   card._node("manual-name").value = "Manual";
   card._node("manual-begin").value = "2100-01-01T10:00";
   card._node("manual-end").value = "2100-01-01T11:00";
@@ -516,4 +621,85 @@ test("card creates a manual timer only after selecting a loaded channel", async 
   assert.equal(request.bouquet, "bouquet:");
   assert.equal(request.begin, "2100-01-01T10:00");
   assert.equal(request.confirm, true);
+  assert.equal(calls.some((call) => call.type.endsWith("/epg/browse")), false);
+});
+
+test("card confirms and sends selected recurring weekdays", async () => {
+  let confirmation;
+  const { card, nodes } = loadCard({ confirm(text) { confirmation = text; return true; } });
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return { stale: false, management_available: true, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "TV" }] };
+      if (message.type.endsWith("/epg/services")) return { services: [{ ref: "service:", name: "Station" }] };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  nodes.get("manual-service").value = "service:";
+  card._node("manual-name").value = "Series";
+  card._node("manual-begin").value = "2100-01-06T10:00";
+  card._node("manual-end").value = "2100-01-06T11:00";
+  card._node("manual-day-2").checked = true;
+  card._node("manual-day-5").checked = true;
+  await card._createManualTimer();
+  assert.match(confirmation, /Wednesday, Saturday/);
+  assert.equal(calls.find((call) => call.type.endsWith("/timer/manual_create")).repeated, 36);
+});
+
+test("manual timer channels follow the selected bouquet and ignore older responses", async () => {
+  const { card, nodes } = loadCard();
+  let resolveFirst;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return { stale: false, management_available: true, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "first:", name: "First" }, { ref: "second:", name: "Second" }] };
+      if (message.type.endsWith("/epg/services")) {
+        if (message.bouquet === "first:") return new Promise((resolve) => { resolveFirst = resolve; });
+        return { services: [{ ref: "s2:", name: "Second channel" }] };
+      }
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("manual-service").disabled, true);
+  nodes.get("manual-bouquet").value = "second:";
+  await nodes.get("manual-bouquet").listeners.change();
+  resolveFirst({ services: [{ ref: "s1:", name: "Old channel" }] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("manual-service").children[1].textContent, "Second channel");
+  assert.equal(nodes.get("manual-service").value, "");
+});
+
+test("manual timer channel errors are visible and prevent creation", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return { stale: false, management_available: true, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "TV" }] };
+      if (message.type.endsWith("/epg/services")) throw new Error("offline");
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("manual-service").disabled, true);
+  assert.match(nodes.get("manual-services-message").textContent, /could not load channels/i);
+  await card._createManualTimer();
+  assert.equal(calls.some((call) => call.type.endsWith("/timer/manual_create")), false);
 });

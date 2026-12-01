@@ -16,10 +16,12 @@ const english = {
   browseService: "Channel",
   browseAllServices: "All channels",
   browseFilter: "Filter loaded programs",
-  browseWindow: "Two-hour window",
+  browseWindow: "Days from now",
+  browseHours: "Additional hours from now",
   browseNow: "Now",
-  browseIn24Hours: "In 24 hours",
-  browseIn48Hours: "In 48 hours",
+  browseDays: "In {count} days",
+  browseDay: "In 1 day",
+  browseExtraHours: "+{count} hours",
   browseLoad: "Load programs",
   browseChoose: "Select a bouquet and load programs.",
   browseLoading: "Loading programs…",
@@ -47,13 +49,22 @@ const english = {
   weekdaySaturday: "Saturday",
   weekdaySunday: "Sunday",
   repeatUnknown: "Repeat information not verified",
-  unavailable: "Only disabled, non-repeating default-profile timers can be renamed when enabled. Other editing, repeating timer actions and automatic search rules are not available yet.",
+  unavailable: "Only idle, non-repeating default-profile timers can be renamed; time changes additionally require a disabled timer. Other editing, changing existing repeating timers and automatic search rules are not available yet.",
   manualTimer: "Create manual timer",
-  manualHelp: "Load a TV bouquet above and select one channel. Times use the Home Assistant time zone. The timer is created disabled.",
+  manualHelp: "Select a TV bouquet and channel. Times use the Home Assistant time zone. The timer is created disabled.",
+  manualRepeat: "Repeat on weekdays (optional)",
+  manualRepeatHelp: "The start date must be a selected weekday. Home Assistant and the receiver must use the same time zone. Recurring creation is blocked if another timer exists on this channel. Check the receiver before enabling.",
+  confirmManualRepeat: "Create disabled timer “{title}” repeating on {days}?",
+  manualBouquet: "Timer bouquet",
+  manualService: "Timer channel",
+  manualSelectService: "Select a channel",
+  manualServicesLoading: "Loading channels…",
+  manualServicesError: "Could not load channels.",
+  manualNoServices: "No channels found in this bouquet.",
   manualName: "Timer name",
   manualBegin: "Start",
   manualEnd: "End",
-  manualChooseService: "Load a bouquet and select one channel first.",
+  manualChooseService: "Select a bouquet and channel first.",
   confirmManual: "Create disabled timer “{title}”?",
   timerManageEnable: "Enable",
   timerManageDisable: "Disable",
@@ -62,6 +73,9 @@ const english = {
   timerRenameName: "New timer name (printable ASCII only)",
   timerRenameInvalid: "Enter a different name using printable ASCII characters only (up to 200).",
   confirmRename: "Rename timer “{old}” to “{name}”?",
+  timerReschedule: "Change times",
+  timerRescheduleInvalid: "Enter a start and end time.",
+  confirmReschedule: "Change the times for timer “{title}” to {begin} – {end}?",
   confirmManage: "{action} timer “{title}”?",
   timerActionBusy: "Updating timer…",
   timerActionDone: "Timer updated and verified.",
@@ -202,8 +216,11 @@ class VuPlusManagerCard extends HTMLElement {
             <select id="browse-bouquet" aria-label="${this._t("browseBouquet")}" disabled></select>
             <select id="browse-window" aria-label="${this._t("browseWindow")}">
               <option value="0">${this._t("browseNow")}</option>
-              <option value="1">${this._t("browseIn24Hours")}</option>
-              <option value="2">${this._t("browseIn48Hours")}</option>
+              <option value="1">${this._t("browseDay")}</option>
+              ${Array.from({ length: 5 }, (_, i) => `<option value="${i + 2}">${this._t("browseDays").replace("{count}", i + 2)}</option>`).join("")}
+            </select>
+            <select id="browse-hours" aria-label="${this._t("browseHours")}">
+              ${Array.from({ length: 12 }, (_, i) => `<option value="${i * 2}">${this._t("browseExtraHours").replace("{count}", i * 2)}</option>`).join("")}
             </select>
             <button type="submit" id="browse-submit" disabled>${this._t("browseLoad")}</button>
           </form>
@@ -221,10 +238,18 @@ class VuPlusManagerCard extends HTMLElement {
           <h2>${this._t("timers")}</h2>
           <form id="manual-form" hidden>
             <p class="notice">${this._t("manualHelp")}</p>
+            <label>${this._t("manualBouquet")} <select id="manual-bouquet" disabled required></select></label>
+            <label>${this._t("manualService")} <select id="manual-service" disabled required></select></label>
+            <p class="notice" id="manual-services-message" role="status"></p>
             <p class="notice" id="manual-timezone"></p>
             <input id="manual-name" aria-label="${this._t("manualName")}" placeholder="${this._t("manualName")}" maxlength="200" required>
             <label>${this._t("manualBegin")} <input id="manual-begin" type="datetime-local" required></label>
             <label>${this._t("manualEnd")} <input id="manual-end" type="datetime-local" required></label>
+            <fieldset>
+              <legend>${this._t("manualRepeat")}</legend>
+              <p class="notice">${this._t("manualRepeatHelp")}</p>
+              ${["weekdayMonday", "weekdayTuesday", "weekdayWednesday", "weekdayThursday", "weekdayFriday", "weekdaySaturday", "weekdaySunday"].map((day, i) => `<label><input id="manual-day-${i}" type="checkbox"> ${this._t(day)}</label>`).join("")}
+            </fieldset>
             <button type="submit">${this._t("manualTimer")}</button>
           </form>
           <p class="notice" id="timer-action-message" role="status"></p>
@@ -243,11 +268,14 @@ class VuPlusManagerCard extends HTMLElement {
     this._browseEvents = [];
     this._node("browse-kind").value = "tv";
     this._node("browse-window").value = "0";
+    this._node("browse-hours").value = "0";
     this._node("browse-kind").addEventListener("change", () => this._loadBouquets());
     this._node("browse-bouquet").addEventListener("change", () => this._clearBrowse());
     this._node("browse-window").addEventListener("change", () => this._clearBrowse());
+    this._node("browse-hours").addEventListener("change", () => this._clearBrowse());
     this._node("browse-service").addEventListener("change", () => this._renderBrowseEvents());
     this._node("browse-filter").addEventListener("input", () => this._renderBrowseEvents());
+    this._node("manual-bouquet").addEventListener("change", () => this._loadManualServices());
     this._node("browse-form").addEventListener("submit", (event) => {
       event.preventDefault();
       this._browse();
@@ -409,6 +437,13 @@ class VuPlusManagerCard extends HTMLElement {
     const requestId = this._requestId;
     const sequence = this._bouquetSequence = (this._bouquetSequence || 0) + 1;
     const select = this._node("browse-bouquet");
+    const manual = this._node("manual-bouquet");
+    this._manualServiceSequence = (this._manualServiceSequence || 0) + 1;
+    manual.replaceChildren();
+    manual.disabled = true;
+    this._node("manual-service").replaceChildren();
+    this._node("manual-service").disabled = true;
+    this._node("manual-services-message").textContent = "";
     select.replaceChildren();
     select.disabled = true;
     this._node("browse-submit").disabled = true;
@@ -425,19 +460,62 @@ class VuPlusManagerCard extends HTMLElement {
         option.value = bouquet.ref;
         option.textContent = bouquet.name;
         select.append(option);
+        const manualOption = document.createElement("option");
+        manualOption.value = bouquet.ref;
+        manualOption.textContent = bouquet.name;
+        manual.append(manualOption);
       }
       if (result.bouquets.length) select.value = result.bouquets[0].ref;
+      if (result.bouquets.length) manual.value = result.bouquets[0].ref;
       select.disabled = !result.bouquets.length;
+      manual.disabled = !result.bouquets.length;
       this._node("browse-submit").disabled = !result.bouquets.length;
       this._node("browse-message").textContent = result.bouquets.length ? this._t("browseChoose") : this._t("noBouquets");
+      if (result.bouquets.length) this._loadManualServices();
+      else this._node("manual-services-message").textContent = this._t("noBouquets");
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._bouquetSequence) return;
       this._node("browse-message").textContent = this._t("bouquetsError");
+      this._node("manual-services-message").textContent = this._t("bouquetsError");
       console.error("Could not load bouquets", error);
     }
   }
 
-  /** Load the selected bouquet's verified two-hour EPG window. */
+  /** Load channels for manual timer creation independently of the EPG. */
+  async _loadManualServices() {
+    const requestId = this._requestId;
+    const sequence = this._manualServiceSequence = (this._manualServiceSequence || 0) + 1;
+    const bouquet = this._node("manual-bouquet").value;
+    const select = this._node("manual-service");
+    select.replaceChildren();
+    select.disabled = true;
+    this._node("manual-services-message").textContent = this._t("manualServicesLoading");
+    try {
+      const result = await this._hass.callWS({
+        type: "vuplus_manager/epg/services", entry_id: this._config.entry_id, bouquet,
+      });
+      if (requestId !== this._requestId || sequence !== this._manualServiceSequence) return;
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = this._t("manualSelectService");
+      select.append(placeholder);
+      for (const service of result.services) {
+        const option = document.createElement("option");
+        option.value = service.ref;
+        option.textContent = service.name;
+        select.append(option);
+      }
+      select.value = "";
+      select.disabled = !result.services.length;
+      this._node("manual-services-message").textContent = result.services.length ? "" : this._t("manualNoServices");
+    } catch (error) {
+      if (requestId !== this._requestId || sequence !== this._manualServiceSequence) return;
+      this._node("manual-services-message").textContent = this._t("manualServicesError");
+      console.error("Could not load timer channels", error);
+    }
+  }
+
+  /** Load the selected bouquet's two-hour EPG window. */
   async _browse() {
     const bouquet = this._node("browse-bouquet").value;
     if (!bouquet) return;
@@ -456,6 +534,7 @@ class VuPlusManagerCard extends HTMLElement {
         kind: this._node("browse-kind").value,
         bouquet,
         day_offset: Number(this._node("browse-window").value),
+        hour_offset: Number(this._node("browse-hours").value),
       });
       if (requestId !== this._requestId || sequence !== this._browseSequence) return;
       this._browseLoaded = true;
@@ -574,14 +653,16 @@ class VuPlusManagerCard extends HTMLElement {
           timer.enabled === true ? this._t("timerEnabled") : timer.enabled === false ? this._t("timerDisabled") : this._t("timerUnknown"),
           this._formatRepeat(timer.repeat),
         ]);
-        if (result.management_available && !result.stale && timer.action_token) {
+        if (result.management_available && !result.stale) {
           for (const action of ["toggle", "delete"]) {
+            const token = action === "delete" ? (timer.delete_token || timer.action_token) : timer.action_token;
+            if (!token) continue;
             const button = document.createElement("button");
             button.type = "button";
             button.textContent = action === "delete" ? this._t("timerManageDelete")
               : timer.enabled ? this._t("timerManageDisable") : this._t("timerManageEnable");
             button.disabled = this._timerBusy;
-            button.addEventListener("click", () => this._manageTimer(action, timer.action_token, timer.title, button.textContent));
+            button.addEventListener("click", () => this._manageTimer(action, token, timer.title, button.textContent));
             item.append(button);
           }
         }
@@ -599,6 +680,26 @@ class VuPlusManagerCard extends HTMLElement {
           button.disabled = this._timerBusy;
           button.addEventListener("click", () => this._renameTimer(timer.edit_token, timer.title, input.value));
           item.append(label, button);
+          if (result.reschedule_available && timer.enabled === false && timer.begin % 60 === 0 && timer.end % 60 === 0) {
+            const beginLabel = document.createElement("label");
+            beginLabel.textContent = this._t("manualBegin");
+            const begin = document.createElement("input");
+            begin.type = "datetime-local";
+            begin.value = this._formatLocalInput(timer.begin);
+            beginLabel.append(begin);
+            const endLabel = document.createElement("label");
+            endLabel.textContent = this._t("manualEnd");
+            const end = document.createElement("input");
+            end.type = "datetime-local";
+            end.value = this._formatLocalInput(timer.end);
+            endLabel.append(end);
+            const change = document.createElement("button");
+            change.type = "button";
+            change.textContent = this._t("timerReschedule");
+            change.disabled = this._timerBusy;
+            change.addEventListener("click", () => this._rescheduleTimer(timer.edit_token, timer.title, begin.value, end.value));
+            item.append(beginLabel, endLabel, change);
+          }
         }
       }
 
@@ -614,20 +715,28 @@ class VuPlusManagerCard extends HTMLElement {
   /** Create a disabled timer using a service from the loaded bouquet. */
   async _createManualTimer() {
     if (this._timerBusy) return;
-    const service = this._node("browse-service").value;
-    if (!this._browseLoaded || !service) {
+    const service = this._node("manual-service").value;
+    const bouquet = this._node("manual-bouquet").value;
+    if (!bouquet || !service || this._node("manual-service").disabled) {
       this._node("timer-action-message").textContent = this._t("manualChooseService");
       return;
     }
     const name = this._node("manual-name").value.trim();
-    if (!window.confirm(this._t("confirmManual").replace("{title}", name))) return;
+    const weekdayKeys = ["weekdayMonday", "weekdayTuesday", "weekdayWednesday", "weekdayThursday", "weekdayFriday", "weekdaySaturday", "weekdaySunday"];
+    const days = weekdayKeys.filter((_day, index) => this._node(`manual-day-${index}`).checked);
+    const repeated = weekdayKeys.reduce((mask, _day, index) => mask | (this._node(`manual-day-${index}`).checked ? 1 << index : 0), 0);
+    const confirmation = repeated
+      ? this._t("confirmManualRepeat").replace("{title}", name).replace("{days}", days.map((day) => this._t(day)).join(", "))
+      : this._t("confirmManual").replace("{title}", name);
+    if (!window.confirm(confirmation)) return;
     await this._timerAction({
       type: "vuplus_manager/timer/manual_create",
-      bouquet: this._node("browse-bouquet").value,
+      bouquet,
       sref: service,
       name,
       begin: this._node("manual-begin").value,
       end: this._node("manual-end").value,
+      ...(repeated ? { repeated } : {}),
     });
   }
 
@@ -650,6 +759,29 @@ class VuPlusManagerCard extends HTMLElement {
       field === "old" ? title : name);
     if (!window.confirm(confirmation)) return;
     await this._timerAction({ type: "vuplus_manager/timer/rename", token, name });
+  }
+
+  /** Format an instant for a local-time input in the Home Assistant time zone. */
+  _formatLocalInput(timestamp) {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: this._hass.config.time_zone, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).formatToParts(new Date(timestamp * 1000));
+    const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return `${value.year}-${value.month}-${value.day}T${value.hour}:${value.minute}`;
+  }
+
+  /** Confirm a time change for a disabled timer. */
+  async _rescheduleTimer(token, title, begin, end) {
+    if (this._timerBusy) return;
+    if (!begin || !end) {
+      this._node("timer-action-message").textContent = this._t("timerRescheduleInvalid");
+      return;
+    }
+    const values = { title, begin, end };
+    const confirmation = this._t("confirmReschedule").replace(/\{(title|begin|end)\}/g, (_match, field) => values[field]);
+    if (!window.confirm(confirmation)) return;
+    await this._timerAction({ type: "vuplus_manager/timer/reschedule", token, begin, end });
   }
 
   /** Run a confirmed timer action and refresh the timer snapshot. */
