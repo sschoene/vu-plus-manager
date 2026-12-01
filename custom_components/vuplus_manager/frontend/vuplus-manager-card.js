@@ -1,7 +1,14 @@
 import { de } from "./translations/de.js";
 import { AutoTimerPanel } from "./autotimer-panel.js";
+import { CardLayout } from "./card-layout.js";
 
 const english = {
+  navigation: "Manager sections",
+  epgMode: "EPG view",
+  close: "Close",
+  detailsActions: "Details and actions",
+  featureLimits: "Supported actions and limitations",
+  ruleCreate: "New disabled rule",
   missingEntry: "Provide the config entry ID as entry_id.",
   loadingStatus: "Loading connection status…",
   refresh: "Refresh",
@@ -166,6 +173,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._timerBusy = false;
     this._browseLoaded = false;
     this._autoTimer = new AutoTimerPanel(this);
+    this._layout = new CardLayout(this);
   }
 
   /** Validate and apply the Home Assistant card configuration. */
@@ -233,74 +241,81 @@ class VuPlusManagerCard extends HTMLElement {
   /** Build the fixed layout; receiver data is inserted only as text. */
   _renderShell() {
     this.shadowRoot.innerHTML = `
-      <style>
-        .content { padding: 16px; }
-        h2 { font-size: 1.1em; margin: 20px 0 8px; }
-        form { display: flex; flex-wrap: wrap; gap: 8px; }
-        form[hidden] { display: none; }
-        input, select { flex: 1 1 160px; min-width: 0; padding: 8px; }
-        button { padding: 8px 12px; cursor: pointer; }
-        .notice { color: var(--secondary-text-color); }
-        ul { list-style: none; padding: 0; margin: 0; }
-        li { border-top: 1px solid var(--divider-color); padding: 10px 0; overflow-wrap: anywhere; }
-        li span { display: block; color: var(--secondary-text-color); }
-        .pages { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-      </style>
-      <ha-card header="Vu+ Manager">
+      ${this._layout.styles()}
+      <ha-card>
         <div class="content">
-          <p class="notice" id="status" role="status">${this._t("loadingStatus")}</p>
-          <button type="button" id="refresh">${this._t("refresh")}</button>
-          <h2>${this._t("epgSearch")}</h2>
+          <header class="toolbar">
+            <div><h1>Vu+ Manager</h1><p class="notice" id="status" role="status">${this._t("loadingStatus")}</p></div>
+            <button type="button" id="refresh">${this._t("refresh")}</button>
+          </header>
+          <p class="notice" id="action-notice" role="status"></p>
+          ${this._layout.navigation()}
+          <section id="panel-epg" role="tabpanel" aria-labelledby="tab-epg" tabindex="0">
+          ${this._layout.epgNavigation()}
+          <p class="notice" id="timer-message" role="status"></p>
+          <section id="epg-panel-search" role="tabpanel" aria-labelledby="epg-tab-search" tabindex="0">
           <form id="search-form">
             <input id="query" aria-label="${this._t("epgSearch")}" placeholder="${this._t("searchPlaceholder")}" maxlength="200" required>
             <button type="submit">${this._t("search")}</button>
           </form>
           <p class="notice" id="epg-message" role="status">${this._t("noSearch")}</p>
-          <p class="notice" id="timer-message" role="status"></p>
           <ul id="events"></ul>
-          <h2>${this._t("epgBrowse")}</h2>
+          </section>
+          <section id="epg-panel-program" role="tabpanel" aria-labelledby="epg-tab-program" tabindex="0" hidden>
           <form id="browse-form">
-            <select id="browse-kind" aria-label="${this._t("browseKind")}">
+            <label>${this._t("browseKind")}<select id="browse-kind" aria-label="${this._t("browseKind")}">
               <option value="tv">${this._t("browseTv")}</option>
               <option value="radio" disabled>${this._t("browseRadio")}</option>
-            </select>
-            <select id="browse-bouquet" aria-label="${this._t("browseBouquet")}" disabled></select>
-            <select id="browse-window" aria-label="${this._t("browseWindow")}">
+            </select></label>
+            <label>${this._t("browseBouquet")}<select id="browse-bouquet" aria-label="${this._t("browseBouquet")}" disabled></select></label>
+            <label>${this._t("browseWindow")}<select id="browse-window" aria-label="${this._t("browseWindow")}">
               <option value="0">${this._t("browseNow")}</option>
               <option value="1">${this._t("browseDay")}</option>
               ${Array.from({ length: 5 }, (_, i) => `<option value="${i + 2}">${this._t("browseDays").replace("{count}", i + 2)}</option>`).join("")}
-            </select>
-            <select id="browse-hours" aria-label="${this._t("browseHours")}">
+            </select></label>
+            <label>${this._t("browseHours")}<select id="browse-hours" aria-label="${this._t("browseHours")}">
               ${Array.from({ length: 12 }, (_, i) => `<option value="${i * 2}">${this._t("browseExtraHours").replace("{count}", i * 2)}</option>`).join("")}
-            </select>
+            </select></label>
             <button type="submit" id="browse-submit" disabled>${this._t("browseLoad")}</button>
           </form>
-          <select id="browse-service" aria-label="${this._t("browseService")}" disabled></select>
-          <input id="browse-filter" type="search" aria-label="${this._t("browseFilter")}" placeholder="${this._t("browseFilter")}" maxlength="200" disabled>
+          <div class="filters">
+          <label>${this._t("browseService")}<select id="browse-service" aria-label="${this._t("browseService")}" disabled></select></label>
+          <label>${this._t("browseFilter")}<input id="browse-filter" type="search" aria-label="${this._t("browseFilter")}" placeholder="${this._t("browseFilter")}" maxlength="200" disabled></label>
+          </div>
           <p class="notice" id="browse-message" role="status">${this._t("browseChoose")}</p>
           <ul id="browse-events"></ul>
-          <h2>${this._t("recordings")}</h2>
+          </section>
+          </section>
+          <section id="panel-recordings" role="tabpanel" aria-labelledby="tab-recordings" tabindex="0" hidden>
+          <div class="section-heading"><h2>${this._t("recordings")}</h2></div>
           <form id="recordings-form">
-            <select id="recording-folder" aria-label="${this._t("recordingFolder")}"></select>
-            <input id="recording-query" type="search" aria-label="${this._t("recordingQuery")}" placeholder="${this._t("recordingQuery")}" maxlength="200">
-            <select id="recording-service" aria-label="${this._t("recordingService")}"></select>
-            <select id="recording-sort" aria-label="${this._t("recordingSort")}">
+            <label>${this._t("recordingFolder")}<select id="recording-folder" aria-label="${this._t("recordingFolder")}"></select></label>
+            <label>${this._t("recordingQuery")}<input id="recording-query" type="search" aria-label="${this._t("recordingQuery")}" placeholder="${this._t("recordingQuery")}" maxlength="200"></label>
+            <label>${this._t("recordingService")}<select id="recording-service" aria-label="${this._t("recordingService")}"></select></label>
+            <label>${this._t("recordingSort")}<select id="recording-sort" aria-label="${this._t("recordingSort")}">
               <option value="date_desc">${this._t("recordingNewest")}</option>
               <option value="date_asc">${this._t("recordingOldest")}</option>
               <option value="title">${this._t("recordingTitle")}</option>
-            </select>
+            </select></label>
             <button type="submit">${this._t("search")}</button>
           </form>
           <p class="notice" id="recording-folders-message" role="status"></p>
           <p class="notice" id="recordings-message" role="status">${this._t("loadingRecordings")}</p>
-          <p class="notice">${this._t("recordingHelp")}</p>
+          <details class="help"><summary>${this._t("featureLimits")}</summary><p class="notice">${this._t("recordingHelp")}</p></details>
           <p class="notice" id="recording-action-message" role="status"></p>
           <ul id="recordings"></ul>
           <div class="pages">
             <button type="button" id="previous" disabled>${this._t("previous")}</button>
             <button type="button" id="next" disabled>${this._t("next")}</button>
           </div>
-          <h2>${this._t("timers")}</h2>
+          </section>
+          <section id="panel-timers" role="tabpanel" aria-labelledby="tab-timers" tabindex="0" hidden>
+          <div class="section-heading">
+            <h2>${this._t("timers")}</h2>
+            <button type="button" id="manual-open" class="primary" aria-haspopup="dialog" hidden>${this._t("manualTimer")}</button>
+          </div>
+          <dialog id="manual-dialog" aria-labelledby="manual-title">
+          <div class="dialog-heading"><h2 id="manual-title">${this._t("manualTimer")}</h2><button type="button" id="manual-close">${this._t("close")}</button></div>
           <form id="manual-form" hidden>
             <p class="notice">${this._t("manualHelp")}</p>
             <label>${this._t("manualBouquet")} <select id="manual-bouquet" disabled required></select></label>
@@ -310,13 +325,16 @@ class VuPlusManagerCard extends HTMLElement {
             <input id="manual-name" aria-label="${this._t("manualName")}" placeholder="${this._t("manualName")}" maxlength="200" required>
             <label>${this._t("manualBegin")} <input id="manual-begin" type="datetime-local" required></label>
             <label>${this._t("manualEnd")} <input id="manual-end" type="datetime-local" required></label>
-            <fieldset>
+            <details class="repeat-options" id="manual-repeat">
+            <summary>${this._t("manualRepeat")}</summary><fieldset>
               <legend>${this._t("manualRepeat")}</legend>
               <p class="notice">${this._t("manualRepeatHelp")}</p>
-              ${["weekdayMonday", "weekdayTuesday", "weekdayWednesday", "weekdayThursday", "weekdayFriday", "weekdaySaturday", "weekdaySunday"].map((day, i) => `<label><input id="manual-day-${i}" type="checkbox"> ${this._t(day)}</label>`).join("")}
-            </fieldset>
-            <button type="submit">${this._t("manualTimer")}</button>
+              <div class="weekdays">${["weekdayMonday", "weekdayTuesday", "weekdayWednesday", "weekdayThursday", "weekdayFriday", "weekdaySaturday", "weekdaySunday"].map((day, i) => `<label><input id="manual-day-${i}" type="checkbox"> ${this._t(day)}</label>`).join("")}</div>
+            </fieldset></details>
+            <p class="notice" id="manual-action-message" role="status"></p>
+            <button type="submit" class="primary" id="manual-submit">${this._t("manualTimer")}</button>
           </form>
+          </dialog>
           <p class="notice" id="timer-action-message" role="status"></p>
           <p class="notice" id="timers-message" role="status">${this._t("loadingTimers")}</p>
           <ul id="timers"></ul>
@@ -324,10 +342,15 @@ class VuPlusManagerCard extends HTMLElement {
             <button type="button" id="timers-previous" disabled>${this._t("previous")}</button>
             <button type="button" id="timers-next" disabled>${this._t("next")}</button>
           </div>
-          <p class="notice">${this._t("unavailable")}</p>
+          <details class="help"><summary>${this._t("featureLimits")}</summary><p class="notice">${this._t("unavailable")}</p></details>
+          </section>
+          <section id="panel-autotimer" role="tabpanel" aria-labelledby="tab-autotimer" tabindex="0" hidden>
           ${this._autoTimer.template()}
+          </section>
         </div>
       </ha-card>`;
+    this._layout.bind();
+    this._node("action-notice").textContent = this._actionNotice || "";
     this._offset = 0;
     this._timerOffset = 0;
     this._browseLoaded = false;
@@ -432,6 +455,7 @@ class VuPlusManagerCard extends HTMLElement {
         entry_id: this._config.entry_id,
       });
       if (requestId !== this._requestId) return;
+      this._node("status").setAttribute("data-stale", String(Boolean(result.stale)));
       this._node("status").textContent = result.stale
         ? this._t("offline")
         : this._t("connected");
@@ -441,6 +465,7 @@ class VuPlusManagerCard extends HTMLElement {
     } catch (error) {
       if (requestId !== this._requestId) return;
       this._node("status").textContent = this._t("statusError");
+      this._node("status").setAttribute("data-stale", "true");
       console.error("Could not load receiver status", error);
     }
   }
@@ -485,22 +510,19 @@ class VuPlusManagerCard extends HTMLElement {
       event.sname || this._t("unknownService"),
       `${this._formatDate(event.begin_timestamp)} – ${this._formatDate(event.end_timestamp)}`,
       timerLabels[event.timer_status] || this._t("timerUnknown"),
-      event.shortdesc || "",
     ]);
-    if (event.longdesc && event.longdesc !== event.shortdesc) {
-      const details = document.createElement("details");
-      const summary = document.createElement("summary");
-      summary.textContent = this._t("eventDetails");
+    if (event.longdesc || event.shortdesc) {
+      const details = this._itemDetails(item, "eventDetails");
       const description = document.createElement("p");
-      description.textContent = event.longdesc;
-      details.append(summary, description);
-      item.append(details);
+      description.textContent = [event.shortdesc, event.longdesc !== event.shortdesc ? event.longdesc : ""].filter(Boolean).join("\n\n");
+      details.append(description);
     }
     if (available && event.timer_status === "none" && query.trim().length <= 200 && query.trim()) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = this._t("createTimer");
       button.disabled = this._timerBusy;
+      button.className = "primary";
       button.addEventListener("click", () => this._createTimer(event, query));
       item.append(button);
     }
@@ -677,6 +699,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._timerBusy = true;
     const requestId = this._requestId;
     this._node("timer-message").textContent = this._t("timerCreating");
+    this._setActionNotice(this._t("timerCreating"));
     for (const button of this.shadowRoot.querySelectorAll("#events button, #browse-events button")) button.disabled = true;
     let message;
     try {
@@ -705,7 +728,10 @@ class VuPlusManagerCard extends HTMLElement {
     this._loadTimers(this._timerOffset);
     if (this._node("query").value.trim()) await this._search();
     if (this._browseLoaded) await this._browse();
-    if (requestId === this._requestId) this._node("timer-message").textContent = message;
+    if (requestId === this._requestId) {
+      this._node("timer-message").textContent = message;
+      this._setActionNotice(message);
+    }
   }
 
   /** Load a single page of receiver timer metadata. */
@@ -716,7 +742,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("timers").replaceChildren();
     this._node("timers-previous").disabled = true;
     this._node("timers-next").disabled = true;
-    this._node("manual-form").hidden = true;
+    this._node("manual-open").disabled = true;
     try {
       const result = await this._hass.callWS({
         type: "vuplus_manager/timers/list",
@@ -726,7 +752,7 @@ class VuPlusManagerCard extends HTMLElement {
       });
       if (requestId !== this._requestId || sequence !== this._timerSequence) return;
       this._timerOffset = offset;
-      this._node("manual-form").hidden = !result.management_available || result.stale;
+      this._layout.setManualAvailable(Boolean(result.management_available && !result.stale));
       this._node("manual-timezone").textContent = this._hass.config.time_zone;
       this._node("timers-message").textContent = [
         result.stale ? this._t("staleTimers") : "",
@@ -750,7 +776,8 @@ class VuPlusManagerCard extends HTMLElement {
               : timer.enabled ? this._t("timerManageDisable") : this._t("timerManageEnable");
             button.disabled = this._timerBusy;
             button.addEventListener("click", () => this._manageTimer(action, token, timer.title, button.textContent));
-            item.append(button);
+            if (action === "delete") button.className = "danger";
+            this._itemDetails(item).append(button);
           }
         }
         if (result.edit_available && !result.stale && timer.edit_token) {
@@ -766,7 +793,7 @@ class VuPlusManagerCard extends HTMLElement {
           button.textContent = this._t("timerRename");
           button.disabled = this._timerBusy;
           button.addEventListener("click", () => this._renameTimer(timer.edit_token, timer.title, input.value));
-          item.append(label, button);
+          this._itemDetails(item).append(label, button);
           if (result.reschedule_available && timer.enabled === false && timer.begin % 60 === 0 && timer.end % 60 === 0) {
             const beginLabel = document.createElement("label");
             beginLabel.textContent = this._t("manualBegin");
@@ -785,7 +812,7 @@ class VuPlusManagerCard extends HTMLElement {
             change.textContent = this._t("timerReschedule");
             change.disabled = this._timerBusy;
             change.addEventListener("click", () => this._rescheduleTimer(timer.edit_token, timer.title, begin.value, end.value));
-            item.append(beginLabel, endLabel, change);
+            this._itemDetails(item).append(beginLabel, endLabel, change);
           }
         }
       }
@@ -794,6 +821,7 @@ class VuPlusManagerCard extends HTMLElement {
       this._node("timers-next").disabled = offset + result.timers.length >= result.total;
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._timerSequence) return;
+      this._layout.setManualAvailable(false);
       this._node("timers-message").textContent = this._t("timersError");
       console.error("Could not load timers", error);
     }
@@ -805,7 +833,7 @@ class VuPlusManagerCard extends HTMLElement {
     const service = this._node("manual-service").value;
     const bouquet = this._node("manual-bouquet").value;
     if (!bouquet || !service || this._node("manual-service").disabled) {
-      this._node("timer-action-message").textContent = this._t("manualChooseService");
+      this._setTimerActionMessage(this._t("manualChooseService"));
       return;
     }
     const name = this._node("manual-name").value.trim();
@@ -816,7 +844,7 @@ class VuPlusManagerCard extends HTMLElement {
       ? this._t("confirmManualRepeat").replace("{title}", name).replace("{days}", days.map((day) => this._t(day)).join(", "))
       : this._t("confirmManual").replace("{title}", name);
     if (!window.confirm(confirmation)) return;
-    await this._timerAction({
+    const created = await this._timerAction({
       type: "vuplus_manager/timer/manual_create",
       bouquet,
       sref: service,
@@ -825,6 +853,7 @@ class VuPlusManagerCard extends HTMLElement {
       end: this._node("manual-end").value,
       ...(repeated ? { repeated } : {}),
     });
+    if (created) this._layout.closeManual();
   }
 
   /** Confirm one timer action; the server rechecks the full identity. */
@@ -875,11 +904,15 @@ class VuPlusManagerCard extends HTMLElement {
   async _timerAction(request) {
     this._timerBusy = true;
     const requestId = this._requestId;
-    this._node("timer-action-message").textContent = this._t("timerActionBusy");
+    this._node("manual-submit").disabled = true;
+    this._node("manual-open").disabled = true;
+    this._setTimerActionMessage(this._t("timerActionBusy"));
     let message;
+    let success = false;
     try {
       await this._hass.callWS({ ...request, entry_id: this._config.entry_id, confirm: true });
       message = this._t("timerActionDone");
+      success = true;
     } catch (error) {
       message = error.code === "timer_uncertain" ? this._t("timerUncertain")
         : `${this._t("timerActionError")} ${error.message || ""}`.trim();
@@ -891,7 +924,17 @@ class VuPlusManagerCard extends HTMLElement {
     await this._loadTimers(this._timerOffset);
     if (this._node("query").value.trim()) await this._search();
     if (this._browseLoaded) await this._browse();
-    if (requestId === this._requestId) this._node("timer-action-message").textContent = message;
+    if (requestId === this._requestId) {
+      this._setTimerActionMessage(message);
+      return success;
+    }
+  }
+
+  /** Keep action feedback visible both in the timer section and an open dialog. */
+  _setTimerActionMessage(message) {
+    this._node("timer-action-message").textContent = message;
+    this._node("manual-action-message").textContent = message;
+    this._setActionNotice(message);
   }
 
   /** Discover roots and bookmarks only through server-issued folder IDs. */
@@ -972,17 +1015,22 @@ class VuPlusManagerCard extends HTMLElement {
           recording.service || this._t("unknownService"),
           recording.recording_time === null ? this._t("unknownDate") : this._formatDate(recording.recording_time),
           recording.length || "",
-          recording.description || "",
         ]);
+        if (recording.description) {
+          const description = document.createElement("p");
+          description.textContent = recording.description;
+          this._itemDetails(item).append(description);
+        }
         if (!result.stale && recording.action_token && ["delete", "stop_delete"].includes(recording.action)) {
           const button = document.createElement("button");
           button.type = "button";
           button.textContent = this._t(recording.action === "delete" ? "recordingDelete" : "recordingStopDelete");
           button.disabled = Boolean(this._recordingActionBusy);
+          button.className = "danger";
           const folderId = this._node("recording-folder").value;
           button.addEventListener("click", () => this._manageRecording(recording, folderId));
           this._recordingActionButtons.push(button);
-          item.append(button);
+          this._itemDetails(item).append(button);
         }
       }
       this._node("previous").disabled = offset === 0;
@@ -1006,6 +1054,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._recordingActionBusy = true;
     for (const button of this._recordingActionButtons || []) button.disabled = true;
     this._node("recording-action-message").textContent = this._t("recordingActionBusy");
+    this._setActionNotice(this._t("recordingActionBusy"));
     let message;
     try {
       await this._hass.callWS({
@@ -1027,7 +1076,31 @@ class VuPlusManagerCard extends HTMLElement {
     }
     if (requestId !== this._requestId) return;
     await Promise.all([this._loadRecordings(this._offset), this._loadTimers(this._timerOffset || 0), this._loadStatus()]);
-    if (requestId === this._requestId) this._node("recording-action-message").textContent = message;
+    if (requestId === this._requestId) {
+      this._node("recording-action-message").textContent = message;
+      this._setActionNotice(message);
+    }
+  }
+
+  /** Keep action results and uncertain outcomes visible across section changes. */
+  _setActionNotice(message) {
+    this._actionNotice = message;
+    this._node("action-notice").textContent = message;
+  }
+
+  /** Add a single collapsed container for secondary metadata and controls. */
+  _itemDetails(item, summaryKey = "detailsActions") {
+    if (!item._detailsBody) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = this._t(summaryKey);
+      const body = document.createElement("div");
+      body.className = "item-body";
+      details.append(summary, body);
+      item.append(details);
+      item._detailsBody = body;
+    }
+    return item._detailsBody;
   }
 
   /** Render a title and metadata without interpreting receiver text as HTML. */

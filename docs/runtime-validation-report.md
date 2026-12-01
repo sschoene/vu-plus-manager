@@ -1,5 +1,44 @@
 # Runtime Validation Report
 
+## Interface refinement update (2026-12-01)
+
+- Canonical suites: **155 Python tests** and **40 frontend tests**, both exit
+  0, zero failures or skips. Static-resource tests serve the new layout module;
+  syntax and changed-code whitespace checks pass.
+- The packaged card now has four mutually exclusive main panels, EPG
+  search/program subviews, compact summaries with expandable descriptions and
+  secondary actions, and a capability-gated native manual timer dialog.
+  All existing server authorization, capability options and confirmation
+  contracts are unchanged.
+- New card tests exercise retained view input/results, roving tab focus,
+  dialog cancellation/draft retention, selected-weekday disclosure, unavailable
+  creation controls, validation failure keeping the dialog open, successful
+  creation closing it and action feedback remaining visible across tabs.
+  Existing timer, recording and AutoTimer tests still assert actual nested
+  actions rather than the previous flat DOM structure.
+- Integrated Playwright used real packaged ES modules and synthetic HA replies.
+  All four panels had no horizontal overflow at viewport widths **320, 375,
+  768 and 1280**; visible buttons met their 44-pixel minimum height. A
+  **350-pixel card inside a desktop viewport** also used two-column navigation
+  without overflow. Expanded timer editors and AutoTimer creation/edit forms
+  were checked at 320 pixels without horizontal overflow.
+- Browser journeys verified one visible main panel; retained EPG input/results;
+  tab Home/End/arrow navigation; collapsed recording actions becoming available
+  on expansion; native modal focus wrapping (Shift+Tab/Tab), explicit Escape
+  cancellation, focus return and draft retention. A synthetic validation error
+  retained the dialog and input; a later confirmed successful create closed
+  it, refreshed the list and left action feedback visible after switching tabs.
+- Read-only/stale synthetic replies hid manual creation and timer/recording
+  mutations while preserving the connection warning. Receiver-provided
+  HTML-like titles/descriptions remained text.
+- No receiver API write or dependency installation was performed. The
+  temporary local asset server was stopped after validation.
+
+**Verdict: scoped UI implementation PASS; real-HA E2E NEEDS SIGNOFF.**
+These browser checks do not establish the final dashboard's theme, installation
+or target-HA behavior. Restart Home Assistant after updating the integration
+to register the new layout asset, then hard-refresh the dashboard.
+
 ## Phase 5 update (2026-12-01)
 
 - Full suites: `.venv/bin/python -m pytest -q` — **155 passed**, exit 0;

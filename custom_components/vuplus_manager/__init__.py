@@ -25,6 +25,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 False,
             ),
             StaticPathConfig(
+                "/vuplus_manager/card-layout.js",
+                str(Path(__file__).parent / "frontend" / "card-layout.js"),
+                False,
+            ),
+            StaticPathConfig(
                 "/vuplus_manager/autotimer-panel.js",
                 str(Path(__file__).parent / "frontend" / "autotimer-panel.js"),
                 False,

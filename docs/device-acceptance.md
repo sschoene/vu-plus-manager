@@ -245,3 +245,14 @@ Actual HA-to-receiver dashboard writes, other media formats, split recordings,
 other trash settings and independent recovery remain unverified. Unknown
 active timer filenames suppress recording actions rather than assuming that a
 recording is completed. All destructive actions remain administrator opt-in.
+
+## Interface refinement evidence (2026-12-01)
+
+The four-tab layout, EPG subviews, manual timer dialog and expandable list
+actions were checked with actual packaged modules against synthetic Home
+Assistant replies. Browser checks covered 320/375/768/1280-pixel viewports,
+a narrow card inside a desktop viewport, keyboard navigation, dialog focus,
+draft retention, cancellation, validation failure/success and read-only/stale
+controls. No receiver write was performed for this work. The updated layout
+still requires acceptance in the actual Home Assistant desktop/mobile dashboard
+after a Home Assistant restart and browser refresh.

@@ -7,12 +7,14 @@ const vm = require("node:vm");
 /** Provide the minimal DOM operations used by the dashboard card. */
 class Element {
   /** Initialize a fake DOM element. */
-  constructor() {
+  constructor(tagName = "") {
     this.textContent = "";
     this.value = "";
     this.children = [];
     this.listeners = {};
     this.disabled = false;
+    this.tagName = tagName;
+    this.open = false;
   }
 
   /** Store an event listener. */
@@ -34,6 +36,29 @@ class Element {
   setAttribute(name, value) {
     this[name] = value;
   }
+
+  /** Track programmatic focus for keyboard and dialog return-focus checks. */
+  focus() {
+    this.focused = true;
+  }
+
+  /** Simulate the native modal lifecycle without a browser dependency. */
+  showModal() {
+    this.open = true;
+  }
+
+  /** Close the fake dialog and dispatch its close listener. */
+  close() {
+    this.open = false;
+    this.listeners.close?.();
+  }
+}
+
+/** Find nested controls without coupling behavior tests to presentation wrappers. */
+function descendants(node, predicate) {
+  return node.children.flatMap((child) => [
+    ...(predicate(child) ? [child] : []), ...descendants(child, predicate),
+  ]);
 }
 
 /** Load the real card class into an isolated fake DOM. */
@@ -65,11 +90,12 @@ function loadCard(window = { confirm() { return true; } }) {
     "utf8",
   );
   const panel = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/autotimer-panel.js"), "utf8");
-  const script = `${german.replace("export const de", "const de")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${source.replace('import { de } from "./translations/de.js";', "").replace('import { AutoTimerPanel } from "./autotimer-panel.js";', "")}`;
+  const layout = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/card-layout.js"), "utf8");
+  const script = `${german.replace("export const de", "const de")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${source.replace('import { de } from "./translations/de.js";', "").replace('import { AutoTimerPanel } from "./autotimer-panel.js";', "").replace('import { CardLayout } from "./card-layout.js";', "")}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(_name, component) { Card = component; } },
-    document: { createElement() { return new Element(); } },
+    document: { createElement(tagName) { return new Element(tagName); } },
     Intl,
     Date,
     window,
@@ -77,6 +103,96 @@ function loadCard(window = { confirm() { return true; } }) {
   });
   return { card: new Card(), nodes };
 }
+
+test("section tabs retain inputs and results and support roving keyboard focus", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  assert.equal(nodes.get("panel-epg").hidden, false);
+  assert.equal(nodes.get("panel-timers").hidden, true);
+  card._node("query").value = "Saved input";
+  card._node("events").append(new Element("li"));
+  nodes.get("tab-recordings").listeners.click();
+  assert.equal(nodes.get("panel-epg").hidden, true);
+  assert.equal(nodes.get("panel-recordings").hidden, false);
+  assert.equal(nodes.get("tab-recordings")["aria-selected"], "true");
+  let prevented = false;
+  nodes.get("tab-recordings").listeners.keydown({ key: "Home", preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(nodes.get("tab-epg").tabIndex, 0);
+  assert.equal(nodes.get("tab-epg").focused, true);
+  assert.equal(nodes.get("query").value, "Saved input");
+  assert.equal(nodes.get("events").children.length, 1);
+  nodes.get("epg-tab-program").listeners.click();
+  assert.equal(nodes.get("epg-panel-search").hidden, true);
+  assert.equal(nodes.get("epg-panel-program").hidden, false);
+  nodes.get("tab-epg").listeners.keydown({ key: "ArrowLeft", preventDefault() {} });
+  assert.equal(nodes.get("panel-autotimer").hidden, false);
+  card._renderShell();
+  assert.equal(nodes.get("panel-autotimer").hidden, false);
+  assert.equal(nodes.get("epg-panel-program").hidden, false);
+});
+
+test("manual timer dialog preserves drafts, returns focus and closes when access disappears", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card._layout.setManualAvailable(false);
+  nodes.get("manual-open").listeners.click();
+  assert.equal(nodes.get("manual-dialog").open, false);
+  card._layout.setManualAvailable(true);
+  nodes.get("manual-open").listeners.click();
+  assert.equal(nodes.get("manual-dialog").open, true);
+  card._node("manual-name").value = "Draft";
+  nodes.get("manual-dialog").listeners.keydown({ key: "Escape", preventDefault() {}, stopPropagation() {} });
+  assert.equal(nodes.get("manual-dialog").open, false);
+  assert.equal(nodes.get("manual-open").focused, true);
+  card._node("manual-day-0").checked = true;
+  nodes.get("manual-open").listeners.click();
+  assert.equal(nodes.get("manual-name").value, "Draft");
+  assert.equal(nodes.get("manual-repeat").open, true);
+  card._layout.setManualAvailable(false);
+  assert.equal(nodes.get("manual-dialog").open, false);
+  assert.equal(nodes.get("manual-open").hidden, true);
+});
+
+test("manual timer failures keep the dialog and draft while verified creation closes it", async () => {
+  const { card, nodes } = loadCard();
+  let reject = true;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet", name: "TV" }] };
+      if (message.type.endsWith("/epg/services")) return { services: [{ ref: "channel", name: "Channel" }] };
+      if (message.type.endsWith("/timers/list")) return { timers: [], total: 0, management_available: true };
+      if (message.type.endsWith("/recordings/list")) return { recordings: [], total: 0 };
+      if (message.type.endsWith("/timer/manual_create")) {
+        if (reject) throw { code: "invalid_time", message: "Choose a future start." };
+        return { outcome: "created" };
+      }
+      return { folders: [], rules: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  nodes.get("manual-service").value = "channel";
+  card._node("manual-name").value = "Draft";
+  card._node("manual-begin").value = "2100-01-01T10:00";
+  card._node("manual-end").value = "2100-01-01T11:00";
+  card._layout.openManual();
+  await card._createManualTimer();
+  assert.equal(nodes.get("manual-dialog").open, true);
+  assert.equal(nodes.get("manual-name").value, "Draft");
+  assert.match(nodes.get("manual-action-message").textContent, /Choose a future start/);
+  card._layout.closeManual();
+  card._layout.select("recordings");
+  assert.match(nodes.get("action-notice").textContent, /Choose a future start/);
+  card._layout.select("timers");
+  card._layout.openManual();
+  reject = false;
+  await card._createManualTimer();
+  assert.equal(nodes.get("manual-dialog").open, false);
+  assert.match(nodes.get("action-notice").textContent, /updated and verified/);
+});
 
 test("recording actions confirm destructive scope and never send receiver paths", async () => {
   const confirmations = [];
@@ -108,7 +224,7 @@ test("recording actions confirm destructive scope and never send receiver paths"
   await new Promise((resolve) => setImmediate(resolve));
   nodes.get("recording-folder").value = "opaque-folder";
   await card._loadRecordings(0);
-  const button = nodes.get("recordings").children[0].children.at(-1);
+  const button = descendants(nodes.get("recordings"), (node) => node.type === "button")[0];
   assert.equal(button.textContent, "Stop and delete");
   await button.listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/recordings/manage")).length, 0);
@@ -149,7 +265,7 @@ test("recording partial failure stays visible after refresh and stale data has n
   assert.match(nodes.get("recording-action-message").textContent, /stopped, but deletion failed.*reload/);
   stale = true;
   await card._loadRecordings(0);
-  assert.equal(nodes.get("recordings").children[0].children.some((item) => item.type === "button"), false);
+  assert.equal(descendants(nodes.get("recordings"), (node) => node.type === "button").length, 0);
 });
 
 test("card displays receiver data as text and flags stale results", async () => {
@@ -362,7 +478,7 @@ for (const [language, labels] of [
   await new Promise((resolve) => setImmediate(resolve));
   for (const [index, item] of nodes.get("timers").children.entries()) {
     assert.equal(item.children[4].textContent, labels[Math.min(index, 5)]);
-    assert.equal(item.children.filter((child) => child.type === "button").length, 0);
+    assert.equal(descendants(item, (child) => child.type === "button").length, 0);
   }
 });
 
@@ -476,8 +592,9 @@ test("card displays distinct long EPG descriptions as text", async () => {
   await card._search();
   const [first, second] = nodes.get("events").children;
   assert.equal(first.children.at(-1).children[0].textContent, "Details");
-  assert.equal(first.children.at(-1).children[1].textContent, "<img src=x onerror=alert(1)>");
-  assert.equal(second.children.at(-1).textContent, "Same description");
+  assert.equal(first._detailsBody.children[0].textContent, "Short\n\n<img src=x onerror=alert(1)>");
+  assert.equal(second._detailsBody.children[0].textContent, "Same description");
+  assert.equal(first.children.at(-1).open, false);
 });
 
 test("card creates an eligible browsed event and reloads the bouquet", async () => {
@@ -536,7 +653,7 @@ test("card offers confirmed actions only for manageable fresh timers", async () 
   };
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes.get("manual-form").hidden, false);
-  const actions = nodes.get("timers").children[0].children.filter((child) => child.type === "button");
+  const actions = descendants(nodes.get("timers"), (child) => child.type === "button");
   assert.deepEqual(actions.map((button) => button.textContent), ["Enable", "Delete"]);
   await actions[0].listeners.click();
   const request = calls.find((call) => call.type.endsWith("/timer/manage"));
@@ -547,7 +664,7 @@ test("card offers confirmed actions only for manageable fresh timers", async () 
   stale = true;
   await card._loadTimers(0);
   assert.equal(nodes.get("manual-form").hidden, true);
-  assert.equal(nodes.get("timers").children[0].children.filter((child) => child.type === "button").length, 0);
+  assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
 });
 
 test("card offers delete but not toggle for an eligible EPG timer", async () => {
@@ -569,7 +686,7 @@ test("card offers delete but not toggle for an eligible EPG timer", async () => 
     },
   };
   await new Promise((resolve) => setImmediate(resolve));
-  const actions = nodes.get("timers").children[0].children.filter((child) => child.type === "button");
+  const actions = descendants(nodes.get("timers"), (child) => child.type === "button");
   assert.deepEqual(actions.map((button) => button.textContent), ["Delete"]);
   await actions[0].listeners.click();
   const request = calls.find((call) => call.type.endsWith("/timer/manage"));
@@ -602,9 +719,9 @@ test("card offers rename only for fresh eligible timers and requires confirmatio
   };
   await new Promise((resolve) => setImmediate(resolve));
   const item = nodes.get("timers").children[0];
-  const label = item.children.find((child) => child.children.some((node) => node.type === "text"));
+  const label = descendants(item, (child) => child.tagName === "label" && child.children.some((node) => node.type === "text"))[0];
   const input = label.children[0];
-  const button = item.children.find((child) => child.textContent === "Rename");
+  const button = descendants(item, (child) => child.textContent === "Rename")[0];
   input.value = "Renamed";
   await button.listeners.click();
   assert.equal(calls.some((call) => call.type.endsWith("/timer/rename")), false);
@@ -623,7 +740,7 @@ test("card offers rename only for fresh eligible timers and requires confirmatio
     available = condition !== "unavailable";
     token = condition === "missing token" ? null : "opaque-token";
     await card._loadTimers(0);
-    assert.equal(nodes.get("timers").children[0].children.some((child) => child.textContent === "Rename"), false);
+    assert.equal(descendants(nodes.get("timers"), (child) => child.textContent === "Rename").length, 0);
   }
 });
 
@@ -649,9 +766,9 @@ test("card changes disabled timer times in the Home Assistant time zone", async 
   };
   await new Promise((resolve) => setImmediate(resolve));
   const item = nodes.get("timers").children[0];
-  const inputs = item.children.flatMap((child) => child.children.filter((node) => node.type === "datetime-local"));
+  const inputs = descendants(item, (node) => node.type === "datetime-local");
   assert.deepEqual(inputs.map((node) => node.value), ["2100-01-01T01:00", "2100-01-01T02:00"]);
-  const button = item.children.find((child) => child.textContent === "Change times");
+  const button = descendants(item, (child) => child.textContent === "Change times")[0];
   inputs[0].value = "2100-01-01T01:01";
   await button.listeners.click();
   assert.equal(calls.some((call) => call.type.endsWith("/timer/reschedule")), false);
@@ -664,7 +781,7 @@ test("card changes disabled timer times in the Home Assistant time zone", async 
   assert.equal(request.confirm, true);
   enabled = true;
   await card._loadTimers(0);
-  assert.equal(nodes.get("timers").children[0].children.some((child) => child.textContent === "Change times"), false);
+  assert.equal(descendants(nodes.get("timers"), (child) => child.textContent === "Change times").length, 0);
 });
 
 test("card creates a manual timer only after selecting a loaded channel", async () => {
@@ -852,14 +969,14 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   const active = nodes.get("auto-rules").children[0];
   assert.equal(active.children[0].textContent, "<Active>");
   assert.match(active.children[1].textContent, /automatic recordings/);
-  assert.equal(active.children.length, 2);
+  assert.equal(active.children.length, 3);
   const disabled = nodes.get("auto-rules").children[1];
-  assert.equal(disabled.children.length, 6);
-  disabled.children[2].value = "Renamed";
-  await disabled.children[4].listeners.click();
+  assert.equal(disabled._detailsBody.children.length, 5);
+  disabled._detailsBody.children[1].value = "Renamed";
+  await disabled._detailsBody.children[3].listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/autotimer/manage")).length, 0);
   confirmed = true;
-  await disabled.children[4].listeners.click();
+  await disabled._detailsBody.children[3].listeners.click();
   const request = calls.find((call) => call.type.endsWith("/autotimer/manage"));
   assert.equal(request.action, "edit");
   assert.equal(request.name, "Renamed");

@@ -11,16 +11,17 @@ export class AutoTimerPanel {
   template() {
     /** Look up the host card's current language. */
     const t = (key) => this.card._t(key);
-    return `<h2>AutoTimer</h2>
-      <p class="notice">${t("autoHelp")}</p>
-      <button type="button" id="auto-refresh">${t("refresh")}</button>
+    return `<div class="section-heading"><h2>AutoTimer</h2>
+      <button type="button" id="auto-refresh">${t("refresh")}</button></div>
+      <details class="help"><summary>${t("featureLimits")}</summary><p class="notice">${t("autoHelp")}</p></details>
       <p class="notice" role="status" id="auto-message"></p>
       <p class="notice" role="status" id="auto-action-message"></p>
+      <details id="auto-create-section" hidden><summary>${t("ruleCreate")}</summary>
       <form id="auto-create" hidden>
         <input id="auto-name" aria-label="${t("autoName")}" placeholder="${t("autoName")}" maxlength="200" required>
         <input id="auto-match" aria-label="${t("autoMatch")}" placeholder="${t("autoMatch")}" maxlength="200" required>
         <button type="submit">${t("autoCreate")}</button>
-      </form>
+      </form></details>
       <ul id="auto-rules"></ul>`;
   }
 
@@ -44,6 +45,7 @@ export class AutoTimerPanel {
     const sequence = ++this.sequence;
     card._node("auto-message").textContent = card._t("autoLoading");
     card._node("auto-create").hidden = true;
+    card._node("auto-create-section").hidden = true;
     card._node("auto-rules").replaceChildren();
     try {
       const result = await card._hass.callWS({ type: "vuplus_manager/autotimer/list", entry_id: card._config.entry_id });
@@ -52,6 +54,7 @@ export class AutoTimerPanel {
       card._node("auto-message").textContent = result.uncertain ? card._t("autoUncertain")
         : `${card._t("autoCount").replace("{count}", result.rules.length)} · API ${result.api_version || "?"}`;
       card._node("auto-create").hidden = !result.management_available || this.busy;
+      card._node("auto-create-section").hidden = !result.management_available || this.busy;
       for (const rule of result.rules) this.appendRule(rule);
     } catch (error) {
       if (requestId !== card._requestId || sequence !== this.sequence) return;
@@ -67,15 +70,18 @@ export class AutoTimerPanel {
     const title = document.createElement("strong");
     title.textContent = rule.name;
     const details = document.createElement("span");
-    details.textContent = [
-      rule.enabled ? card._t("autoEnabled") : card._t("autoDisabled"),
+    details.textContent = rule.enabled ? card._t("autoEnabled") : card._t("autoDisabled");
+    item.append(title, details);
+    const body = card._itemDetails(item);
+    const criteria = document.createElement("p");
+    criteria.textContent = [
       `${card._t("autoMatch")}: ${rule.match}`,
       `${card._t("autoServices")}: ${rule.service_count} / ${rule.bouquet_count}`,
       ...Object.entries(rule.criteria).map(([key, value]) => `${key}: ${value}`),
       ...rule.filters.map((filter) => `${filter.kind} (${filter.field}): ${filter.value}`),
       rule.has_other_settings ? card._t("autoOtherSettings") : "",
     ].filter(Boolean).join(" · ");
-    item.append(title, details);
+    body.append(criteria);
     if (rule.token && !this.busy) {
       const name = document.createElement("input");
       name.value = rule.name;
@@ -91,8 +97,9 @@ export class AutoTimerPanel {
       const remove = document.createElement("button");
       remove.textContent = card._t("timerManageDelete");
       remove.addEventListener("click", () => this.manage({ action: "delete", token: rule.token }, rule.name));
-      if (!rule.has_other_settings) item.append(name, match, save);
-      item.append(remove);
+      remove.className = "danger";
+      if (!rule.has_other_settings) body.append(name, match, save);
+      body.append(remove);
     }
     card._node("auto-rules").append(item);
   }
@@ -104,7 +111,9 @@ export class AutoTimerPanel {
     const requestId = card._requestId;
     this.busy = true;
     card._node("auto-action-message").textContent = card._t("timerActionBusy");
+    card._setActionNotice(card._t("timerActionBusy"));
     card._node("auto-create").hidden = true;
+    card._node("auto-create-section").hidden = true;
     let message;
     try {
       await card._hass.callWS({ ...request, type: "vuplus_manager/autotimer/manage", entry_id: card._config.entry_id, confirm: true });
@@ -117,6 +126,9 @@ export class AutoTimerPanel {
     }
     if (requestId !== card._requestId) return;
     await this.load();
-    if (requestId === card._requestId) card._node("auto-action-message").textContent = message;
+    if (requestId === card._requestId) {
+      card._node("auto-action-message").textContent = message;
+      card._setActionNotice(message);
+    }
   }
 }

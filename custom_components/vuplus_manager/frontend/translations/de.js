@@ -1,5 +1,11 @@
 /** German translations for the Vu+ Manager dashboard card. */
 export const de = {
+  navigation: "Manager-Bereiche",
+  epgMode: "EPG-Ansicht",
+  close: "Schließen",
+  detailsActions: "Details und Aktionen",
+  featureLimits: "Unterstützte Aktionen und Einschränkungen",
+  ruleCreate: "Neue deaktivierte Regel",
   missingEntry: "Bitte die Config-Entry-ID als entry_id angeben.",
   loadingStatus: "Lade Verbindungsstatus …",
   refresh: "Aktualisieren",

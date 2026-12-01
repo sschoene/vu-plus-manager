@@ -272,7 +272,35 @@ an authenticated Home Assistant WebSocket client can request
 use the returned `entry_id`. This is not the receiver's IP address.
 
 The card displays status, EPG search, TV bouquet browsing, timer matches and
-paginated timers and recordings. Browsing offers two-hour windows starting
+paginated timers and recordings in four tabs: **EPG**, **Timers**,
+**Recordings**, and **AutoTimer**. Only the selected section is displayed.
+EPG has separate search and program-browsing views. Switching views preserves
+loaded results, filters and unfinished input without making write requests.
+Selections are local to the current card, not stored in the browser.
+
+Lists show compact title/channel/time/status summaries. Expand **Details and
+actions** for recording descriptions, timer editing/deletion and AutoTimer
+criteria/editing. EPG descriptions expand under **Details**. Capability help
+and disabled-rule creation are also collapsed until requested.
+
+Eligible administrators open **Create manual timer** in the Timers tab to use
+a modal form. Closing it or pressing Escape sends no request and retains the
+draft until the card is recreated. Optional weekday recurrence is expandable;
+selected weekdays are revealed when reopening the dialog. Validation errors
+leave the form open; verified creation closes it. Destructive confirmations
+and all existing administrator/capability checks remain unchanged.
+
+Arrow Left/Right and Home/End navigate the tab groups. The dialog keeps keyboard
+focus inside it and returns focus to its opener when closed. Navigation adapts
+to the card width, including narrow cards in desktop dashboards; controls have
+44-pixel minimum touch heights. Connection status and action feedback remain
+visible above the tabs, including uncertain or partially failed operations.
+
+After installing this UI update, **restart Home Assistant once** to register the
+new bundled layout module, then hard-refresh the dashboard browser. No extra
+Lovelace resource entry or card configuration is needed.
+
+Browsing offers two-hour windows starting
 in two-hour increments over the next seven days. These are elapsed hours and can differ
 from the same local time on a later day at a daylight-saving transition.
 Radio browsing remains disabled because the tested radio EPG returned no
