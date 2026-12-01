@@ -72,6 +72,33 @@ test("read-only EPG probes require and pin a selected receiver reference", () =>
   const future = runGuard(futureGuard, { browse_bouquet_ref: "bouquet:" });
   assert.equal(future.browse_bouquet_ref, "bouquet:");
   assert.ok(Number(future.browse_start) - Number(bouquet.browse_start) >= 86400);
+  const twoDayGuard = loadGuard("15 - EPG window in 48 hours.bru", "read-only");
+  assert.throws(() => runGuard(twoDayGuard, {}), /browse_bouquet_ref/);
+  const before = Math.floor(Date.now() / 1000) + 2 * 86400;
+  const twoDay = runGuard(twoDayGuard, { browse_bouquet_ref: "bouquet:" }, { browse_bouquet_ref: "other:", browse_start: "1" });
+  const after = Math.floor(Date.now() / 1000) + 2 * 86400;
+  assert.equal(twoDay.browse_bouquet_ref, "bouquet:");
+  assert.ok(Number(twoDay.browse_start) >= before && Number(twoDay.browse_start) <= after);
+});
+
+test("48-hour EPG probe checks overlap and accepts an empty response", () => {
+  const source = readFileSync(join(__dirname, "../../bruno/read-only/15 - EPG window in 48 hours.bru"), "utf8");
+  const script = source.match(/tests \{\n([\s\S]*?)\n\}/)[1];
+  function check(events) {
+    const cases = new Map();
+    vm.runInNewContext(script, {
+      res: { status: 200, body: { events } },
+      bru: { getVar: () => "1000" },
+      test: (name, callback) => cases.set(name, callback),
+      expect: (actual) => ({ to: { equal: (expected) => assert.equal(actual, expected) } }),
+    });
+    cases.get("Any returned events overlap the requested two-hour window")();
+  }
+  check([]);
+  check([{ begin_timestamp: 900, duration_sec: 101 }, { begin_timestamp: 8199, duration_sec: 60 }]);
+  assert.throws(() => check([{ begin_timestamp: 900, duration_sec: 100 }]));
+  assert.throws(() => check([{ begin_timestamp: 8200, duration_sec: 60 }]));
+  assert.throws(() => check([{ begin_timestamp: 1000, duration_sec: "bad" }]));
 });
 
 test("manual timer write probes reject missing confirmation and unsafe identities", () => {
@@ -95,4 +122,86 @@ test("manual timer write probes reject missing confirmation and unsafe identitie
     assert.equal(runtime.test_begin, start);
     assert.equal(runtime.test_end, end);
   }
+});
+
+test("property-preserving edit probe requires isolated identity and pins the validated values", () => {
+  const file = "08 - Edit timer with preserved properties.bru";
+  const source = readFileSync(join(__dirname, "../../bruno/timer-write", file), "utf8");
+  const guard = loadGuard(file);
+  const begin = String(Math.floor(Date.now() / 1000) + 7 * 86400);
+  const end = String(Number(begin) + 300);
+  const vars = {
+    confirm: "EDIT_PRESERVATION_TEST", test_service_ref: "service:",
+    test_begin: begin, test_end: end, test_name: "VU-MANAGER-TEST-EDIT2",
+  };
+  assert.throws(() => runGuard(guard, { ...vars, confirm: "" }), /confirm/);
+  assert.throws(() => runGuard(guard, { ...vars, test_name: "Production" }), /test timer/);
+  assert.throws(() => runGuard(guard, { ...vars, test_begin: "100", test_end: "200" }), /test timer/);
+  const runtime = runGuard(guard, vars, { test_service_ref: "other:", edited_name: "Production" });
+  assert.equal(runtime.test_service_ref, "service:");
+  assert.equal(runtime.test_begin, begin);
+  assert.equal(runtime.test_end, end);
+  assert.equal(runtime.edited_name, "VU-MANAGER-TEST-EDIT2-EDITED");
+  for (const param of [
+    "description: VU-MANAGER-DESCRIPTION-TEST", "disabled: 1", "justplay: 0",
+    "afterevent: 3", "repeated: 0", "vpsplugin_enabled: 0",
+    "vpsplugin_overwrite: 0", "vpsplugin_time: -1",
+  ]) assert.ok(source.includes(param), `Missing candidate parameter ${param}`);
+});
+
+test("VPS edit probe requires confirmation, isolated identity and pinned VPS settings", () => {
+  const file = "09 - Edit timer with VPS enabled.bru";
+  const source = readFileSync(join(__dirname, "../../bruno/timer-write", file), "utf8");
+  const guard = loadGuard(file);
+  const begin = String(Math.floor(Date.now() / 1000) + 7 * 86400);
+  const end = String(Number(begin) + 300);
+  const vars = {
+    confirm: "EDIT_VPS_PRESERVATION_TEST", test_service_ref: "service:",
+    test_begin: begin, test_end: end, test_name: "VU-MANAGER-TEST-VPS",
+  };
+  assert.throws(() => runGuard(guard, { ...vars, confirm: "" }), /confirm/);
+  assert.throws(() => runGuard(guard, { ...vars, test_name: "Production" }), /test timer/);
+  assert.throws(() => runGuard(guard, { ...vars, test_begin: "100", test_end: "200" }), /test timer/);
+  assert.throws(() => runGuard(guard, { ...vars, test_end: String(Number(begin) + 1801) }), /test timer/);
+  const runtime = runGuard(guard, vars, { test_service_ref: "other:", edited_name: "Production" });
+  assert.equal(runtime.test_service_ref, "service:");
+  assert.equal(runtime.test_begin, begin);
+  assert.equal(runtime.test_end, end);
+  assert.equal(runtime.edited_name, "VU-MANAGER-TEST-VPS-EDITED");
+  for (const param of [
+    "description: VU-MANAGER-DESCRIPTION-TEST", "disabled: 1", "justplay: 0",
+    "afterevent: 3", "repeated: 0", "vpsplugin_enabled: 1",
+    "vpsplugin_overwrite: 1", "vpsplugin_time: -1",
+  ]) assert.ok(source.includes(param), `Missing candidate parameter ${param}`);
+  assert.match(source, /vars:pre-request \{\s*test_service_ref:\s*\n\s*test_begin:\s*\n\s*test_end:\s*\n\s*test_name:\s*\n\s*confirm:\s*\n\}/);
+});
+
+test("time edit probe requires an isolated timer and pins a one-minute shift", () => {
+  const file = "10 - Edit isolated timer time.bru";
+  const source = readFileSync(join(__dirname, "../../bruno/timer-write", file), "utf8");
+  const guard = loadGuard(file);
+  const begin = String(Math.floor(Date.now() / 1000) + 7 * 86400);
+  const end = String(Number(begin) + 480);
+  const vars = {
+    confirm: "EDIT_TIMER_TIME_TEST", test_service_ref: "service:",
+    test_begin: begin, test_end: end, test_name: "VU-MANAGER-TEST-VPS",
+  };
+  assert.throws(() => runGuard(guard, { ...vars, confirm: "" }), /confirm/);
+  assert.throws(() => runGuard(guard, { ...vars, test_name: "Production" }), /test timer/);
+  assert.throws(() => runGuard(guard, { ...vars, test_begin: "100", test_end: "200" }), /test timer/);
+  assert.throws(() => runGuard(guard, { ...vars, test_end: String(Number(begin) + 1801) }), /test timer/);
+  const runtime = runGuard(guard, vars, { test_service_ref: "other:", edited_begin: "100", edited_end: "200" });
+  assert.equal(runtime.test_service_ref, "service:");
+  assert.equal(runtime.test_begin, begin);
+  assert.equal(runtime.test_end, end);
+  assert.equal(runtime.test_name, vars.test_name);
+  assert.equal(runtime.edited_begin, String(Number(begin) + 60));
+  assert.equal(runtime.edited_end, String(Number(end) + 60));
+  for (const param of [
+    "begin: {{edited_begin}}", "end: {{edited_end}}", "beginOld: {{test_begin}}",
+    "endOld: {{test_end}}", "name: {{test_name}}", "disabled: 1", "repeated: 0",
+    "description: VU-MANAGER-DESCRIPTION-TEST", "vpsplugin_enabled: 0",
+    "vpsplugin_overwrite: 0", "vpsplugin_time: -1",
+  ]) assert.ok(source.includes(param), `Missing candidate parameter ${param}`);
+  assert.match(source, /vars:pre-request \{\s*test_service_ref:\s*\n\s*test_begin:\s*\n\s*test_end:\s*\n\s*test_name:\s*\n\s*confirm:\s*\n\}/);
 });

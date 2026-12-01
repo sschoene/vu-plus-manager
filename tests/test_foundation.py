@@ -378,7 +378,7 @@ async def test_timer_list_returns_safe_paginated_snapshot_and_staleness(hass, ha
         assert result["result"]["total"] == 2
         assert result["result"]["timers"][0]["title"] == "Two"
         assert result["result"]["timers"][0]["enabled"] is False
-        assert result["result"]["timers"][0]["repeat"] == "unknown"
+        assert result["result"]["timers"][0]["repeat"] == 1
         assert "/secret" not in str(result)
         assert not result["result"]["stale"]
         await hass.data[DOMAIN][entry.entry_id].async_refresh()
@@ -437,10 +437,22 @@ async def test_epg_browsing_validates_bouquet_and_filters_window(hass, hass_ws_c
         assert future["result"]["start"] == now + 86400
         assert future["result"]["events"] == []
         epg.assert_awaited_with("bouquet:", now + 86400)
+        start = now + 2 * 86400
+        epg.return_value = (
+            {**event, "begin_timestamp": start - 60},
+            {**event, "id": 43, "begin_timestamp": start + 7200},
+        )
+        await ws.send_json_auto_id({**request, "day_offset": 2})
+        future = await ws.receive_json()
+        assert future["success"]
+        assert future["result"]["start"] == start
+        assert future["result"]["end"] == start + 7200
+        assert [item["id"] for item in future["result"]["events"]] == [42]
+        epg.assert_awaited_with("bouquet:", start)
         await ws.send_json_auto_id({**request, "bouquet": "unknown:"})
         assert (await ws.receive_json())["error"]["code"] == "invalid_bouquet"
-        assert epg.await_count == 2
-        await ws.send_json_auto_id({**request, "day_offset": 2})
+        assert epg.await_count == 3
+        await ws.send_json_auto_id({**request, "day_offset": 3})
         assert not (await ws.receive_json())["success"]
         await ws.send_json_auto_id({**request, "kind": "radio"})
         assert not (await ws.receive_json())["success"]

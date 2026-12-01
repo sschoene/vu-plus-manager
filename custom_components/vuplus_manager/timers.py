@@ -21,8 +21,15 @@ class TimerIdentity(TypedDict):
     disabled: int
 
 
-def actionable_timer(item: dict[str, Any], now: int) -> TimerIdentity | None:
-    """Identify a future manual recording timer with a known idle state."""
+class EditableTimerIdentity(TimerIdentity):
+    """Fields required to preserve a timer during a verified rename."""
+
+    description: str
+    eit: int
+
+
+def _future_non_repeating_recording(item: dict[str, Any], now: int) -> TimerIdentity | None:
+    """Identify a future recording with a known idle state and no recurrence."""
     sref, name = item.get("serviceref"), item.get("name")
     begin, end = parse_integer(item.get("begin")), parse_integer(item.get("end"))
     disabled, state = parse_integer(item.get("disabled")), parse_integer(item.get("state"))
@@ -33,12 +40,53 @@ def actionable_timer(item: dict[str, Any], now: int) -> TimerIdentity | None:
         or begin is None or end is None or begin <= now + 60 or end <= begin
         or disabled not in (0, 1) or state != (3 if disabled else 0)
         or not (repeated is False or parse_integer(repeated) == 0)
-        or parse_integer(item.get("eit")) != 0
         or parse_integer(item.get("justplay")) != 0
         or item.get("cancelled") is not False
     ):
         return None
     return TimerIdentity(sref=sref, begin=begin, end=end, name=name, disabled=disabled)
+
+
+def actionable_timer(item: dict[str, Any], now: int) -> TimerIdentity | None:
+    """Identify a future manual recording timer with a known idle state."""
+    if parse_integer(item.get("eit")) != 0:
+        return None
+    return _future_non_repeating_recording(item, now)
+
+
+def created_manual_timer(item: dict[str, Any], now: int) -> TimerIdentity | None:
+    """Verify a newly created timer even when the receiver associates an EPG event."""
+    event_id = parse_integer(item.get("eit"))
+    if event_id is None or event_id < 0:
+        return None
+    return _future_non_repeating_recording(item, now)
+
+
+def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | None:
+    """Accept only the disabled default timer profile observed in edit probes."""
+    identity = _future_non_repeating_recording(item, now)
+    description = item.get("description")
+    eit = parse_integer(item.get("eit"))
+    if (
+        identity is None or identity["disabled"] != 1
+        or not identity["name"].isascii() or not identity["name"].isprintable()
+        or not isinstance(description, str) or len(description) > 2000
+        or not description.isascii() or (description and not description.isprintable())
+        or eit is None or eit < 0
+        or item.get("tags") != "" or item.get("dirname") != "None"
+        or parse_integer(item.get("afterevent")) != 3
+        or item.get("vpsplugin_enabled") is not False
+        or item.get("vpsplugin_overwrite") is not False
+        or parse_integer(item.get("vpsplugin_time")) != -1
+        or parse_integer(item.get("autoadjust")) != 0
+        or parse_integer(item.get("always_zap")) != -1
+        or parse_integer(item.get("dontsave")) != 0
+        or parse_integer(item.get("allow_duplicate")) != 1
+        or item.get("asrefs") != "" or item.get("filename") is not None
+        or "filename" not in item
+    ):
+        return None
+    return EditableTimerIdentity(**identity, description=description, eit=eit)
 
 
 def local_timer_timestamp(value: str, zone: ZoneInfo) -> int:
@@ -64,12 +112,13 @@ class TimerView(TypedDict):
     begin: int | None
     end: int | None
     enabled: bool | None
-    repeat: Literal["none", "unknown"]
+    repeat: int | None
     action_token: NotRequired[str]
+    edit_token: NotRequired[str]
 
 
 def parse_timer(item: dict[str, Any]) -> TimerView:
-    """Validate timer display fields and leave unverified recurrence unknown."""
+    """Validate timer display fields and the recurrence bitmask."""
     for field in ("name", "servicename"):
         if item.get(field) is not None and not isinstance(item[field], str):
             raise InvalidResponse(f"Invalid timer {field}")
@@ -87,13 +136,14 @@ def parse_timer(item: dict[str, Any]) -> TimerView:
         raise InvalidResponse("Invalid timer interval")
     disabled = parse_integer(item.get("disabled"))
     repeated = item.get("repeated")
+    repeat_value = 0 if repeated is False else parse_integer(repeated)
     return TimerView(
         title=item.get("name"),
         service=item.get("servicename"),
         begin=begin,
         end=end,
         enabled=True if disabled == 0 else False if disabled == 1 else None,
-        repeat="none" if repeated is False or parse_integer(repeated) == 0 else "unknown",
+        repeat=repeat_value if repeat_value is not None and 0 <= repeat_value <= 127 else None,
     )
 
 
@@ -114,7 +164,15 @@ def match_timer_status(event: Event, timers: tuple[dict[str, Any], ...]) -> Time
         end = parse_integer(timer.get("end"))
         has_id = eit is not None and eit >= 0
         has_interval = begin is not None and end is not None and end > begin
-        matches = (has_id and eit == event["id"]) or (
+        repeated = timer.get("repeated")
+        non_repeating = repeated is False or parse_integer(repeated) == 0
+        matches = (
+            has_id and eit == event["id"]
+            and (non_repeating or repeated is None or (
+                begin is not None and end is not None and end > begin
+                and begin < event["end_timestamp"] and end > event["begin_timestamp"]
+            ))
+        ) or (
             begin is not None
             and end is not None
             and end > begin
@@ -122,7 +180,7 @@ def match_timer_status(event: Event, timers: tuple[dict[str, Any], ...]) -> Time
             and end >= event["end_timestamp"]
         )
         if not matches:
-            if not has_id or not has_interval:
+            if not has_id or not has_interval or not non_repeating:
                 uncertain = True
             continue
         disabled = parse_integer(timer.get("disabled"))

@@ -82,6 +82,32 @@ def test_unusable_timer_data_is_unknown_not_none(event):
     assert match_timer_status(event, ({"eit": 42, "disabled": 0},)) == "unknown"
 
 
+def test_unmatched_recurring_timer_cannot_be_assumed_absent(event):
+    """A later occurrence may match even when the listed interval does not."""
+    timer = {
+        "serviceref": event["sref"], "eit": 99,
+        "begin": event["begin_timestamp"] - 7 * 86400,
+        "end": event["end_timestamp"] - 7 * 86400,
+        "disabled": 0, "repeated": 127,
+    }
+    assert match_timer_status(event, (timer,)) == "unknown"
+    assert match_timer_status(event, ({**timer, "disabled": 1},)) == "unknown"
+    assert match_timer_status(event, ({**timer, "eit": event["id"]},)) == "unknown"
+    assert match_timer_status(event, ({**timer, "eit": event["id"], "begin": None},)) == "unknown"
+    assert match_timer_status(event, ({**timer, "repeated": "invalid"},)) == "unknown"
+    assert match_timer_status(event, ({key: value for key, value in timer.items() if key != "repeated"},)) == "unknown"
+    assert match_timer_status(event, ({**timer, "repeated": 0},)) == "none"
+    assert match_timer_status(event, ({**timer, "serviceref": "another:"},)) == "none"
+    assert match_timer_status(event, ({
+        **timer, "eit": event["id"], "begin": event["begin_timestamp"],
+        "end": event["begin_timestamp"] + 60,
+    },)) == "active"
+    assert match_timer_status(event, (timer, {
+        **timer, "eit": event["id"], "begin": event["begin_timestamp"],
+        "end": event["end_timestamp"], "repeated": 0,
+    })) == "active"
+
+
 def test_timer_display_fields_are_safe_and_preserve_unknowns():
     """Expose display metadata without receiver paths or assumed repeat semantics."""
     timer = parse_timer({
@@ -91,10 +117,14 @@ def test_timer_display_fields_are_safe_and_preserve_unknowns():
     })
     assert timer == {
         "title": "Test", "service": "Station", "begin": 100, "end": 200,
-        "enabled": True, "repeat": "none",
+        "enabled": True, "repeat": 0,
     }
     assert parse_timer({"disabled": 2, "repeated": 4})["enabled"] is None
-    assert parse_timer({"repeated": 4})["repeat"] == "unknown"
+    for repeated in range(128):
+        assert parse_timer({"repeated": repeated})["repeat"] == repeated
+        assert parse_timer({"repeated": str(repeated)})["repeat"] == repeated
+    for repeated in (True, -1, 128, "invalid", None):
+        assert parse_timer({"repeated": repeated})["repeat"] is None
     assert parse_timer({})["begin"] is None
 
 

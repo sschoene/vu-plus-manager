@@ -7,9 +7,10 @@ from typing import Any
 import aiohttp
 from yarl import URL
 
-from .const import BOUQUETS, DEFAULT_TIMEOUT, EPG_MULTI, EPG_SEARCH, MOVIE_LIST, SERVICES, TIMER_ADD, TIMER_ADD_BY_EVENT, TIMER_DELETE, TIMER_LIST, TIMER_TOGGLE
+from .const import BOUQUETS, DEFAULT_TIMEOUT, EPG_MULTI, EPG_SEARCH, MOVIE_LIST, SERVICES, TIMER_ADD, TIMER_ADD_BY_EVENT, TIMER_CHANGE, TIMER_DELETE, TIMER_LIST, TIMER_TOGGLE
 from .epg import NamedReference, parse_named_reference
 from .models import InvalidResponse, ReceiverData, parse_items
+from .timers import EditableTimerIdentity
 
 
 class OpenWebifError(Exception):
@@ -164,6 +165,16 @@ class OpenWebifClient:
             TIMER_TOGGLE if action == "toggle" else TIMER_DELETE,
             {"sRef": service, "begin": str(begin), "end": str(end)},
         )
+
+    async def async_rename_timer(self, identity: EditableTimerIdentity, name: str) -> str:
+        """Rename only the observed default timer profile, preserving its fields."""
+        return await self._timer_write(TIMER_CHANGE, {
+            "sRef": identity["sref"], "begin": str(identity["begin"]), "end": str(identity["end"]),
+            "channelOld": identity["sref"], "beginOld": str(identity["begin"]), "endOld": str(identity["end"]),
+            "name": name, "description": identity["description"], "disabled": "1", "justplay": "0",
+            "afterevent": "3", "repeated": "0", "vpsplugin_enabled": "0",
+            "vpsplugin_overwrite": "0", "vpsplugin_time": "-1",
+        })
 
     async def async_get_snapshot(self) -> ReceiverData:
         """Fetch both lists as one snapshot."""

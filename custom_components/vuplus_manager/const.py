@@ -6,6 +6,7 @@ DOMAIN = "vuplus_manager"
 CONF_SCHEME = "scheme"
 CONF_ENABLE_EPG_TIMER_CREATE = "enable_epg_timer_create"
 CONF_ENABLE_TIMER_MANAGEMENT = "enable_timer_management"
+CONF_ENABLE_TIMER_EDIT = "enable_timer_edit"
 DEFAULT_PORT = 80
 DEFAULT_TIMEOUT = 15
 UPDATE_INTERVAL = timedelta(minutes=5)
@@ -20,6 +21,7 @@ TIMER_ADD_BY_EVENT = "/api/timeraddbyeventid"
 TIMER_ADD = "/api/timeradd"
 TIMER_TOGGLE = "/api/timertogglestatus"
 TIMER_DELETE = "/api/timerdelete"
+TIMER_CHANGE = "/api/timerchange"
 
 CAPABILITIES = (
     "epg_search",

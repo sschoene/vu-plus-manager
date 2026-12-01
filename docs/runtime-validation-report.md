@@ -56,6 +56,10 @@ automated or endpoint-contract verification.
   integrated browser; a 375-pixel viewport showed no horizontal overflow.
   The user independently provided receiver responses for TV service and
   two-hour EPG windows; actual HA dashboard browsing remains unverified.
+- Local EPG text filtering and expandable long descriptions were exercised
+  with simulated data at 375 pixels. A supplied read-only 48-hour EPG response
+  has matching bouquet services. The user reports HTTP 200 and a passed
+  Bruno assertion against the exact two-hour window.
 - Bruno requests for isolated manual timer operations were prepared after the
   user's approval. Guard scripts were tested offline. The user reports HTTP
   200 and supplied `result: true` for manual creation; a refreshed timer list

@@ -75,6 +75,16 @@ EPG** uses the same two-hour window beginning 24 hours from the request time.
 Requests 13 and 14 repeat the bouquet-service and current EPG checks for
 radio.
 
+Request **15 - EPG window in 48 hours** is an additional read-only probe.
+Set its `browse_bouquet_ref` request variable to the same TV bouquet used
+in request 12. It requests a two-hour window beginning exactly 48 elapsed
+hours after execution, not necessarily the same local time across DST.
+An empty event array is valid but does not verify populated window behavior.
+The overlap assertion checks time bounds; matching service references to the
+selected bouquet still requires comparison with request 11. The user reported
+HTTP 200 and a passed overlap assertion for a populated response; its event
+services matched request 11. Remove the reference before committing.
+
 ## Isolated timer check
 
 1. Obtain fresh approval for this specific test. Choose an event far enough
@@ -164,6 +174,73 @@ do not bypass the guard; resolve it in OpenWebif. Record HTTP status,
 `result`, the sanitized outcome, state before/after each operation and
 cleanup confirmation. Never include credentials, addresses, paths or private
 program information in shared evidence.
+
+### Isolated property-preservation probe
+
+Request **08 - Edit timer with preserved properties** is a candidate for a
+separately approved test, not a verified general edit contract. Create a new
+disabled test timer and read its receiver-returned state before sending it.
+Use it only if the timer is unique and has the expected description
+`VU-MANAGER-DESCRIPTION-TEST`, `disabled=1`, `justplay=0`, `afterevent=3`,
+`repeated=0`, `vpsplugin_enabled=false`, `vpsplugin_overwrite=false`,
+`vpsplugin_time=-1`, no tags and default recording location. Stop if any
+property differs. This does not verify preservation of an enabled VPS
+overwrite setting; the endpoint may also change other untested properties.
+
+Copy the exact receiver-returned service and times, and the test name, into
+the request variables. Confirm with `EDIT_PRESERVATION_TEST`, send once,
+immediately clear the confirmation, and read the timer list. Compare the
+before and after states, then remove only the identified test timer in
+OpenWebif and verify cleanup. On failure or timeout, read the timer list and
+do not retry blindly. Remove private request-variable values before committing.
+
+### Isolated VPS preservation probe
+
+Request **09 - Edit timer with VPS enabled** is a candidate for the separately
+approved VPS test. It sends `vpsplugin_enabled=1` and `vpsplugin_overwrite=1`.
+Create a separate short, disabled, non-repeating test timer in OpenWebif at
+least 24 hours ahead; do not use an existing timer that you intend to keep.
+Before proceeding, check its receiver timer list: its unique name must start
+with `VU-MANAGER-TEST-`; its description must be
+`VU-MANAGER-DESCRIPTION-TEST`; and it must have `disabled=1`, `justplay=0`,
+`afterevent=3`, `repeated=0`, `vpsplugin_enabled=true`,
+`vpsplugin_overwrite=true`, `vpsplugin_time=-1`, no tags and the default
+recording location. Stop if any field differs, VPS cannot be enabled, or the
+timer cannot be uniquely identified. The guard checks the entered identity,
+not the receiver's current state.
+
+Enter the exact service reference, begin and end timestamps from the receiver
+list, and the original test name into request 09's variables. Set `confirm`
+to `EDIT_VPS_PRESERVATION_TEST`, send the request once and immediately clear
+the confirmation. Record the HTTP status and `result`, then read the timer
+list again. Compare all relevant before/after fields, including both VPS
+flags and the description; only the name is expected to change. If a timeout
+or unexpected result occurs, inspect the timer list and do not retry blindly.
+Remove only the separately created test timer in OpenWebif and confirm it is
+absent from a fresh list. Remove request-variable values before committing.
+
+### Isolated timer time-change probe
+
+Request **10 - Edit isolated timer time** is a candidate for the separately
+approved time-change test. It moves both start and end one minute later while
+retaining the test name. Read the timer list immediately before the request
+and uniquely identify the separately created, disabled, non-repeating test
+timer. Verify its description is `VU-MANAGER-DESCRIPTION-TEST`, `justplay=0`,
+`afterevent=3`, `vpsplugin_enabled=false`, `vpsplugin_overwrite=false`,
+`vpsplugin_time=-1`, no tags and default location. Its interval must be no
+longer than 30 minutes and start at least 24 hours ahead. Check that the
+one-minute shift does not overlap another timer; stop if any check fails.
+The guard cannot independently verify the receiver state or conflicts.
+
+Enter the exact receiver-returned service, original begin/end timestamps and
+original name into request 10. Set `confirm` to `EDIT_TIMER_TIME_TEST`, send
+once and immediately clear the confirmation. Read a fresh timer list and
+compare the old and new identity, disabled state, description, recurrence,
+VPS fields and other settings. Start and end should each increase by exactly
+60 seconds; derived dates, preparation time and logs may also change.
+Do not blindly retry after a timeout or unexpected result. Remove only this
+test timer in OpenWebif and verify cleanup, unless the user decides to keep it.
+Clear private request variables before committing.
 
 ## Share results safely
 

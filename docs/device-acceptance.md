@@ -32,7 +32,7 @@ Do not record credentials, tokens, private addresses, or private program data.
 | EPG search | User-supplied response parsed successfully; HTTP status and authentication not recorded |
 | Timer-list response | User supplied an empty list and a post-create list with one test timer |
 | Timer-list dashboard view | Automated tests only; actual Home Assistant display not verified |
-| TV bouquet, services and time-window EPG | User reports HTTP 200; supplied JSON has valid services and matching EPG events for current and +24-hour two-hour windows |
+| TV bouquet, services and time-window EPG | User reports HTTP 200; supplied JSON has matching EPG events for current, +24-hour and +48-hour two-hour windows. For +48 hours, the user also reports the Bruno overlap assertion passed |
 | Radio bouquet and EPG | User reports HTTP 200; supplied service list is populated but the EPG is empty, so populated radio event behavior is not verified |
 | New bouquet navigation card | Simulated-browser and automated checks only; not verified on the Home Assistant test instance |
 | EPG timer matching | The supplied test timer matches the selected event by service and event ID |
@@ -58,11 +58,11 @@ and that configured pre- and post-recording margins were applied. The actual
 request endpoint and response were not reported; conflict behavior has not
 been verified. This is not authorization for the assistant to access or
 change the receiver, and no receiver mutation was performed by the assistant.
-Timer editing and deletion, recording stop/deletion, and AutoTimer rule
-management remain unavailable. EPG timer creation is implemented behind
-an explicit per-receiver opt-in; its integration path has not yet been
-tested on the device. Additional device writes require explicit authorization
-and isolated test data.
+General timer editing, recording stop/deletion, and AutoTimer rule management
+remain unavailable. EPG creation and eligible non-repeating timer actions
+are implemented behind explicit per-receiver opt-ins; their Home Assistant
+integration paths have not yet been tested on the device. Additional device
+writes require explicit authorization and isolated test data.
 
 The user personally ran an isolated Bruno test of
 `GET /api/timeraddbyeventid` with `sRef` and `eventid`, followed by cleanup
@@ -93,12 +93,49 @@ recurring timer, the user reports HTTP 200 and supplied `result: true`; a
 refreshed list confirms the matching identity, `repeated: 1` and disabled
 state. The user reports HTTP 200 for its deletion and supplied a successful
 response; the refreshed list confirms cleanup. Weekday semantics remain
-unconfirmed.
+unconfirmed for other values. In a separate scripted test, the user confirmed
+that `repeated: 1` was displayed as Monday only. HTTP 200, disabled state and
+cleanup were recorded; the script did not delete the timer. A separate
+user-created, disabled Tuesday-only timer returned `repeated: 2`; the user
+deleted it and the refreshed timer list confirms cleanup. The user reports
+creating a timer for Wednesday and Saturday; its supplied timer list shows
+`repeated: 36` and disabled state. The user chose to keep this timer. This is
+consistent with a bitmask but does not independently establish other values.
+The user later selected all seven days for the same timer; a new list shows
+`repeated: 127` and the timer still disabled.
 
 The integration now implements opt-in manual creation, toggle and deletion
 with administrator checks. The user-executed Bruno probes do not validate the
 Home Assistant workflow; test it separately with an explicitly approved,
 isolated timer and verify cleanup before production use.
+
+In an additional user-approved isolated name-edit probe, the saved before and
+after timer lists show the same identity and disabled state, but the
+description was cleared and VPS overwrite changed from true to false. HTTP
+status was 200 as reported by the user. The user deleted the test timer and
+the supplied timer list confirms cleanup. General editing remains disabled;
+this probe does not establish safe preservation of timer properties.
+
+In a subsequent separately approved isolated name edit, the request explicitly
+sent the test description and disabled VPS values. The user reports HTTP 200
+and `result: true`; comparison of the saved timer lists shows only the name
+changed, and the final list confirms cleanup. This covers one timer state, not
+preservation of enabled VPS overwrite or arbitrary non-default properties.
+General timer editing remains unavailable.
+
+The integration now offers a separately opted-in rename for the matching
+disabled, non-repeating default profile. Its automated tests cover property
+preservation and uncertain outcomes, but the actual Home Assistant-to-receiver
+rename workflow has not been tested; it needs separate authorization and an
+isolated timer before production use.
+
+For a separately approved time-change probe, the user reports HTTP 200 and
+`result: true`. Saved before and after lists show a disabled, non-repeating
+test timer's start and end each shifted by 60 seconds; its description and VPS
+fields were unchanged. The name also changed: the user confirmed entering a
+different name in the request. The user reports deleting this test timer and
+an empty timer list; no cleanup response was saved. This single probe is not
+evidence of safe general editing.
 
 The user supplied read-only JSON responses on 2026-11-30. These were checked
 locally without reproducing personal data in this document. The initial timer

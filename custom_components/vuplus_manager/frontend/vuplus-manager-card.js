@@ -15,9 +15,11 @@ const english = {
   browseBouquet: "Bouquet",
   browseService: "Channel",
   browseAllServices: "All channels",
+  browseFilter: "Filter loaded programs",
   browseWindow: "Two-hour window",
   browseNow: "Now",
   browseIn24Hours: "In 24 hours",
+  browseIn48Hours: "In 48 hours",
   browseLoad: "Load programs",
   browseChoose: "Select a bouquet and load programs.",
   browseLoading: "Loading programs…",
@@ -36,8 +38,16 @@ const english = {
   timersError: "Could not load timers.",
   timerEnabled: "Timer enabled",
   repeatNone: "No repeat",
+  repeatDays: "Repeats on: {days}",
+  weekdayMonday: "Monday",
+  weekdayTuesday: "Tuesday",
+  weekdayWednesday: "Wednesday",
+  weekdayThursday: "Thursday",
+  weekdayFriday: "Friday",
+  weekdaySaturday: "Saturday",
+  weekdaySunday: "Sunday",
   repeatUnknown: "Repeat information not verified",
-  unavailable: "Timer editing, repeating timers and automatic search rules are not available yet.",
+  unavailable: "Only disabled, non-repeating default-profile timers can be renamed when enabled. Other editing, repeating timer actions and automatic search rules are not available yet.",
   manualTimer: "Create manual timer",
   manualHelp: "Load a TV bouquet above and select one channel. Times use the Home Assistant time zone. The timer is created disabled.",
   manualName: "Timer name",
@@ -48,6 +58,10 @@ const english = {
   timerManageEnable: "Enable",
   timerManageDisable: "Disable",
   timerManageDelete: "Delete",
+  timerRename: "Rename",
+  timerRenameName: "New timer name (printable ASCII only)",
+  timerRenameInvalid: "Enter a different name using printable ASCII characters only (up to 200).",
+  confirmRename: "Rename timer “{old}” to “{name}”?",
   confirmManage: "{action} timer “{title}”?",
   timerActionBusy: "Updating timer…",
   timerActionDone: "Timer updated and verified.",
@@ -60,6 +74,8 @@ const english = {
   searching: "Searching…",
   staleTimers: "Timer data is stale.",
   noEvents: "No programs found.",
+  noMatchingEvents: "No programs match this filter.",
+  eventDetails: "Details",
   timerActive: "Timer active",
   timerDisabled: "Timer disabled",
   timerNone: "No timer",
@@ -114,10 +130,12 @@ class VuPlusManagerCard extends HTMLElement {
     this._hass = hass;
     if (this._config && oldLanguage !== hass.language) {
       const query = this._node("query").value;
+      const browseFilter = this._node("browse-filter").value;
       const offset = this._offset;
       const timerOffset = this._timerOffset;
       this._renderShell();
       this._node("query").value = query;
+      this._node("browse-filter").value = browseFilter;
       if (this._loaded) {
         this._requestId += 1;
         this._loadStatus();
@@ -185,10 +203,12 @@ class VuPlusManagerCard extends HTMLElement {
             <select id="browse-window" aria-label="${this._t("browseWindow")}">
               <option value="0">${this._t("browseNow")}</option>
               <option value="1">${this._t("browseIn24Hours")}</option>
+              <option value="2">${this._t("browseIn48Hours")}</option>
             </select>
             <button type="submit" id="browse-submit" disabled>${this._t("browseLoad")}</button>
           </form>
           <select id="browse-service" aria-label="${this._t("browseService")}" disabled></select>
+          <input id="browse-filter" type="search" aria-label="${this._t("browseFilter")}" placeholder="${this._t("browseFilter")}" maxlength="200" disabled>
           <p class="notice" id="browse-message" role="status">${this._t("browseChoose")}</p>
           <ul id="browse-events"></ul>
           <h2>${this._t("recordings")}</h2>
@@ -227,6 +247,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("browse-bouquet").addEventListener("change", () => this._clearBrowse());
     this._node("browse-window").addEventListener("change", () => this._clearBrowse());
     this._node("browse-service").addEventListener("change", () => this._renderBrowseEvents());
+    this._node("browse-filter").addEventListener("input", () => this._renderBrowseEvents());
     this._node("browse-form").addEventListener("submit", (event) => {
       event.preventDefault();
       this._browse();
@@ -255,6 +276,18 @@ class VuPlusManagerCard extends HTMLElement {
   _t(key) {
     const language = (this._hass?.language || "en").toLowerCase().split(/[-_]/)[0];
     return language === "de" ? de[key] : english[key];
+  }
+
+  /** Format the receiver's Monday-first seven-bit recurrence mask. */
+  _formatRepeat(repeat) {
+    if (!Number.isInteger(repeat) || repeat < 0 || repeat > 127) return this._t("repeatUnknown");
+    if (repeat === 0) return this._t("repeatNone");
+    const weekdays = [
+      "weekdayMonday", "weekdayTuesday", "weekdayWednesday", "weekdayThursday",
+      "weekdayFriday", "weekdaySaturday", "weekdaySunday",
+    ];
+    const days = weekdays.filter((_, index) => repeat & (1 << index)).map((day) => this._t(day));
+    return this._t("repeatDays").replace("{days}", days.join(", "));
   }
 
   /** Start initial requests once the card has both configuration and hass. */
@@ -339,6 +372,15 @@ class VuPlusManagerCard extends HTMLElement {
       timerLabels[event.timer_status] || this._t("timerUnknown"),
       event.shortdesc || "",
     ]);
+    if (event.longdesc && event.longdesc !== event.shortdesc) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = this._t("eventDetails");
+      const description = document.createElement("p");
+      description.textContent = event.longdesc;
+      details.append(summary, description);
+      item.append(details);
+    }
     if (available && event.timer_status === "none" && query.trim().length <= 200 && query.trim()) {
       const button = document.createElement("button");
       button.type = "button";
@@ -357,6 +399,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("browse-events").replaceChildren();
     this._node("browse-service").replaceChildren();
     this._node("browse-service").disabled = true;
+    this._node("browse-filter").disabled = true;
     this._node("browse-message").textContent = this._t("browseChoose");
   }
 
@@ -403,6 +446,7 @@ class VuPlusManagerCard extends HTMLElement {
     const selectedService = this._node("browse-service").value;
     this._browseLoaded = false;
     this._node("browse-service").disabled = true;
+    this._node("browse-filter").disabled = true;
     this._node("browse-message").textContent = this._t("browseLoading");
     this._node("browse-events").replaceChildren();
     try {
@@ -434,6 +478,7 @@ class VuPlusManagerCard extends HTMLElement {
       }
       select.value = result.services.some((service) => service.ref === selectedService) ? selectedService : "";
       select.disabled = false;
+      this._node("browse-filter").disabled = false;
       this._renderBrowseEvents();
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._browseSequence) return;
@@ -443,16 +488,19 @@ class VuPlusManagerCard extends HTMLElement {
     }
   }
 
-  /** Filter loaded EPG events by the selected receiver-provided service. */
+  /** Filter loaded EPG events without making another receiver request. */
   _renderBrowseEvents() {
     if (!this._browseLoaded) return;
     const service = this._node("browse-service").value;
-    const events = this._browseEvents.filter((event) => !service || event.sref === service);
+    const filter = this._node("browse-filter").value.trim().toLowerCase();
+    const events = this._browseEvents.filter((event) =>
+      (!service || event.sref === service)
+      && (!filter || [event.title, event.shortdesc, event.longdesc].some((text) => text?.toLowerCase().includes(filter))));
     this._node("browse-events").replaceChildren();
     this._node("browse-message").textContent = [
       `${this._formatDate(this._browseStart)} – ${this._formatDate(this._browseEnd)}`,
       this._browseTimersStale ? this._t("staleTimers") : "",
-      events.length ? "" : this._t("noEvents"),
+      events.length ? "" : this._t(filter && this._browseEvents.length ? "noMatchingEvents" : "noEvents"),
     ].filter(Boolean).join(" ");
     for (const event of events) this._appendEvent("browse-events", event, this._browseTimerAvailable, event.title);
   }
@@ -524,7 +572,7 @@ class VuPlusManagerCard extends HTMLElement {
           timer.begin === null || timer.end === null ? this._t("unknownDate")
             : `${this._formatDate(timer.begin)} – ${this._formatDate(timer.end)}`,
           timer.enabled === true ? this._t("timerEnabled") : timer.enabled === false ? this._t("timerDisabled") : this._t("timerUnknown"),
-          timer.repeat === "none" ? this._t("repeatNone") : this._t("repeatUnknown"),
+          this._formatRepeat(timer.repeat),
         ]);
         if (result.management_available && !result.stale && timer.action_token) {
           for (const action of ["toggle", "delete"]) {
@@ -536,6 +584,21 @@ class VuPlusManagerCard extends HTMLElement {
             button.addEventListener("click", () => this._manageTimer(action, timer.action_token, timer.title, button.textContent));
             item.append(button);
           }
+        }
+        if (result.edit_available && !result.stale && timer.edit_token) {
+          const label = document.createElement("label");
+          label.textContent = this._t("timerRenameName");
+          const input = document.createElement("input");
+          input.type = "text";
+          input.value = timer.title || "";
+          input.maxLength = 200;
+          label.append(input);
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = this._t("timerRename");
+          button.disabled = this._timerBusy;
+          button.addEventListener("click", () => this._renameTimer(timer.edit_token, timer.title, input.value));
+          item.append(label, button);
         }
       }
 
@@ -573,6 +636,20 @@ class VuPlusManagerCard extends HTMLElement {
     if (this._timerBusy || !window.confirm(this._t("confirmManage")
       .replace("{action}", label).replace("{title}", title))) return;
     await this._timerAction({ type: "vuplus_manager/timer/manage", action, token });
+  }
+
+  /** Confirm a narrowly eligible timer rename. */
+  async _renameTimer(token, title, value) {
+    if (this._timerBusy) return;
+    const name = value.trim();
+    if (!name || name.length > 200 || !/^[\x20-\x7e]+$/.test(name) || name === title) {
+      this._node("timer-action-message").textContent = this._t("timerRenameInvalid");
+      return;
+    }
+    const confirmation = this._t("confirmRename").replace(/\{(old|name)\}/g, (_match, field) =>
+      field === "old" ? title : name);
+    if (!window.confirm(confirmation)) return;
+    await this._timerAction({ type: "vuplus_manager/timer/rename", token, name });
   }
 
   /** Run a confirmed timer action and refresh the timer snapshot. */

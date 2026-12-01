@@ -12,13 +12,13 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
-from .const import CAPABILITIES, CONF_ENABLE_EPG_TIMER_CREATE, CONF_ENABLE_TIMER_MANAGEMENT, DOMAIN
+from .const import CAPABILITIES, CONF_ENABLE_EPG_TIMER_CREATE, CONF_ENABLE_TIMER_EDIT, CONF_ENABLE_TIMER_MANAGEMENT, DOMAIN
 from .client import ApiError, OpenWebifError
 from .coordinator import VuPlusCoordinator
 from .epg import parse_event, parse_integer, parse_named_reference
 from .models import InvalidResponse
 from .recordings import filter_recordings
-from .timers import actionable_timer, local_timer_timestamp, match_timer_status, parse_timer
+from .timers import actionable_timer, created_manual_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer
 
 
 @websocket_api.websocket_command(
@@ -48,16 +48,23 @@ def websocket_timers_list(
         and connection.user is not None and connection.user.is_admin
         and coordinator.last_update_success
     )
-    if can_manage:
+    can_edit = (
+        coordinator.config_entry.options.get(CONF_ENABLE_TIMER_EDIT) is True
+        and connection.user is not None and connection.user.is_admin
+        and coordinator.last_update_success
+    )
+    if can_manage or can_edit:
         now = int(dt_util.utcnow().timestamp())
-        identities = [actionable_timer(item, now) for item in coordinator.data.timers]
         counts = Counter(_raw_timer_key(item) for item in coordinator.data.timers)
-        for timer, identity in zip(timers, identities, strict=True):
-            if identity is None:
-                continue
-            key = _timer_key(identity)
-            if counts[key] == 1 and key not in coordinator.uncertain_timer_operations:
-                timer["action_token"] = _timer_action_token(coordinator, identity)
+        for timer, item in zip(timers, coordinator.data.timers, strict=True):
+            if can_manage and (identity := actionable_timer(item, now)) is not None:
+                key = _timer_key(identity)
+                if counts[key] == 1 and key not in coordinator.uncertain_timer_operations:
+                    timer["action_token"] = _timer_action_token(coordinator, identity)
+            if can_edit and (edit_identity := editable_timer(item, now)) is not None:
+                key = _timer_key(edit_identity)
+                if counts[key] == 1 and key not in coordinator.uncertain_timer_operations:
+                    timer["edit_token"] = _timer_action_token(coordinator, edit_identity)
     offset = msg["offset"]
     connection.send_result(msg["id"], {
         "timers": timers[offset : offset + msg["limit"]],
@@ -66,6 +73,7 @@ def websocket_timers_list(
         "stale": not coordinator.last_update_success,
         "last_success": coordinator.last_success.isoformat() if coordinator.last_success else None,
         "management_available": can_manage,
+        "edit_available": can_edit,
     })
 
 
@@ -98,7 +106,7 @@ async def websocket_epg_bouquets(
     vol.Required("entry_id"): str,
     vol.Required("kind"): vol.In(("tv",)),
     vol.Required("bouquet"): vol.All(str, vol.Length(min=1, max=512)),
-    vol.Required("day_offset"): vol.In((0, 1)),
+    vol.Required("day_offset"): vol.In((0, 1, 2)),
 })
 @websocket_api.async_response
 async def websocket_epg_browse(
@@ -170,6 +178,8 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         available.add("timer_create")
     if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is True:
         available.update(("manual_timer_create", "timer_toggle", "timer_delete"))
+    if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_EDIT) is True:
+        available.add("timer_edit")
     connection.send_result(
         msg["id"],
         {
@@ -202,6 +212,74 @@ def _raw_timer_key(item: dict[str, Any]) -> tuple[str, int, int] | None:
     if not isinstance(service, str) or not service.rstrip(":") or begin is None or end is None:
         return None
     return service.rstrip(":"), begin, end
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/timer/rename",
+    vol.Required("entry_id"): str,
+    vol.Required("token"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
+    vol.Required("name"): vol.All(str, vol.Strip, vol.Length(min=1, max=200)),
+    vol.Required("confirm"): vol.All(bool, vol.In((True,))),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_timer_rename(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Rename only a freshly verified default-profile disabled timer."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    if not msg["name"].isascii() or not msg["name"].isprintable():
+        connection.send_error(msg["id"], "invalid_name", "Use printable ASCII characters for the timer name.")
+        return
+    async with coordinator.timer_create_lock:
+        if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_EDIT) is not True:
+            connection.send_error(msg["id"], "timer_unavailable", "Timer editing is not enabled.")
+            return
+        if not coordinator.last_update_success:
+            connection.send_error(msg["id"], "timer_stale", "Receiver data is stale.")
+            return
+        try:
+            before = await coordinator.client.async_get_timers()
+        except OpenWebifError:
+            connection.send_error(msg["id"], "timer_check_failed", "Could not read the current timer list.")
+            return
+        now = int(dt_util.utcnow().timestamp())
+        identities = [identity for item in before if (identity := editable_timer(item, now)) is not None
+                      and hmac.compare_digest(_timer_action_token(coordinator, identity), msg["token"])]
+        if len(identities) != 1:
+            connection.send_error(msg["id"], "timer_changed", "The timer changed or is not eligible.")
+            return
+        identity = identities[0]
+        key = _timer_key(identity)
+        if sum(_raw_timer_key(item) == key for item in before) != 1:
+            connection.send_error(msg["id"], "timer_changed", "The timer identity is ambiguous.")
+            return
+        if key in coordinator.uncertain_timer_operations:
+            connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
+            return
+        if identity["name"] == msg["name"]:
+            connection.send_error(msg["id"], "invalid_name", "Choose a different timer name.")
+            return
+        if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_EDIT) is not True:
+            connection.send_error(msg["id"], "timer_unavailable", "Timer editing is not enabled.")
+            return
+        coordinator.uncertain_timer_operations.add(key)
+        error: OpenWebifError | None = None
+        try:
+            await coordinator.client.async_rename_timer(identity, msg["name"])
+        except OpenWebifError as err:
+            error = err
+        await coordinator.async_refresh()
+        after = [item for item in coordinator.data.timers if _raw_timer_key(item) == key] if coordinator.last_update_success else None
+        expected = {**identity, "name": msg["name"]}
+        if error is not None or after is None or len(after) != 1 or editable_timer(after[0], int(dt_util.utcnow().timestamp())) != expected:
+            connection.send_error(msg["id"], "timer_uncertain", "The timer may have changed. Check the receiver before retrying.")
+            return
+        coordinator.uncertain_timer_operations.discard(key)
+        connection.send_result(msg["id"], {"outcome": "renamed"})
 
 
 @websocket_api.websocket_command({
@@ -368,7 +446,7 @@ async def websocket_manual_timer_create(
             connection.send_error(msg["id"], "timer_rejected", str(error))
             return
         expected = {**identity, "name": msg["name"], "disabled": 1}
-        if error is not None or matches is None or len(matches) != 1 or actionable_timer(matches[0], int(dt_util.utcnow().timestamp())) != expected:
+        if error is not None or matches is None or len(matches) != 1 or created_manual_timer(matches[0], int(dt_util.utcnow().timestamp())) != expected:
             connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
             return
         coordinator.uncertain_timer_operations.discard(key)
@@ -577,6 +655,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_epg_browse)
     websocket_api.async_register_command(hass, websocket_timer_create)
     websocket_api.async_register_command(hass, websocket_manual_timer_create)
+    websocket_api.async_register_command(hass, websocket_timer_rename)
     websocket_api.async_register_command(hass, websocket_timer_manage)
     websocket_api.async_register_command(hass, websocket_timers_list)
     websocket_api.async_register_command(hass, websocket_recordings_list)

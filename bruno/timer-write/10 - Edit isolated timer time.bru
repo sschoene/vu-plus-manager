@@ -1,0 +1,78 @@
+meta {
+  name: Edit isolated timer time
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{receiver_url}}/api/timerchange?sRef={{test_service_ref}}&begin={{edited_begin}}&end={{edited_end}}&channelOld={{test_service_ref}}&beginOld={{test_begin}}&endOld={{test_end}}&name={{test_name}}&description=VU-MANAGER-DESCRIPTION-TEST&disabled=1&justplay=0&afterevent=3&repeated=0&vpsplugin_enabled=0&vpsplugin_overwrite=0&vpsplugin_time=-1
+  body: none
+  auth: none
+}
+
+params:query {
+  sRef: {{test_service_ref}}
+  begin: {{edited_begin}}
+  end: {{edited_end}}
+  channelOld: {{test_service_ref}}
+  beginOld: {{test_begin}}
+  endOld: {{test_end}}
+  name: {{test_name}}
+  description: VU-MANAGER-DESCRIPTION-TEST
+  disabled: 1
+  justplay: 0
+  afterevent: 3
+  repeated: 0
+  vpsplugin_enabled: 0
+  vpsplugin_overwrite: 0
+  vpsplugin_time: -1
+}
+
+vars:pre-request {
+  test_service_ref:
+  test_begin:
+  test_end:
+  test_name:
+  confirm:
+}
+
+script:pre-request {
+  bru.runner.skipRequest();
+  if (bru.getRequestVar("confirm") !== "EDIT_TIMER_TIME_TEST") {
+    throw new Error("Set confirm to EDIT_TIMER_TIME_TEST only for this isolated test.");
+  }
+  const service = bru.getRequestVar("test_service_ref");
+  const begin = String(bru.getRequestVar("test_begin") ?? "");
+  const end = String(bru.getRequestVar("test_end") ?? "");
+  const name = bru.getRequestVar("test_name");
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof service !== "string" || !service.trim() || service.length > 512 ||
+      !/^\d+$/.test(begin) || !/^\d+$/.test(end) ||
+      !Number.isSafeInteger(Number(begin)) || !Number.isSafeInteger(Number(end)) ||
+      Number(begin) < now + 86400 || Number(begin) > now + 30 * 86400 ||
+      Number(end) <= Number(begin) || Number(end) - Number(begin) > 1800 ||
+      typeof name !== "string" || !/^VU-MANAGER-TEST-[A-Za-z0-9-]{1,32}$/.test(name)) {
+    throw new Error("Provide an isolated test timer name, service and future time range.");
+  }
+  bru.setVar("test_service_ref", service);
+  bru.setVar("test_begin", begin);
+  bru.setVar("test_end", end);
+  bru.setVar("test_name", name);
+  bru.setVar("edited_begin", String(Number(begin) + 60));
+  bru.setVar("edited_end", String(Number(end) + 60));
+}
+
+tests {
+  test("HTTP status is successful", function () { expect(res.status).to.equal(200); });
+  test("Receiver reports successful edit", function () {
+    const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+    expect(body).to.have.property("result", true);
+    expect(body).to.have.property("message").that.is.a("string");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  followRedirects: false
+}

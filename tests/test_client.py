@@ -12,6 +12,7 @@ from custom_components.vuplus_manager.client import (
     OpenWebifClient,
     ResponseError,
 )
+from custom_components.vuplus_manager.timers import EditableTimerIdentity
 
 pytestmark = pytest.mark.enable_socket
 
@@ -175,3 +176,27 @@ async def test_manual_timer_write_parameters(aiohttp_client):
     assert await client.async_change_timer_state("delete", "service:&", 100, 200) == "OK"
     with pytest.raises(ValueError):
         await client.async_change_timer_state("other", "service:&", 100, 200)
+
+
+@pytest.mark.asyncio
+async def test_rename_sends_preserved_timer_properties(aiohttp_client):
+    """Keep the original identity and preserve the observed default settings."""
+    async def rename(request):
+        assert dict(request.query) == {
+            "sRef": "service:&", "begin": "100", "end": "200",
+            "channelOld": "service:&", "beginOld": "100", "endOld": "200",
+            "name": "New & name", "description": "Test & description",
+            "disabled": "1", "justplay": "0", "afterevent": "3", "repeated": "0",
+            "vpsplugin_enabled": "0", "vpsplugin_overwrite": "0", "vpsplugin_time": "-1",
+        }
+        return web.json_response({"result": True, "message": "OK"})
+
+    app = web.Application()
+    app.router.add_get("/api/timerchange", rename)
+    test_client = await aiohttp_client(app)
+    client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
+    identity: EditableTimerIdentity = {
+        "sref": "service:&", "begin": 100, "end": 200, "name": "Old",
+        "disabled": 1, "description": "Test & description", "eit": 42,
+    }
+    assert await client.async_rename_timer(identity, "New & name") == "OK"

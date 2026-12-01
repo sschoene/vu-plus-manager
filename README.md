@@ -12,10 +12,11 @@ from a Vu+ receiver through its local OpenWebif interface.
 - Connect one receiver over HTTP or HTTPS, with optional Basic authentication.
 - Poll the receiver's timer and default recording lists every five minutes.
 - Search the EPG on demand and compare events with existing timers.
-- Browse TV bouquets and filter by channel in two-hour windows starting now
-  or in 24 hours.
+- Browse TV bouquets and filter loaded programs by channel or text in two-hour
+  windows starting now, in 24 hours or in 48 hours. Program details include descriptions.
 - View a paginated timer list with enabled/disabled status and snapshot
-  freshness. Repeat details remain unverified.
+  freshness. Recurring weekdays are displayed from a Monday-first bitmask;
+  not every combination has been verified on the target receiver.
 - Query recording metadata from the default recording directory, with search,
   service filtering, sorting, and pagination.
 - Report connection freshness and unavailable capabilities.
@@ -24,7 +25,10 @@ from a Vu+ receiver through its local OpenWebif interface.
   capability for this receiver. This is disabled by default.
 - With separate administrator opt-in, create disabled manual timers and
   enable, disable or delete eligible future, non-repeating manual recording
-  timers.
+  timers. Timers assigned an EPG event ID by the receiver can be verified
+  after creation, but their enable, disable and delete actions remain unavailable.
+- With a further separate opt-in, rename eligible disabled, non-repeating
+  timers matching the narrowly verified default profile.
 
 The card uses Home Assistant's authenticated WebSocket API; the integration
 does not currently provide entities.
@@ -34,7 +38,7 @@ Receiver data remains on the receiver; no external cloud service is required.
 
 - Recording folder navigation and recording search/filter controls in the card.
 - Saved EPG searches, radio EPG browsing, and arbitrary EPG time windows.
-- Editing timers or creating and managing repeating timers.
+- General timer editing or creating and managing repeating timers.
 - Stopping or deleting recordings, and AutoTimer rule management.
 
 Live TV, playback, streaming, and receiver channel switching are outside the
@@ -133,10 +137,22 @@ non-repeating manual recording timers with a known idle state. Every operation
 requires confirmation, checks fresh receiver state, and refreshes afterward. External
 receiver clients can still race those checks. After an uncertain response,
 check the receiver before retrying; the in-memory retry block does not survive
-a reload or restart. Timer editing and recurrence remain unavailable.
-The isolated name-edit test does not establish that other timer properties
-are preserved; upstream OpenWebif's timer edit also changes additional
-fields. Recurrence weekday encoding is not verified for the target receiver.
+a reload or restart.
+
+### Enable timer renaming
+
+Timer renaming has its own default-off option and requires administrator
+access. Enable it only after independently testing this receiver with an
+isolated disabled timer and confirming cleanup. It is offered only for a
+uniquely identified future, disabled, non-repeating recording with the
+observed default property profile and printable ASCII name and description.
+The new name must also use printable ASCII. The integration sends the
+observed description and VPS settings, checks fresh state, requires
+confirmation and verifies the result. Any write error or unexpected result
+is uncertain: check the receiver before retrying. The in-memory retry block
+does not survive a reload or restart, and external clients can race checks.
+General editing and recurring timer actions remain unavailable; the
+Home Assistant rename workflow has not yet been tested on the receiver.
 
 ### Dashboard card
 
@@ -161,8 +177,8 @@ use the returned `entry_id`. This is not the receiver's IP address.
 
 The card displays status, EPG search, TV bouquet browsing, timer matches and
 paginated timers and recordings. Browsing offers a two-hour window starting
-now or in 24 hours; the latter means exactly 24 elapsed hours, which can
-differ from the same local time tomorrow at a daylight-saving transition.
+now, in 24 hours or in 48 hours. These are elapsed hours and can differ
+from the same local time on a later day at a daylight-saving transition.
 Radio browsing remains disabled because the tested radio EPG returned no
 events. Browse capability is checked against the configured receiver and
 may fail visibly on unverified images.
@@ -208,7 +224,9 @@ information. A stale result indicates that the most recent refresh failed.
 Results include Unix start and end timestamps and `timer_status`: `active`,
 `disabled`, `none`, or `unknown`. A stale timer snapshot or insufficient
 matching information results in `unknown`. The search runs on demand and does
-not create timers.
+not create timers. If a repeating timer for the same channel cannot be matched
+directly, its later occurrences are not calculated; the status remains
+`unknown` and EPG timer creation is blocked rather than assuming no conflict.
 
 ### Create EPG timer
 
@@ -230,7 +248,8 @@ creation is refused.
 ```
 
 Select a bouquet reference returned by the first command. `day_offset` is
-`0` (now) or `1` (24 hours later), and the requested window is two hours.
+`0` (now), `1` (24 hours later) or `2` (48 hours later), and the requested
+window is two hours.
 The response contains receiver services, events overlapping the window,
 timer match state and freshness. Unexpected service identities or invalid
 receiver responses produce an error. Support for other receiver images and
@@ -257,8 +276,10 @@ receiver's default recording directory is queried.
 The response contains bounded timer display metadata, `total`, `offset`,
 `stale` and `last_success`; receiver paths and timer mutation identifiers
 are excluded. The default page size is 50 and the maximum is 100. `enabled`
-can be `true`, `false` or `null` when the state cannot be determined;
-repeat details remain `unknown` unless the receiver reports no repetition.
+can be `true`, `false` or `null` when the state cannot be determined.
+Weekday bitmasks are displayed dynamically; not every combination has been
+verified on the target receiver. Eligible administrators may also receive
+opaque action tokens when the relevant option is enabled.
 
 ## Troubleshooting
 
