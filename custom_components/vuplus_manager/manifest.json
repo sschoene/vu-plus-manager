@@ -1,12 +1,12 @@
 {
   "domain": "vuplus_manager",
   "name": "Vu+ Manager",
-  "version": "0.1.0",
-  "documentation": "https://github.com/sschoene/vu-plus-manager",
-  "issue_tracker": "https://github.com/sschoene/vu-plus-manager/issues",
-  "codeowners": [],
+  "codeowners": ["@sschoene"],
   "config_flow": true,
   "dependencies": ["websocket_api"],
+  "documentation": "https://github.com/sschoene/vu-plus-manager",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/sschoene/vu-plus-manager/issues",
   "requirements": ["defusedxml==0.7.1"],
-  "iot_class": "local_polling"
+  "version": "0.1.0"
 }

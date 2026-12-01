@@ -543,16 +543,30 @@ recording paths, and other personal data before sharing logs.
 
 ## Development
 
-Run the test suite from the project directory:
+Create the test environment with Python 3.13, then run the suites from the
+project directory (Node 24 is also required):
 
 ```bash
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements-test.txt
 .venv/bin/python -m pytest -q
 node --test tests/frontend/*.test.cjs
+.venv/bin/python -m scripts.validate_release
 ```
 
-The existing test environment uses Python 3.13, `pytest`, `pytest-asyncio`,
-`pytest-aiohttp`, and `pytest-homeassistant-custom-component`. No dependency
-lockfile or automated setup is provided yet.
+The [test requirements](requirements-test.txt) pin the HA test plugin, which
+pins Home Assistant 2025.4.4, pytest and its fixture plugins. This fixes the
+tested baseline, not every transitive dependency. There is no npm installation
+or frontend build step; the integration ships its JavaScript modules directly.
+
+GitHub Actions runs Python/Node tests, package/syntax checks, official HACS
+validation and Hassfest on pull requests and pushes to `main`. A separate
+**Prepare release draft** workflow can only be started manually on `main`;
+it reuses all checks and creates a draft at the tested commit, never a
+published release. Version changes are normal reviewed commits, not automated
+edits to `main`. See [the maintainer release guide](docs/releasing.md) for
+version formats, initial beta releases, manual publishing and rollback.
+
 The current validation evidence and remaining gaps are recorded in
 [docs/runtime-validation-report.md](docs/runtime-validation-report.md).
 Prepared receiver API checks and safety instructions are available in
@@ -560,11 +574,14 @@ Prepared receiver API checks and safety instructions are available in
 
 ### Release acceptance
 
-The current local release checks pass with **155 Python tests** and
-**42 frontend tests**, zero failures or skips. They include authenticated
-Home Assistant test WebSockets, local receiver HTTP stubs and bundled frontend
+The current local release checks pass with **169 Python tests** and
+**49 Node tests** (including release safety), zero failures or skips. They
+include authenticated Home Assistant test WebSockets, local receiver HTTP
+stubs and bundled frontend
 delivery. Metadata/JSON, tracked package assets and source syntax also pass
-local checks. These are not official HACS validation or production acceptance.
+local checks, as does GitHub workflow linting. Official HACS/Hassfest actions
+are configured but have not yet been executed for this change; these local
+checks are not official validation or production acceptance.
 
 The validation runtime is Python **3.13.0**, Home Assistant **2025.4.4**,
 `pytest-homeassistant-custom-component` **0.13.236** and Node **24.22.1**.

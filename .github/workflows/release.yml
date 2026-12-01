@@ -1,0 +1,64 @@
+name: Prepare release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact manifest version without v (initial example 0.1.0b1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Require main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Reject dispatch from other branches or tags
+        env:
+          RELEASE_REF: ${{ github.ref }}
+        run: |
+          if [[ "$RELEASE_REF" != "refs/heads/main" ]]; then
+            echo "::error::Prepare releases from main only."
+            exit 1
+          fi
+
+  checks:
+    needs: guard
+    uses: ./.github/workflows/validate.yml
+    with:
+      version: ${{ inputs.version }}
+
+  draft:
+    name: Create draft only
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          RELEASE_VERSION: ${{ needs.checks.outputs.version }}
+          RELEASE_PRERELEASE: ${{ needs.checks.outputs.prerelease }}
+        with:
+          script: |
+            const prepareRelease = require("./scripts/prepare-release.cjs");
+            const release = await prepareRelease({
+              github,
+              context,
+              version: process.env.RELEASE_VERSION,
+              prerelease: process.env.RELEASE_PRERELEASE === "true",
+            });
+            await core.summary.addLink("Open release draft", release.html_url).write();

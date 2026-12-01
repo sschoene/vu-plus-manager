@@ -1,5 +1,44 @@
 # Runtime Validation Report
 
+## HACS release automation
+
+- Added automatic PR/main/manual validation and a reusable check workflow:
+  Python/Node suites, package/version checks, source syntax, official HACS and
+  Hassfest actions. Checkouts and HACS `REPOSITORY_REF` select the workflow SHA.
+  Official validator failures are not ignored.
+- Added a main-only, manually dispatched release workflow. It reuses all
+  checks, derives prerelease state from the version, rejects mismatches,
+  existing tags/drafts/releases and an advanced `main`, and creates only a
+  draft at the tested SHA. Write permission is confined to the draft job.
+  No version edit, commit, tag replacement, latest promotion or publication
+  happens automatically.
+- Added a pinned Python test baseline, weekly Actions update proposals, an
+  original local 256x256 PNG brand icon and maintainer release instructions.
+  The manifest remains **0.1.0**, with the user's `@sschoene` codeowner retained;
+  HACS now declares the locally tested HA **2025.4.4** minimum.
+- New tests initially failed because the helpers did not exist. Now **14
+  focused Python tests** cover version/package failures and **7 Node tests**
+  cover draft-only requests, prerelease flags, exact target SHA, duplicate
+  tags/drafts (including pagination), moved main and API failure handling.
+- Full canonical suites: **169 Python / 49 Node tests**, both exit 0, no
+  failures or skips. Package preflight emits `version=0.1.0` and
+  `prerelease=false`. Python compilation and all bundled JS/helper syntax
+  checks pass.
+- **actionlint 1.7.12** passes both workflows (exit 0). Its official macOS
+  arm64 download was SHA-256 verified before use. Test dependency installation
+  dry-run succeeds without modifying the existing environment.
+- **Not run:** official HACS/Hassfest container checks (no running local
+  Docker daemon), a fresh Linux CI installation, any remote workflow,
+  release creation/publication or actual HA/HACS acceptance. The first
+  GitHub run must pass after these files are pushed. Upstream validator
+  images roll independently of the pinned action wrapper commits.
+- No receiver requests, runtime storage changes or HA configuration changes.
+  Existing visual/runtime acceptance evidence below remains historical, not
+  re-executed or upgraded to production acceptance by the new workflows.
+
+**Verdict: release automation locally verified; first GitHub checks and
+real HA/HACS release signoff remain pending.**
+
 ## Reference-inspired visual refinement (2026-12-01)
 
 - Added decorative inline icons and underlined active tabs, outlined list-count
