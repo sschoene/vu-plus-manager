@@ -1,0 +1,13 @@
+title: Vu+
+path: vuplus
+type: sections
+max_columns: 4
+sections:
+  - type: grid
+    column_span: 4
+    cards:
+      - type: custom:vuplus-manager-card
+        entry_id: CONFIG_ENTRY_ID
+        grid_options:
+          columns: full
+          rows: auto

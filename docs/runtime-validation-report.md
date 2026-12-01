@@ -1,5 +1,24 @@
 # Runtime Validation Report
 
+## Sections sizing update (2026-12-01)
+
+- Added the native card sizing API: `columns: "full"`, `rows: "auto"`.
+  The card fills its containing section, including multi-column sections.
+  The section's own width remains controlled by dashboard configuration.
+- Frontend regression suite: **40 passed, zero failed/skipped**, exit 0.
+  Module syntax, changed-file whitespace and the new Sections YAML example pass.
+- Integrated Playwright exercised the packaged card in a **synthetic section
+  grid**, not a running Home Assistant dashboard. At viewport widths
+  320/768/1280, card and section widths matched at 288/736/1248 pixels without
+  horizontal overflow. Opening a synthetic detail body grew the card by
+  300 pixels; closing it restored the previous height at every tested width.
+- The wide-grid regression was reproduced: fixed 12-column allocation used
+  306 pixels of the 1248-pixel section; full-column allocation restored 1248.
+  No receiver requests were made. The temporary server was stopped.
+- Real-HA Sections acceptance remains open. Existing saved numeric
+  `grid_options` can override card defaults; the documented example explicitly
+  sets full width and automatic height and widens the parent section.
+
 ## Interface refinement update (2026-12-01)
 
 - Canonical suites: **155 Python tests** and **40 frontend tests**, both exit

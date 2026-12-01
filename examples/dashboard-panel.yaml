@@ -1,0 +1,6 @@
+title: Vu+
+path: vuplus
+type: panel
+cards:
+  - type: custom:vuplus-manager-card
+    entry_id: CONFIG_ENTRY_ID

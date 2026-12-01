@@ -238,6 +238,11 @@ class VuPlusManagerCard extends HTMLElement {
     return 6;
   }
 
+  /** Fill the containing section, including wide sections, and grow with content. */
+  getGridOptions() {
+    return { columns: "full", rows: "auto" };
+  }
+
   /** Build the fixed layout; receiver data is inserted only as text. */
   _renderShell() {
     this.shadowRoot.innerHTML = `

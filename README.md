@@ -271,6 +271,57 @@ an authenticated Home Assistant WebSocket client can request
 `{"id": 1, "type": "config_entries/get", "domain": "vuplus_manager"}` and
 use the returned `entry_id`. This is not the receiver's IP address.
 
+#### Use the full dashboard width
+
+The card supports **Sections** with full-section width and automatic,
+content-dependent height. It has no maximum width. Its `getGridOptions()`
+reports `columns: full` rather than a fixed 12-column width, so it also fills
+sections spanning multiple dashboard columns. Expanding details or switching
+tabs adjusts the height naturally, without fixed-height clipping.
+
+Home Assistant controls the width of the **containing section** separately.
+To use more than one dashboard column, keep **Sections** as the view type,
+allow multiple columns in the view settings, then edit the section containing
+the manager and increase its width. The card fills that space and follows Home
+Assistant's narrower mobile layout automatically. A custom card cannot enlarge
+its parent section or change dashboard settings itself.
+
+For example, [examples/dashboard-sections.yaml](examples/dashboard-sections.yaml)
+configures **one view** with a section spanning up to four dashboard columns:
+
+```yaml
+title: Vu+
+path: vuplus
+type: sections
+max_columns: 4
+sections:
+  - type: grid
+    column_span: 4
+    cards:
+      - type: custom:vuplus-manager-card
+        entry_id: CONFIG_ENTRY_ID
+        grid_options:
+          columns: full
+          rows: auto
+```
+
+Replace `CONFIG_ENTRY_ID` with the same entry ID as your existing card. In a
+YAML-managed dashboard, this object belongs under `views:`; it is not a card
+configuration or a complete dashboard configuration. Preserve other sections
+when editing an existing view. The explicit `grid_options` above are optional
+with the updated card, but also replace previously saved numeric width/height
+overrides. After updating, hard-refresh the browser; if the card remains narrow,
+check both its saved layout overrides and its containing section's width.
+
+**Panel** remains an alternative for a dedicated single-card view, but is not
+required. See [examples/dashboard-panel.yaml](examples/dashboard-panel.yaml).
+Masonry views still assign each card a layout column. No CSS override is used
+to overflow neighboring cards. See Home Assistant's
+[Sections documentation](https://www.home-assistant.io/dashboards/sections/) and
+[custom card sizing API](https://contributors.home-assistant.io/frontend/custom-ui/card/#sizing-in-the-sections-view).
+
+#### Navigation and actions
+
 The card displays status, EPG search, TV bouquet browsing, timer matches and
 paginated timers and recordings in four tabs: **EPG**, **Timers**,
 **Recordings**, and **AutoTimer**. Only the selected section is displayed.
