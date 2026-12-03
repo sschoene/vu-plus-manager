@@ -361,10 +361,12 @@ Switching views preserves loaded results, filters and unfinished input without
 making write requests.
 Selections are local to the current card, not stored in the browser.
 
-Lists show compact title/channel/time/status summaries. Expand **Details and
-actions** for recording descriptions, timer editing/deletion and AutoTimer
-criteria/editing. EPG descriptions expand under **Details**. Capability help
-and disabled-rule creation are also collapsed until requested.
+Lists show compact title/channel/time/status summaries. Eligible timer and
+recording deletion controls appear in the row header; their confirmations
+remain mandatory. Expand **Details and actions** for recording descriptions,
+timer editing and AutoTimer criteria/editing. EPG descriptions expand under
+**Details**. Capability help and disabled-rule creation are also collapsed
+until requested.
 
 Eligible administrators open **Create manual timer** in the Timers tab to use
 a modal form. Closing it or pressing Escape sends no request and retains the

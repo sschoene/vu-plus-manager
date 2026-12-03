@@ -855,7 +855,7 @@ class VuPlusManagerCard extends HTMLElement {
         ], {
           label: timer.enabled === true ? this._t("timerEnabled") : timer.enabled === false ? this._t("timerDisabled") : this._t("timerUnknown"),
           state: result.stale ? "unknown" : timer.enabled === true ? "active" : timer.enabled === false ? "disabled" : "unknown",
-        });
+        }, true);
         if (result.management_available && !result.stale) {
           for (const action of ["toggle", "delete"]) {
             const token = action === "delete" ? (timer.delete_token || timer.action_token) : timer.action_token;
@@ -866,8 +866,12 @@ class VuPlusManagerCard extends HTMLElement {
               : timer.enabled ? this._t("timerManageDisable") : this._t("timerManageEnable");
             button.disabled = this._timerBusy;
             button.addEventListener("click", () => this._manageTimer(action, token, timer.title, button.textContent));
-            if (action === "delete") button.className = "danger";
-            this._itemDetails(item).append(button);
+            if (action === "delete") {
+              button.className = "danger";
+              this._itemHeaderActions(item).append(button);
+            } else {
+              this._itemDetails(item).append(button);
+            }
           }
         }
         if (result.edit_available && !result.stale && timer.edit_token) {
@@ -1120,7 +1124,7 @@ class VuPlusManagerCard extends HTMLElement {
           const folderId = this._node("recording-folder").value;
           button.addEventListener("click", () => this._manageRecording(recording, folderId));
           this._recordingActionButtons.push(button);
-          this._itemDetails(item).append(button);
+          this._itemHeaderActions(item).append(button);
         }
       }
       this._node("previous").disabled = offset === 0;
@@ -1193,8 +1197,19 @@ class VuPlusManagerCard extends HTMLElement {
     return item._detailsBody;
   }
 
+  /** Create the header action group only when a status or action needs it. */
+  _itemHeaderActions(item) {
+    if (!item._headerActions) {
+      item._headerActions = document.createElement("div");
+      item._headerActions.className = "item-header-actions";
+      item.className += " has-header-actions";
+      item.append(item._headerActions);
+    }
+    return item._headerActions;
+  }
+
   /** Render aligned metadata and an optional state badge using text-only receiver data. */
-  _appendItem(listId, title, details, status) {
+  _appendItem(listId, title, details, status, headerStatus = false) {
     const item = document.createElement("li");
     item.className = "item-row";
     const heading = document.createElement("strong");
@@ -1213,7 +1228,7 @@ class VuPlusManagerCard extends HTMLElement {
       badge.className = "status-badge";
       badge.textContent = status.label;
       badge.setAttribute("data-state", status.state);
-      item.append(badge);
+      (headerStatus ? this._itemHeaderActions(item) : item).append(badge);
     }
     this._node(listId).append(item);
     return item;

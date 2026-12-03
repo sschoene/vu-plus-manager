@@ -4,6 +4,19 @@ Status: **Not completed overall**. Individual approved receiver probes are
 recorded below; actual Home Assistant dashboard-to-receiver acceptance remains
 open. Later phase sections supersede earlier historical availability statements.
 
+## Improvements Phase 4: deletion controls (2026-12-03)
+
+- Eligible timer and recording delete controls appear in the row header;
+  timer toggle/edit controls and recording descriptions remain in details.
+  Confirmation, authorization, opt-in, freshness and identity checks remain
+  unchanged. No receiver writes were performed.
+- A standalone browser with synthetic Home Assistant responses showed the
+  controls without horizontal overflow at widths 320, 375 and 768 pixels
+  and in a 420-pixel Sections-like container. Buttons were at least 44 pixels
+  high. This is not an actual Home Assistant dashboard or receiver test.
+- Real Home Assistant layout and dashboard-to-receiver confirmations/actions
+  remain pending; recording deletion requires explicit prior approval.
+
 ## Improvements Phase 3: EPG interface (2026-12-03)
 
 - The card defaults to Current Program and loads the first TV bouquet. It

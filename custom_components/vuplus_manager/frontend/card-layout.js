@@ -59,12 +59,14 @@ export class CardLayout {
       details[open] > summary::after { transform: rotate(225deg); margin-bottom: 0; }
       ul { list-style: none; padding: 0; margin: 0; }
       .item-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; border-top: 1px solid var(--manager-border); padding: 18px 0; overflow-wrap: anywhere; }
+      .item-row.has-header-actions { grid-template-columns: minmax(0, 1fr) minmax(0, min(65%, 300px)); }
       .item-row > strong { grid-column: 1; align-self: center; min-width: 0; font-size: 1rem; font-weight: 600; line-height: 1.4; }
       .item-metadata { grid-column: 1 / -1; color: var(--manager-muted); font-size: .9rem; line-height: 1.6; min-width: 0; }
       .item-metadata span + span::before { content: " \\00b7\\0020"; white-space: pre; }
       .status-badge { grid-column: 2; grid-row: 1; align-self: start; border: 1px solid var(--manager-border); border-radius: 20px; color: var(--manager-muted); padding: 3px 10px; font-size: .8rem; line-height: 1.4; max-width: 220px; }
       .status-badge[data-state="active"] { color: var(--success-color, #2e7d32); color: color-mix(in srgb, var(--success-color, #2e7d32) 70%, var(--primary-text-color, #212121)); border-color: currentColor; }
       .status-badge[data-state="unknown"] { color: var(--primary-text-color, #212121); border-color: var(--warning-color, #b26a00); }
+      .item-header-actions { grid-column: 2; grid-row: 1; align-self: start; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
       .item-row > details, .item-row > button { grid-column: 1 / -1; min-width: 0; }
       .item-row > button { justify-self: start; margin-top: 4px; }
       .item-row > details > summary { color: var(--manager-muted); font-size: .85rem; }
@@ -114,6 +116,7 @@ export class CardLayout {
         #refresh .icon { display: none; }
         .tabs button { gap: 7px; padding-inline: 8px; }
         .status-badge { max-width: 140px; }
+        .item-row.has-header-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 55%); }
         .filters > *, form > label { flex-basis: 100%; }
         .item-body > button { flex: 1 1 120px; }
       }

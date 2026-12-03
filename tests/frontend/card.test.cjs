@@ -429,7 +429,11 @@ test("recording actions confirm destructive scope and never send receiver paths"
   await new Promise((resolve) => setImmediate(resolve));
   nodes.get("recording-folder").value = "opaque-folder";
   await card._loadRecordings(0);
-  const button = descendants(nodes.get("recordings"), (node) => node.type === "button")[0];
+  const row = nodes.get("recordings").children[0];
+  const header = row.children.find((child) => child.className === "item-header-actions");
+  assert.ok(header);
+  const button = header.children[0];
+  assert.equal(row._detailsBody, undefined);
   assert.equal(button.textContent, "Stop and delete");
   await button.listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/recordings/manage")).length, 0);
@@ -471,6 +475,53 @@ test("recording partial failure stays visible after refresh and stale data has n
   stale = true;
   await card._loadRecordings(0);
   assert.equal(descendants(nodes.get("recordings"), (node) => node.type === "button").length, 0);
+});
+
+test("finished recording deletion stays in the header and retains its distinct confirmation", async () => {
+  let approved = false;
+  let stale = false;
+  let token = "recording-token";
+  const confirmations = [];
+  const calls = [];
+  const { card, nodes } = loadCard({ confirm(text) { confirmations.push(text); return approved; } });
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+      if (message.type.endsWith("/recordings/list")) return {
+        stale, total: 1,
+        recordings: [{ title: "Test", service: "Station", recording_time: 100, description: "Description", action: "delete", action_token: token }],
+      };
+      return { folders: [], rules: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const row = nodes.get("recordings").children[0];
+  const header = row.children.find((child) => child.className === "item-header-actions");
+  const button = header.children[0];
+  assert.equal(button.textContent, "Delete recording");
+  assert.equal(row._detailsBody.children[0].textContent, "Description");
+  assert.equal(descendants(row._detailsBody, (child) => child.type === "button").length, 0);
+  await button.listeners.click();
+  assert.equal(calls.filter((call) => call.type.endsWith("/recordings/manage")).length, 0);
+  assert.match(confirmations[0], /Delete recording.*Test.*Station.*companion files.*permanent/);
+  approved = true;
+  await button.listeners.click();
+  const request = calls.find((call) => call.type.endsWith("/recordings/manage"));
+  assert.equal(request.action, "delete");
+  assert.equal(request.token, "recording-token");
+  assert.equal(request.confirm, true);
+  stale = true;
+  await card._loadRecordings(0);
+  assert.equal(descendants(nodes.get("recordings"), (child) => child.type === "button").length, 0);
+  stale = false;
+  token = null;
+  await card._loadRecordings(0);
+  assert.equal(descendants(nodes.get("recordings"), (child) => child.type === "button").length, 0);
 });
 
 test("card displays receiver data as text and flags stale results", async () => {
@@ -919,8 +970,12 @@ test("card offers confirmed actions only for manageable fresh timers", async () 
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes.get("manual-form").hidden, false);
   const actions = descendants(nodes.get("timers"), (child) => child.type === "button");
-  assert.deepEqual(actions.map((button) => button.textContent), ["Enable", "Delete"]);
-  await actions[0].listeners.click();
+  assert.deepEqual(actions.map((button) => button.textContent).sort(), ["Delete", "Enable"]);
+  const row = nodes.get("timers").children[0];
+  const header = row.children.find((child) => child.className === "item-header-actions");
+  assert.deepEqual(header.children.map((child) => child.textContent), ["Timer disabled", "Delete"]);
+  assert.equal(row._detailsBody.children[0].textContent, "Enable");
+  await actions.find((button) => button.textContent === "Enable").listeners.click();
   const request = calls.find((call) => call.type.endsWith("/timer/manage"));
   assert.equal(request.action, "toggle");
   assert.equal(request.token, token);
@@ -932,9 +987,13 @@ test("card offers confirmed actions only for manageable fresh timers", async () 
   assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
 });
 
-test("card offers delete but not toggle for an eligible EPG timer", async () => {
-  const { card, nodes } = loadCard();
+test("card offers guarded header deletion for an eligible EPG timer", async () => {
+  let approved = false;
+  const confirmations = [];
+  const { card, nodes } = loadCard({ confirm(text) { confirmations.push(text); return approved; } });
   const calls = [];
+  let stale = false;
+  let token = "delete-token";
   card.setConfig({ entry_id: "entry" });
   card.hass = {
     config: { time_zone: "UTC" },
@@ -944,8 +1003,8 @@ test("card offers delete but not toggle for an eligible EPG timer", async () => 
       if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/timers/list")) return {
-        stale: false, management_available: true, total: 1,
-        timers: [{ title: "Test", service: "Station", begin: 100, end: 200, enabled: true, repeat: 0, delete_token: "delete-token" }],
+        stale, management_available: true, total: 1,
+        timers: [{ title: "Test", service: "Station", begin: 100, end: 200, enabled: true, repeat: 0, delete_token: token }],
       };
       return {};
     },
@@ -953,11 +1012,33 @@ test("card offers delete but not toggle for an eligible EPG timer", async () => 
   await new Promise((resolve) => setImmediate(resolve));
   const actions = descendants(nodes.get("timers"), (child) => child.type === "button");
   assert.deepEqual(actions.map((button) => button.textContent), ["Delete"]);
+  const row = nodes.get("timers").children[0];
+  const header = row.children.find((child) => child.className === "item-header-actions");
+  assert.deepEqual(header.children.map((child) => child.textContent), ["Timer enabled", "Delete"]);
+  assert.equal(row._detailsBody, undefined);
+  await actions[0].listeners.click();
+  assert.equal(calls.filter((call) => call.type.endsWith("/timer/manage")).length, 0);
+  assert.match(confirmations[0], /Delete.*Test/);
+  card._timerBusy = true;
+  await card._loadTimers(0);
+  const busyButton = descendants(nodes.get("timers"), (child) => child.type === "button")[0];
+  assert.equal(busyButton.disabled, true);
+  approved = true;
+  await busyButton.listeners.click();
+  assert.equal(calls.filter((call) => call.type.endsWith("/timer/manage")).length, 0);
+  card._timerBusy = false;
   await actions[0].listeners.click();
   const request = calls.find((call) => call.type.endsWith("/timer/manage"));
   assert.equal(request.action, "delete");
   assert.equal(request.token, "delete-token");
   assert.equal(request.confirm, true);
+  stale = true;
+  await card._loadTimers(0);
+  assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
+  stale = false;
+  token = null;
+  await card._loadTimers(0);
+  assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
 });
 
 test("card offers rename only for fresh eligible timers and requires confirmation", async () => {
