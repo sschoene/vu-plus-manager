@@ -1210,6 +1210,77 @@ test("card changes disabled or enabled timer times in the Home Assistant time zo
   assert.equal(activeRequest.begin, "2100-01-01T01:02");
 });
 
+test("card limits extended profiles to ASCII rename without time controls", async () => {
+  const { card, nodes } = loadCard({ confirm() { return true; } });
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/timers/list")) return {
+        stale: false, edit_available: true, reschedule_available: true, total: 1,
+        timers: [{ title: "Test", service: "Station", begin: 4102444800, end: 4102448400,
+          enabled: false, repeat: 1, edit_token: "edit-token", reschedule_allowed: false, rename_ascii_only: true }],
+      };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const item = nodes.get("timers").children[0];
+  assert.equal(descendants(item, (node) => node.type === "datetime-local").length, 0);
+  const label = descendants(item, (node) => node.tagName === "label" && node.children.some((child) => child.type === "text"))[0];
+  assert.match(label.textContent, /ASCII only/);
+  const input = label.children[0];
+  const button = descendants(item, (node) => node.textContent === "Rename")[0];
+  input.value = "Größer";
+  await button.listeners.click();
+  assert.match(nodes.get("timer-action-message").textContent, /ASCII only/);
+  assert.equal(calls.some((call) => call.type.endsWith("/timer/rename")), false);
+  input.value = "New name";
+  await button.listeners.click();
+  assert.equal(calls.find((call) => call.type.endsWith("/timer/rename")).name, "New name");
+});
+
+test("card offers a confirmed one-minute shift for eligible extended profiles", async () => {
+  let confirmed = false;
+  const { card, nodes } = loadCard({ confirm() { return confirmed; } });
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/timers/list")) return {
+        stale: false, edit_available: true, reschedule_available: true, total: 1,
+        timers: [{ title: "Test", service: "Station", begin: 4102747200, end: 4102750800,
+          enabled: false, repeat: 1, edit_token: "edit-token", reschedule_allowed: false,
+          shift_minute_allowed: true, rename_ascii_only: true }],
+      };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const item = nodes.get("timers").children[0];
+  assert.equal(descendants(item, (node) => node.type === "datetime-local").length, 0);
+  const button = descendants(item, (node) => node.textContent === "Shift one minute later")[0];
+  await button.listeners.click();
+  assert.equal(calls.some((call) => call.type.endsWith("/timer/reschedule")), false);
+  confirmed = true;
+  await button.listeners.click();
+  const request = calls.find((call) => call.type.endsWith("/timer/reschedule"));
+  assert.equal(request.begin, "2100-01-04T12:01");
+  assert.equal(request.end, "2100-01-04T13:01");
+  assert.equal(request.token, "edit-token");
+  assert.equal(request.confirm, true);
+});
+
 test("card creates a manual timer only after selecting a loaded channel", async () => {
   const { card, nodes } = loadCard();
   const calls = [];

@@ -4,6 +4,86 @@ Status: **Not completed overall**. Individual approved receiver probes are
 recorded below; actual Home Assistant dashboard-to-receiver acceptance remains
 open. Later phase sections supersede earlier historical availability statements.
 
+On 2026-12-03 the user accepted closing plan B with its documented timer
+profile restrictions and deferring real HA acceptance. This decision does not
+establish dashboard-to-receiver behavior or complete the all-timer editing goal.
+
+## Consolidated plan B2: disabled recurring timer edits (2026-12-03)
+
+- With separate approval for creation, rename and cleanup, one uniquely named,
+  disabled, future manual test timer was created on a TV service with no
+  existing timer. It had a five-minute interval, Monday-only recurrence
+  (`repeated=1`), a supplied ASCII description and the observed default
+  non-recurrence settings. The receiver confirmed creation.
+- A separate `/api/timerchange` request changed only its name and explicitly
+  supplied `repeated=1` and the observed description, disabled, recording,
+  after-event and disabled VPS values. The receiver confirmed the request;
+  all 35 returned fields were compared before and after, with only `name`
+  changed and no fields added or removed.
+- The uniquely identified test timer was deleted and its absence verified.
+  All original timer identities remained present; this identity check does
+  not establish that every property of every other timer was unchanged.
+  Requests were sent directly to the receiver, not through Home Assistant.
+- In a separately approved test, a new timer with the same profile was
+  shifted by one minute without renaming it. All 35 fields were compared:
+  the old identity was absent, the new interval and derived display and
+  preparation times advanced by one minute, and existing log entries were
+  retained in order. All other fields remained unchanged. The test timer was
+  deleted, its absence verified, and all original timer identities remained
+  present. An earlier preflight failed before any write; subsequent read-only
+  checks succeeded before the test was started.
+- A separately approved enabled Monday-only test timer was created at least
+  seven days in the future, renamed and shifted by one minute. After each
+  operation all 35 returned fields were compared. Rename changed only the
+  name; the shift changed the interval, corresponding display/preparation
+  times and append-only logs. Its recurrence and remaining fields were
+  preserved. Cleanup and the continued presence of the original timer
+  identities were verified.
+- A separately approved conflict probe created two disabled test timers on
+  the same unused service: one Monday-only recurring and one one-off. Their
+  initially separate intervals were changed to overlap by shifting the
+  recurring timer. The receiver accepted the change; the one-off timer was
+  unchanged and the recurring timer's expected timing and log fields were
+  checked against its full object. Both test timers were removed and all
+  original timer identities remained present. This shows that the receiver
+  did not reject this particular disabled overlap; applications cannot rely
+  on its rejection to prevent such a conflict.
+- A separately approved disabled Monday-and-Wednesday test timer
+  (`repeated=5`) was renamed and shifted by one minute. After each operation
+  all 35 returned fields were compared; the recurrence and other
+  non-timing properties were preserved. Cleanup and the continued presence
+  of the original timer identities were verified.
+- A separately approved disabled, non-recurring VPS test timer was created
+  with VPS enabled and overwrite enabled, then renamed. The receiver confirmed
+  the initial VPS settings; after the rename, all 35 returned fields were
+  compared and only the name had changed. The timer was deleted and the
+  original timer identities remained present. In another separately approved
+  probe, a new timer with the same VPS profile was shifted by one minute;
+  all 35 fields were compared, including timing and log changes. Cleanup and
+  the presence of original timer identities were verified. Enabled VPS
+  timers and other time changes remain unverified.
+- The user created and separately approved renaming one isolated, running,
+  non-recurring test recording. A fresh read confirmed its running state,
+  no-action after-event setting and exact recording association. The receiver
+  accepted the rename; only `name` changed across the 35 returned timer
+  fields, the same timer remained running, and the associated recording's
+  reported file size increased. A separately approved one-minute extension
+  was blocked before writing because another enabled timer overlapped the
+  proposed extra interval. The user then separately approved shortening the
+  end by one minute; all 35 timer fields were compared and the same running
+  recording continued to grow. The user subsequently approved stopping this
+  test timer. Its absence and the continued presence of the associated
+  recording were verified; the recording was intentionally retained for
+  inspection. The user deferred that inspection. Size growth is not proof of
+  media integrity or playback quality.
+  Other running time changes and real-HA editing remain unverified.
+- These isolated operations do not establish other recurrence masks, other
+  running-timer profiles, other running time changes or media integrity,
+  enabled-timer conflicts, concurrency or real dashboard behavior.
+  Selected recurring and disabled VPS profiles are now supported for rename
+  and a guarded one-minute forward shift, with local simulated tests; the HA
+  dashboard-to-receiver workflow and other time changes remain unverified.
+
 ## User-reported dashboard acceptance (2026-12-03)
 
 - The user reports successful EPG listing and search, timer creation and

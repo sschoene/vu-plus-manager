@@ -1,6 +1,8 @@
 """Match EPG events with timers without assuming an unknown state."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 import re
 from typing import Any, Literal, NotRequired, TypedDict
 from zoneinfo import ZoneInfo
@@ -26,6 +28,21 @@ class EditableTimerIdentity(TimerIdentity):
 
     description: str
     eit: int
+    repeated: NotRequired[int]
+    vpsplugin_enabled: NotRequired[bool]
+    vpsplugin_overwrite: NotRequired[bool]
+    snapshot: NotRequired[str]
+
+
+_OBSERVED_TIMER_FIELDS = frozenset({
+    "serviceref", "begin", "end", "name", "servicename", "eit",
+    "description", "descriptionextended", "tags", "dirname", "filename", "asrefs",
+    "disabled", "state", "repeated", "justplay", "cancelled",
+    "afterevent", "autoadjust", "always_zap", "dontsave", "allow_duplicate",
+    "vpsplugin_enabled", "vpsplugin_overwrite", "vpsplugin_time",
+    "duration", "realbegin", "realend", "startprepare", "nextactivation",
+    "firsttryprepare", "backoff", "logentries", "toggledisabled", "toggledisabledimg",
+})
 
 
 class EpgTimerIdentity(TimerIdentity):
@@ -87,20 +104,46 @@ def valid_timer_edit_name(name: str) -> bool:
 
 
 def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | None:
-    """Accept only the idle, default timer profile observed in edit probes."""
-    identity = _future_non_repeating_recording(item, now)
+    """Accept only the idle timer profiles observed in isolated edit probes."""
+    repeated = 0 if item.get("repeated") is False else parse_integer(item.get("repeated"))
+    if repeated is None or repeated not in (0, 1, 5):
+        return None
+    identity = _future_non_repeating_recording({**item, "repeated": 0}, now)
     description = item.get("description")
     eit = parse_integer(item.get("eit"))
+    vps_enabled = item.get("vpsplugin_enabled")
+    vps_overwrite = item.get("vpsplugin_overwrite")
+    vps_default = vps_enabled is False and vps_overwrite is False
+    vps_verified = vps_enabled is True and vps_overwrite is True
+    extended = repeated != 0 or vps_verified
     if (
         identity is None
         or not valid_timer_edit_name(identity["name"])
+        or (extended and not identity["name"].isascii())
+        or (repeated == 5 and identity["disabled"] != 1)
+        or (vps_verified and (identity["disabled"] != 1 or repeated != 0))
+        or not (vps_default or vps_verified)
+        or (extended and item.keys() != _OBSERVED_TIMER_FIELDS)
+        or (extended and (
+            not isinstance(item.get("descriptionextended"), str)
+            or type(item.get("duration")) is not int
+            or item["duration"] != identity["end"] - identity["begin"]
+            or not isinstance(item.get("realbegin"), str)
+            or not isinstance(item.get("realend"), str)
+            or type(item.get("startprepare")) is not int
+            or (item.get("nextactivation") is not None and type(item["nextactivation"]) is not int)
+            or type(item.get("firsttryprepare")) is not bool
+            or type(item.get("backoff")) is not int
+            or not isinstance(item.get("logentries"), list)
+            or len(item["logentries"]) > 256
+            or type(item.get("toggledisabled")) is not int
+            or not isinstance(item.get("toggledisabledimg"), str)
+        ))
         or not isinstance(description, str) or len(description) > 2000
         or not description.isascii() or (description and not description.isprintable())
         or eit is None or eit < 0
         or item.get("tags") != "" or item.get("dirname") != "None"
         or parse_integer(item.get("afterevent")) != 3
-        or item.get("vpsplugin_enabled") is not False
-        or item.get("vpsplugin_overwrite") is not False
         or parse_integer(item.get("vpsplugin_time")) != -1
         or parse_integer(item.get("autoadjust")) != 0
         or parse_integer(item.get("always_zap")) != -1
@@ -110,7 +153,16 @@ def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | No
         or "filename" not in item
     ):
         return None
-    return EditableTimerIdentity(**identity, description=description, eit=eit)
+    result = EditableTimerIdentity(
+        **identity, description=description, eit=eit,
+        snapshot=hashlib.sha256(json.dumps(item, sort_keys=True, ensure_ascii=True).encode()).hexdigest(),
+    )
+    if extended:
+        result.update(
+            repeated=repeated, vpsplugin_enabled=vps_verified,
+            vpsplugin_overwrite=vps_verified,
+        )
+    return result
 
 
 def local_timer_timestamp(value: str, zone: ZoneInfo) -> int:
@@ -128,6 +180,26 @@ def local_timer_timestamp(value: str, zone: ZoneInfo) -> int:
     return candidates.pop()
 
 
+def verified_minute_shift(item: dict[str, Any], identity: EditableTimerIdentity, zone: ZoneInfo) -> bool:
+    """Check that the observed one-minute shift is unambiguous in HA local time."""
+    if "repeated" not in identity or identity["begin"] % 60 or identity["end"] % 60:
+        return False
+    try:
+        for field, timestamp in (("realbegin", identity["begin"]), ("realend", identity["end"])):
+            before = datetime.fromtimestamp(timestamp, zone)
+            after = datetime.fromtimestamp(timestamp + 60, zone)
+            if (item.get(field) != before.strftime("%d.%m.%Y %H:%M")
+                    or before.date() != after.date()
+                    or after.replace(tzinfo=None) - before.replace(tzinfo=None) != timedelta(minutes=1)
+                    or local_timer_timestamp(before.strftime("%Y-%m-%dT%H:%M"), zone) != timestamp
+                    or local_timer_timestamp(after.strftime("%Y-%m-%dT%H:%M"), zone) != timestamp + 60):
+                return False
+        repeated = identity["repeated"]
+        return not repeated or bool(repeated & (1 << datetime.fromtimestamp(identity["begin"], zone).weekday()))
+    except (ValueError, OverflowError, OSError):
+        return False
+
+
 class TimerView(TypedDict):
     """Public timer metadata without paths or receiver mutation identifiers."""
 
@@ -140,6 +212,9 @@ class TimerView(TypedDict):
     action_token: NotRequired[str]
     delete_token: NotRequired[str]
     edit_token: NotRequired[str]
+    reschedule_allowed: NotRequired[bool]
+    shift_minute_allowed: NotRequired[bool]
+    rename_ascii_only: NotRequired[bool]
 
 
 def parse_timer(item: dict[str, Any]) -> TimerView:

@@ -229,3 +229,30 @@ async def test_reschedule_preserves_original_identity_and_properties(aiohttp_cli
         "disabled": disabled, "description": "Description", "eit": 42,
     }
     assert await client.async_reschedule_timer(identity, 160, 260) == "OK"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("repeated", "vps"), [(1, False), (5, False), (0, True)])
+async def test_reschedule_preserves_extended_timer_parameters(aiohttp_client, repeated, vps):
+    """Transmit the verified recurrence and VPS settings on a one-minute shift."""
+    async def change(request):
+        assert request.query["begin"] == "160"
+        assert request.query["end"] == "260"
+        assert request.query["beginOld"] == "100"
+        assert request.query["endOld"] == "200"
+        assert request.query["repeated"] == str(repeated)
+        assert request.query["vpsplugin_enabled"] == str(int(vps))
+        assert request.query["vpsplugin_overwrite"] == str(int(vps))
+        assert request.query["vpsplugin_time"] == "-1"
+        return web.json_response({"result": True, "message": "OK"})
+
+    app = web.Application()
+    app.router.add_get("/api/timerchange", change)
+    test_client = await aiohttp_client(app)
+    client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
+    identity: EditableTimerIdentity = {
+        "sref": "service:", "begin": 100, "end": 200, "name": "Name",
+        "disabled": 1, "description": "Description", "eit": 42,
+        "repeated": repeated, "vpsplugin_enabled": vps, "vpsplugin_overwrite": vps,
+    }
+    assert await client.async_reschedule_timer(identity, 160, 260) == "OK"

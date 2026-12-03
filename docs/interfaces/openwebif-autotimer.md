@@ -47,7 +47,7 @@ integration, not a complete upstream schema.
 | `/api/timeradd` | `sRef`, `begin`, `end`, `name`, `disabled=1`; `repeated` only when nonzero | Explicit JSON success and message; new timer is requested disabled and checked afterward. | Create timer |
 | `/api/timertogglestatus` | `sRef`, `begin`, `end` | Explicit JSON success and message; compare refreshed timer state. | Toggle timer |
 | `/api/timerdelete` | `sRef`, `begin`, `end` | Explicit JSON success and message; also used to stop an eligible running recording before separately deleting it. | Delete timer / stop recording |
-| `/api/timerchange` | `sRef`, `begin`, `end`, `channelOld`, `beginOld`, `endOld`, `name`, `description`, `disabled`, `justplay`, `afterevent`, `repeated`, `vpsplugin_enabled`, `vpsplugin_overwrite`, `vpsplugin_time` | Explicit JSON success and message; compare full supported profile after rename or reschedule. | Change timer |
+| `/api/timerchange` | `sRef`, `begin`, `end`, `channelOld`, `beginOld`, `endOld`, `name`, `description`, `disabled`, `justplay`, `afterevent`, `repeated`, `vpsplugin_enabled`, `vpsplugin_overwrite`, `vpsplugin_time` | Explicit JSON success and message; compare returned fields after either edit, allowing appended logs and expected time-related changes. Not all derived timing values are verified. | Change timer |
 | `/api/moviedelete` | `sRef`; no `force` parameter | Requires explicit JSON success and a follow-up list check. Receiver deletion/trash behavior applies; recovery is not guaranteed. | Delete recording |
 
 The timer-change client sends the preserved description and disabled state,

@@ -238,8 +238,10 @@ class OpenWebifClient:
             "sRef": identity["sref"], "begin": str(begin), "end": str(end),
             "channelOld": identity["sref"], "beginOld": str(identity["begin"]), "endOld": str(identity["end"]),
             "name": name, "description": identity["description"], "disabled": str(identity["disabled"]), "justplay": "0",
-            "afterevent": "3", "repeated": "0", "vpsplugin_enabled": "0",
-            "vpsplugin_overwrite": "0", "vpsplugin_time": "-1",
+            "afterevent": "3", "repeated": str(identity.get("repeated", 0)),
+            "vpsplugin_enabled": str(int(identity.get("vpsplugin_enabled", False))),
+            "vpsplugin_overwrite": str(int(identity.get("vpsplugin_overwrite", False))),
+            "vpsplugin_time": "-1",
         })
 
     async def async_get_snapshot(self) -> ReceiverData:

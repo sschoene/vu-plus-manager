@@ -29,10 +29,11 @@ from a Vu+ receiver through its local OpenWebif interface.
   optional weekday recurrence, enable
   or disable eligible manual timers, and delete eligible manual or
   EPG-associated future, non-repeating recording timers.
-- With a further separate opt-in, rename eligible idle, non-repeating
-  timers matching the narrowly verified default profile.
+- With a further separate opt-in, rename eligible idle timers matching the
+  narrowly verified default profile or selected recurring and disabled VPS profiles.
 - With an additional default-off option, change the times of eligible
-  enabled or disabled timers matching that profile.
+  enabled or disabled default-profile timers, or shift selected recurring and
+  disabled VPS timers one minute later.
 - Discover AutoTimer and display rule criteria and enabled status. With a
   separate administrator opt-in, create disabled rules, edit name/match text
   for supported disabled rules, and delete disabled rules.
@@ -51,7 +52,7 @@ For API contracts, receiver endpoints and safety limits, see the
 
 - Saved EPG searches (deferred to a later phase; no new persistence is enabled).
 - Radio EPG browsing and arbitrary EPG time windows outside the offered two-hour steps.
-- General timer editing or modifying existing repeating timers.
+- General timer editing, including other time changes for repeating timers.
 - Stopping recurring recordings or recordings without a verified timer
   association; deleting unsupported recording formats or ambiguous identities.
 - AutoTimer activation, editing active rules, advanced criteria editing and
@@ -195,28 +196,49 @@ a reload or restart.
 Timer renaming has its own default-off option and requires administrator
 access. Enable it only after independently testing this receiver with an
 isolated test timer and confirming cleanup. It is offered only for a
-uniquely identified future, not-yet-running, non-repeating recording with the
-observed default property profile. Names may use printable ASCII and the
-verified German letters `ÄÖÜäöüß`; descriptions must use printable ASCII.
-The same name restriction applies to the new name. The integration sends the
-observed description and VPS settings, checks fresh state, requires
-confirmation and verifies the result. Any write error or unexpected result
-is uncertain: check the receiver before retrying. The in-memory retry block
-does not survive a reload or restart, and external clients can race checks.
-General editing and modification of recurring timers remain unavailable; the
-Home Assistant rename workflow has not yet been tested on the receiver.
+uniquely identified future, not-yet-running recording with an observed
+property profile. Besides non-repeating default-profile timers, rename is
+available for Monday-only repeating timers (enabled or disabled),
+Monday-and-Wednesday repeating timers (disabled), and non-repeating disabled
+timers with VPS and VPS overwrite enabled and VPS time `-1`. These additional
+profiles require exactly the 35 observed fields and at most 256 log entries;
+other combinations remain unavailable. Their original and new names must use
+printable ASCII only. Default-profile names may also use `ÄÖÜäöüß`;
+descriptions must use printable ASCII. The integration sends the
+observed recurrence, description and VPS settings, checks fresh state, requires
+confirmation and compares every returned timer field after renaming. Before
+either rename or time change, the timer must still match the full snapshot
+shown in the card; up to 256 log entries may be appended since that snapshot.
+After a rename, only the requested name and appended log entries may change.
+Any write error or unexpected result is uncertain: check the receiver before
+retrying. The in-memory retry block does not survive a reload or restart, and external
+clients can race checks. An uncertain repeating-timer rename blocks other
+timer writes and recording stops on the same service until integration reload.
+General editing remains unavailable; the Home Assistant rename workflow has
+not yet been tested on the receiver.
 
 ### Enable timer time changes
 
 Time changes require both the timer editing option and the separate,
 default-off time-change option. Enable them only after testing an isolated
-timer on this receiver. Time changes are limited to enabled or disabled, future,
-non-repeating default-profile timers whose existing timestamps are on whole
-minutes. Inputs use the Home Assistant time zone; ambiguous and nonexistent
+timer on this receiver. General time changes are limited to enabled or disabled,
+future, non-repeating default-profile timers whose existing timestamps are on whole
+minutes. For the selected recurring and disabled VPS profiles above, only a
+one-minute forward shift of both start and end is available. That shift
+requires no other timer on the same service, matching receiver and Home
+Assistant display times, an eligible weekday for recurring timers, and no
+local date or daylight-saving transition at either endpoint. Inputs use the
+Home Assistant time zone; ambiguous and nonexistent
 local times are rejected. The integration checks the current timer list and
 same-channel conflicts, preserves the observed fields, and verifies the new
-identity. Other-channel conflicts remain dependent on the receiver. On any
-write error or unexpected result, check the receiver before retrying; the
+identity. After the write it also compares the other returned fields and
+verifies duration when supplied; for the one-minute shift it also checks the
+observed derived display and scheduling changes. For general time changes,
+derived timing fields can change and their
+exact values are not all verified. Other-channel conflicts remain dependent
+on the receiver. Future recurring occurrences around daylight-saving
+transitions are not verified. On any write error or unexpected result, check the receiver
+before retrying; the
 in-memory retry block does not survive a reload or restart. Isolated receiver
 probes demonstrated one-minute shifts for disabled manual, enabled manual and
 enabled EPG timers; the Home Assistant workflow and other profiles still

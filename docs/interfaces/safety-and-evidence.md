@@ -87,11 +87,14 @@ tested receiver remains unverified.
 Read-only TV bouquet/EPG windows and isolated EPG, manual and recurring timer,
 disabled AutoTimer and recording operations have device evidence, with the
 limitations described in [receiver acceptance](../device-acceptance.md).
-Only specific enabled/disabled default-profile timer edits and one-minute
-shifts were tested; non-default, repeating and running timer editing remains
-unsupported or unverified. A bounded current/next EPG observation is not
-proof that the receiver returned every event. Trash behavior and conflict
-handling are not universal guarantees.
+Specific enabled/disabled one-off default-profile edits, selected recurring
+edits and disabled VPS edits have been observed. The integration supports
+renaming selected recurring and disabled VPS profiles and shifting them one
+minute later under additional guards. Other time changes for these profiles
+and general and running timer editing remain unsupported or unverified.
+A bounded
+current/next EPG observation is not proof that the receiver returned every
+event. Trash behavior and conflict handling are not universal guarantees.
 
 For planned future receiver checks, follow the
 [Bruno safety and setup instructions](../../bruno/README.md) and obtain

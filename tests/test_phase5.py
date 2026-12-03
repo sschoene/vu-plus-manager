@@ -177,6 +177,37 @@ async def test_recording_actions_http(hass, hass_ws_client, aiohttp_server, hass
 
 
 @pytest.mark.asyncio
+async def test_uncertain_recurring_service_blocks_recording_stop(hass, hass_ws_client):
+    """Do not stop a recording on a service with an uncertain recurring timer."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_recording_stop_delete": True})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              return_value=ReceiverData((TIMER,), (MOVIE,))),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_recordings", return_value=(MOVIE,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", return_value=(TIMER,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_change_timer_state", new_callable=AsyncMock) as stop,
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_delete_recording", new_callable=AsyncMock) as delete,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        listing = {"type": f"{DOMAIN}/recordings/list", "entry_id": entry.entry_id}
+        await ws.send_json_auto_id(listing.copy())
+        token = (await ws.receive_json())["result"]["recordings"][0]["action_token"]
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator.uncertain_recurring_services.add(TIMER["serviceref"].rstrip(":"))
+        await ws.send_json_auto_id(listing.copy())
+        assert "action_token" not in (await ws.receive_json())["result"]["recordings"][0]
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/recordings/manage", "entry_id": entry.entry_id,
+                                   "action": "stop_delete", "token": token, "confirm": True})
+        assert (await ws.receive_json())["error"]["code"] == "recording_stop_uncertain"
+        stop.assert_not_awaited()
+        delete.assert_not_awaited()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("timeout", [False, True])
 async def test_unverified_stop_never_deletes(hass, hass_ws_client, timeout):
     """Block deletion when stop times out or the timer still runs after success."""

@@ -55,7 +55,9 @@ def recording_views(
         action = actions.get(id(item))
         if action is not None and action_enabled(coordinator, action["action"]):
             token = _token(coordinator, action)
-            if token not in coordinator.consumed_recording_tokens and not coordinator.recording_uncertain:
+            timer = action["timer"]
+            if (token not in coordinator.consumed_recording_tokens and not coordinator.recording_uncertain
+                    and (timer is None or timer["service"].rstrip(":") not in coordinator.uncertain_recurring_services)):
                 view["action_token"], view["action"] = token, action["action"]
         views.append(view)
     return views
@@ -119,7 +121,7 @@ async def websocket_recording_manage(
         item, action = matches[0]
         timer = action["timer"]
         key = (timer["service"].rstrip(":"), timer["begin"], timer["end"]) if timer else None
-        if key is not None and key in coordinator.uncertain_timer_operations:
+        if key is not None and (key in coordinator.uncertain_timer_operations or key[0] in coordinator.uncertain_recurring_services):
             connection.send_error(msg["id"], "recording_stop_uncertain", "The associated timer has an uncertain operation. Check the receiver.")
             return
         if not action_enabled(coordinator, msg["action"]):

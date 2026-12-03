@@ -117,7 +117,7 @@ requires a nonnegative integer `event_id`, integer timestamps and a nonempty
 bouquet and service reference and a `repeated` integer mask 0–127, default 0.
 Rescheduling and manual creation reject ambiguous or nonexistent local
 times, past/near-future starts and invalid intervals. Rename permits printable
-ASCII and `ÄÖÜäöüß` only.
+ASCII and, for the default profile only, `ÄÖÜäöüß`.
 
 A timer item contains `title`, `service`, `begin`, `end`, `enabled` and
 `repeat`; individual values may be `null`. Depending on authorization,
@@ -125,14 +125,34 @@ options, freshness and eligibility it may also contain `action_token`,
 `delete_token` and/or `edit_token`. Use the token corresponding to the
 requested action; availability flags alone do not guarantee that any given
 timer is eligible. `action_token` is for toggle, `delete_token` for delete,
-and `edit_token` for rename or reschedule.
+and `edit_token` for rename. `reschedule_allowed` indicates whether that timer
+can also be rescheduled, subject to the global flag and minute alignment.
+For selected extended profiles, `shift_minute_allowed` instead permits only
+shifting both timestamps forward by exactly 60 seconds, subject to the global
+flag and a fresh pre-write check.
+`rename_ascii_only` indicates the stricter naming rule for extended profiles.
 
-Actions are limited to future, idle, non-repeating recording timers.
+Toggle and delete are limited to future, idle, non-repeating recording timers.
 Toggle is limited to eligible manual timers; delete also supports eligible
-EPG-associated timers. Editing additionally requires the observed default
-timer profile; rescheduling requires minute-aligned original times.
-Receiver state is rechecked before and after writes. The integration does not
-offer general or recurring timer editing.
+EPG-associated timers. Rename additionally supports the selected repeating
+and disabled VPS profiles described in the README, with exactly 35 observed
+fields and at most 256 log entries. General rescheduling remains limited to the
+non-repeating default profile. A one-minute forward shift is available for
+those selected extended profiles only with minute-aligned times, no other
+timer on the service, matching receiver and HA display times, an eligible
+weekday for recurrence and unambiguous local times without date or offset
+transitions at the endpoints. These conditions are rechecked before writing.
+Future recurring occurrences around daylight-saving transitions are not verified.
+Receiver state is rechecked before and after writes. General editing remains
+unavailable. The edit token covers the complete timer object; a fresh read
+must match it except for up to 256 appended log entries. Request a new list
+and review it before retrying if the snapshot changed.
+For renames, the post-write check compares all returned fields against the
+fresh pre-write object, except the requested name and append-only logs.
+For time changes, it also compares the other returned fields and verifies
+duration if supplied. For extended one-minute shifts, it additionally checks
+display times, preparation time and the observed next-activation behavior.
+For general time changes, exact derived values are not all verified.
 
 ## Recordings
 

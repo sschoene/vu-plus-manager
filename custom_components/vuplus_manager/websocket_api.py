@@ -1,6 +1,8 @@
 """Authenticated receiver status and guarded timer API."""
 
 from collections import Counter
+from copy import deepcopy
+from datetime import datetime
 import hashlib
 import hmac
 import json
@@ -18,9 +20,12 @@ from .coordinator import VuPlusCoordinator
 from .epg import Event, parse_event, parse_integer, parse_named_reference, program_rows
 from .models import InvalidResponse
 from .recordings import filter_recording_metadata, parse_recording, recording_directory
-from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, valid_timer_edit_name
+from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, valid_timer_edit_name, verified_minute_shift
 from .websocket_autotimer import websocket_autotimer_list, websocket_autotimer_manage
 from .websocket_recordings import action_enabled, load_recordings, recording_views, websocket_recording_manage
+
+
+_MAX_EDIT_LOG_APPEND = 256
 
 
 @websocket_api.websocket_command(
@@ -57,20 +62,40 @@ def websocket_timers_list(
     )
     if can_manage or can_edit:
         now = int(dt_util.utcnow().timestamp())
-        counts = Counter(_raw_timer_key(item) for item in coordinator.data.timers)
+        raw_keys = [_raw_timer_key(item) for item in coordinator.data.timers]
+        counts = Counter(raw_keys)
+        try:
+            zone = ZoneInfo(hass.config.time_zone)
+        except ZoneInfoNotFoundError:
+            zone = None
         for timer, item in zip(timers, coordinator.data.timers, strict=True):
             if can_manage and (identity := actionable_timer(item, now)) is not None:
                 key = _timer_key(identity)
-                if counts[key] == 1 and key not in coordinator.uncertain_timer_operations:
+                if (counts[key] == 1 and key not in coordinator.uncertain_timer_operations
+                        and key[0] not in coordinator.uncertain_recurring_services):
                     timer["action_token"] = _timer_action_token(coordinator, identity)
             if can_manage and (delete_identity := deletable_timer(item, now)) is not None:
                 key = _timer_key(delete_identity)
-                if counts[key] == 1 and key not in coordinator.uncertain_timer_operations:
+                if (counts[key] == 1 and key not in coordinator.uncertain_timer_operations
+                        and key[0] not in coordinator.uncertain_recurring_services):
                     timer["delete_token"] = _timer_action_token(coordinator, delete_identity)
             if can_edit and (edit_identity := editable_timer(item, now)) is not None:
                 key = _timer_key(edit_identity)
-                if counts[key] == 1 and key not in coordinator.uncertain_timer_operations:
+                if (counts[key] == 1 and key not in coordinator.uncertain_timer_operations
+                        and key[0] not in coordinator.uncertain_recurring_services
+                        and (not edit_identity.get("repeated") or (
+                            not any(other[0] == key[0] for other in coordinator.uncertain_timer_operations)
+                            and not any(service == key[0] for service, _ in coordinator.uncertain_timer_creations)
+                        ))):
                     timer["edit_token"] = _timer_action_token(coordinator, edit_identity)
+                    timer["reschedule_allowed"] = "repeated" not in edit_identity
+                    timer["rename_ascii_only"] = "repeated" in edit_identity
+                    if (zone is not None and verified_minute_shift(item, edit_identity, zone)
+                            and all(other is not None and other[2] > other[1]
+                                    and (other[0] != key[0] or other == key) for other in raw_keys)
+                            and not any(other[0] == key[0] for other in coordinator.uncertain_timer_operations)
+                            and not any(service == key[0] for service, _ in coordinator.uncertain_timer_creations)):
+                        timer["shift_minute_allowed"] = True
     offset = msg["offset"]
     connection.send_result(msg["id"], {
         "timers": timers[offset : offset + msg["limit"]],
@@ -331,12 +356,82 @@ def _timer_action_token(coordinator: VuPlusCoordinator, identity: dict[str, Any]
     return hmac.new(coordinator.timer_action_secret, payload, hashlib.sha256).hexdigest()
 
 
+def _edit_token_matches(
+    coordinator: VuPlusCoordinator, item: dict[str, Any], identity: dict[str, Any], now: int, token: str,
+) -> bool:
+    """Accept an unchanged snapshot or one with only appended receiver logs."""
+    if hmac.compare_digest(_timer_action_token(coordinator, identity), token):
+        return True
+    logs = item.get("logentries")
+    if not isinstance(logs, list):
+        return False
+    for count in range(len(logs) - 1, max(0, len(logs) - _MAX_EDIT_LOG_APPEND) - 1, -1):
+        prefix = editable_timer({**item, "logentries": logs[:count]}, now)
+        if prefix is not None and hmac.compare_digest(_timer_action_token(coordinator, prefix), token):
+            return True
+    return False
+
+
 def _raw_timer_key(item: dict[str, Any]) -> tuple[str, int, int] | None:
     service = item.get("serviceref")
     begin, end = parse_integer(item.get("begin")), parse_integer(item.get("end"))
     if not isinstance(service, str) or not service.rstrip(":") or begin is None or end is None:
         return None
     return service.rstrip(":"), begin, end
+
+
+def _timer_preserves_fields(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    name: str | None = None,
+    times: tuple[int, int] | None = None,
+) -> bool:
+    """Compare preserved fields and account for expected edit-related changes."""
+    if before.keys() != after.keys():
+        return False
+    expected = before.copy()
+    if name is not None:
+        expected["name"] = name
+    if times is not None:
+        expected["begin"], expected["end"] = after["begin"], after["end"]
+        if "duration" in before:
+            expected["duration"] = times[1] - times[0]
+        for field in ("realbegin", "realend", "startprepare", "nextactivation"):
+            if field not in before:
+                continue
+            old, new = before[field], after[field]
+            if field == "nextactivation" and old is None:
+                if new is not None and type(new) is not int:
+                    return False
+            elif type(new) is not type(old):
+                return False
+            expected[field] = new
+    if "logentries" in before and "logentries" in after:
+        old_logs, new_logs = before["logentries"], after["logentries"]
+        if not isinstance(old_logs, list) or not isinstance(new_logs, list):
+            return False
+        if json.dumps(old_logs, sort_keys=True) != json.dumps(new_logs[:len(old_logs)], sort_keys=True):
+            return False
+        expected["logentries"] = new_logs
+    return json.dumps(expected, sort_keys=True) == json.dumps(after, sort_keys=True)
+
+
+def _minute_shift_preserves_derived(
+    before: dict[str, Any], after: dict[str, Any], begin: int, end: int, zone: ZoneInfo,
+) -> bool:
+    """Verify the timing metadata observed in the isolated one-minute probes."""
+    old_next = before["nextactivation"]
+    new_next = after["nextactivation"]
+    return (
+        after["realbegin"] == datetime.fromtimestamp(begin, zone).strftime("%d.%m.%Y %H:%M")
+        and after["realend"] == datetime.fromtimestamp(end, zone).strftime("%d.%m.%Y %H:%M")
+        and type(after["startprepare"]) is int
+        and after["startprepare"] == before["startprepare"] + 60
+        and (new_next is None if old_next is None else (
+            type(new_next) is int and new_next in (old_next, old_next + 60)
+        ))
+    )
 
 
 @websocket_api.websocket_command({
@@ -351,7 +446,7 @@ def _raw_timer_key(item: dict[str, Any]) -> tuple[str, int, int] | None:
 async def websocket_timer_rename(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Rename only a freshly verified idle default-profile timer."""
+    """Rename only a freshly verified idle timer with an observed profile."""
     coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if coordinator is None:
         connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
@@ -373,7 +468,7 @@ async def websocket_timer_rename(
             return
         now = int(dt_util.utcnow().timestamp())
         identities = [identity for item in before if (identity := editable_timer(item, now)) is not None
-                      and hmac.compare_digest(_timer_action_token(coordinator, identity), msg["token"])]
+                      and _edit_token_matches(coordinator, item, identity, now, msg["token"])]
         if len(identities) != 1:
             connection.send_error(msg["id"], "timer_changed", "The timer changed or is not eligible.")
             return
@@ -382,8 +477,18 @@ async def websocket_timer_rename(
         if sum(_raw_timer_key(item) == key for item in before) != 1:
             connection.send_error(msg["id"], "timer_changed", "The timer identity is ambiguous.")
             return
-        if key in coordinator.uncertain_timer_operations:
+        original = deepcopy(next(item for item in before if _raw_timer_key(item) == key))
+        recurring = identity.get("repeated", 0) != 0
+        if (key in coordinator.uncertain_timer_operations
+                or key[0] in coordinator.uncertain_recurring_services
+                or (recurring and (
+                    any(other[0] == key[0] for other in coordinator.uncertain_timer_operations)
+                    or any(service == key[0] for service, _ in coordinator.uncertain_timer_creations)
+                ))):
             connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
+            return
+        if "repeated" in identity and not msg["name"].isascii():
+            connection.send_error(msg["id"], "invalid_name", "Use printable ASCII characters for this timer profile.")
             return
         if identity["name"] == msg["name"]:
             connection.send_error(msg["id"], "invalid_name", "Choose a different timer name.")
@@ -392,6 +497,8 @@ async def websocket_timer_rename(
             connection.send_error(msg["id"], "timer_unavailable", "Timer editing is not enabled.")
             return
         coordinator.uncertain_timer_operations.add(key)
+        if recurring:
+            coordinator.uncertain_recurring_services.add(key[0])
         error: OpenWebifError | None = None
         try:
             await coordinator.client.async_rename_timer(identity, msg["name"])
@@ -400,10 +507,18 @@ async def websocket_timer_rename(
         await coordinator.async_refresh()
         after = [item for item in coordinator.data.timers if _raw_timer_key(item) == key] if coordinator.last_update_success else None
         expected = {**identity, "name": msg["name"]}
-        if error is not None or after is None or len(after) != 1 or editable_timer(after[0], int(dt_util.utcnow().timestamp())) != expected:
+        expected.pop("snapshot", None)
+        actual = editable_timer(after[0], int(dt_util.utcnow().timestamp())) if after and len(after) == 1 else None
+        if actual is not None:
+            actual.pop("snapshot", None)
+        if (error is not None or after is None or len(after) != 1
+                or actual != expected
+                or not _timer_preserves_fields(original, after[0], name=msg["name"])):
             connection.send_error(msg["id"], "timer_uncertain", "The timer may have changed. Check the receiver before retrying.")
             return
         coordinator.uncertain_timer_operations.discard(key)
+        if recurring:
+            coordinator.uncertain_recurring_services.discard(key[0])
         connection.send_result(msg["id"], {"outcome": "renamed"})
 
 
@@ -451,12 +566,14 @@ async def websocket_timer_reschedule(
             return
         now = int(dt_util.utcnow().timestamp())
         identities = [identity for item in before if (identity := editable_timer(item, now)) is not None
-                      and hmac.compare_digest(_timer_action_token(coordinator, identity), msg["token"])]
+                      and _edit_token_matches(coordinator, item, identity, now, msg["token"])]
         if (len(identities) != 1
                 or identities[0]["begin"] % 60 != 0 or identities[0]["end"] % 60 != 0):
             connection.send_error(msg["id"], "timer_changed", "The timer changed or is not eligible.")
             return
         identity = identities[0]
+        extended = "repeated" in identity
+        recurring = bool(identity.get("repeated", 0))
         old_key = _timer_key(identity)
         new_key = (old_key[0], begin, end)
         if old_key == new_key:
@@ -465,7 +582,19 @@ async def websocket_timer_reschedule(
         if sum(_raw_timer_key(item) == old_key for item in before) != 1:
             connection.send_error(msg["id"], "timer_changed", "The timer identity is ambiguous.")
             return
-        if new_key[0] in coordinator.uncertain_recurring_services or any(other[0] == new_key[0] and begin < other[2] and end > other[1]
+        original = deepcopy(next(item for item in before if _raw_timer_key(item) == old_key))
+        if extended and (
+            begin != identity["begin"] + 60 or end != identity["end"] + 60
+            or not verified_minute_shift(original, identity, zone)
+        ):
+            connection.send_error(msg["id"], "timer_unavailable", "Only the verified one-minute shift is available for this timer profile.")
+            return
+        if ("duration" in original
+                and (type(original["duration"]) is not int
+                     or original["duration"] != identity["end"] - identity["begin"])):
+            connection.send_error(msg["id"], "timer_check_failed", "The timer duration could not be verified.")
+            return
+        if new_key[0] in coordinator.uncertain_recurring_services or any(other[0] == new_key[0] and (extended or (begin < other[2] and end > other[1]))
                for other in coordinator.uncertain_timer_operations) or any(
                    service == new_key[0] for service, _ in coordinator.uncertain_timer_creations
                ) or old_key in coordinator.uncertain_timer_operations:
@@ -478,6 +607,9 @@ async def websocket_timer_reschedule(
                 return
             if other_key == old_key or other_key[0] != new_key[0]:
                 continue
+            if extended:
+                connection.send_error(msg["id"], "timer_exists", "Another timer exists for this service.")
+                return
             repeated = item.get("repeated")
             if not (repeated is False or parse_integer(repeated) == 0):
                 connection.send_error(msg["id"], "timer_unknown", "A repeating timer exists for this service.")
@@ -493,6 +625,8 @@ async def websocket_timer_reschedule(
             connection.send_error(msg["id"], "invalid_time", "Choose a future start and a later end.")
             return
         coordinator.uncertain_timer_operations.update((old_key, new_key))
+        if recurring:
+            coordinator.uncertain_recurring_services.add(old_key[0])
         error: OpenWebifError | None = None
         try:
             await coordinator.client.async_reschedule_timer(identity, begin, end)
@@ -503,12 +637,20 @@ async def websocket_timer_reschedule(
         old_matches = [item for item in timers if _raw_timer_key(item) == old_key] if timers is not None else None
         new_matches = [item for item in timers if _raw_timer_key(item) == new_key] if timers is not None else None
         expected = {**identity, "begin": begin, "end": end}
+        expected.pop("snapshot", None)
+        actual = editable_timer(new_matches[0], int(dt_util.utcnow().timestamp())) if new_matches and len(new_matches) == 1 else None
+        if actual is not None:
+            actual.pop("snapshot", None)
         if (error is not None or old_matches is None or old_matches or new_matches is None
                 or len(new_matches) != 1
-                or editable_timer(new_matches[0], int(dt_util.utcnow().timestamp())) != expected):
+                or actual != expected
+                or (extended and not _minute_shift_preserves_derived(original, new_matches[0], begin, end, zone))
+                or not _timer_preserves_fields(original, new_matches[0], times=(begin, end))):
             connection.send_error(msg["id"], "timer_uncertain", "The timer may have changed. Check the receiver before retrying.")
             return
         coordinator.uncertain_timer_operations.difference_update((old_key, new_key))
+        if recurring:
+            coordinator.uncertain_recurring_services.discard(old_key[0])
         connection.send_result(msg["id"], {"outcome": "rescheduled"})
 
 
@@ -553,7 +695,7 @@ async def websocket_timer_manage(
         if sum(_raw_timer_key(item) == key for item in before) != 1:
             connection.send_error(msg["id"], "timer_changed", "The timer identity is ambiguous.")
             return
-        if key in coordinator.uncertain_timer_operations:
+        if key in coordinator.uncertain_timer_operations or key[0] in coordinator.uncertain_recurring_services:
             connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
             return
         if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is not True:
