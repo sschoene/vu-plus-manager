@@ -4,9 +4,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant import config_entries
+from homeassistant.components.lovelace.const import LOVELACE_DATA
+from homeassistant.components.lovelace.resources import ResourceStorageCollection
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.translation import async_get_translations
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.vuplus_manager.client import AuthenticationError, ConnectionError, OpenWebifError
@@ -154,6 +157,10 @@ async def test_card_resource_survives_reload(hass, hass_client):
         return_value=ReceiverData(timers=(), recordings=()),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
+        resources = hass.data[LOVELACE_DATA].resources
+        assert isinstance(resources, ResourceStorageCollection)
+        entries = resources.async_items()
+        assert sum(item["url"] == "/vuplus_manager/vuplus-manager-card.js" for item in entries) == 1
         client = await hass_client()
         response = await client.get("/vuplus_manager/vuplus-manager-card.js")
         assert response.status == 200
@@ -171,9 +178,54 @@ async def test_card_resource_survives_reload(hass, hass_client):
         assert response.status == 200
         assert "export class ProgramTimeline" in await response.text()
         assert await hass.config_entries.async_reload(entry.entry_id)
+        assert sum(item["url"] == "/vuplus_manager/vuplus-manager-card.js" for item in resources.async_items()) == 1
         response = await client.get("/vuplus_manager/vuplus-manager-card.js")
         assert response.status == 200
         assert await hass.config_entries.async_unload(entry.entry_id)
+        assert any(item["url"] == "/vuplus_manager/vuplus-manager-card.js" for item in resources.async_items())
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        assert not any(item["url"] == "/vuplus_manager/vuplus-manager-card.js" for item in resources.async_items())
+
+
+@pytest.mark.asyncio
+async def test_existing_card_resource_is_not_claimed_or_removed(hass):
+    """Keep an existing user-managed resource, including its cache query."""
+    assert await async_setup_component(hass, "lovelace", {})
+    resources = hass.data[LOVELACE_DATA].resources
+    assert isinstance(resources, ResourceStorageCollection)
+    if not resources.loaded:
+        await resources.async_load()
+        resources.loaded = True
+    item = await resources.async_create_item({
+        "url": "/vuplus_manager/vuplus-manager-card.js?v=existing", "res_type": "module",
+    })
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+        new_callable=AsyncMock, return_value=ReceiverData(timers=(), recordings=()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        assert len(resources.async_items()) == 1
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        assert resources.async_items() == [item]
+
+
+@pytest.mark.asyncio
+async def test_yaml_dashboard_resources_stay_user_managed(hass, caplog):
+    """Warn rather than modifying YAML resources."""
+    assert await async_setup_component(hass, "lovelace", {"lovelace": {"mode": "yaml"}})
+    resources = hass.data[LOVELACE_DATA].resources
+    before = list(resources.async_items())
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+        new_callable=AsyncMock, return_value=ReceiverData(timers=(), recordings=()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        assert resources.async_items() == before
+        assert "YAML-managed" in caplog.text
 
 
 @pytest.mark.asyncio

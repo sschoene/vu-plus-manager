@@ -77,11 +77,12 @@ is not evidence that a write failed or that it is safe to repeat.
 | Sanitized isolated receiver probes | Specific reported or observed read/write behavior on the tested device and profile. | General compatibility, all fields, all recurrence combinations, future versions or all conflict/trash scenarios. |
 | Real Home Assistant end-to-end acceptance | The particular tested dashboard-to-receiver workflow and environment. | Other environments or profiles. This acceptance remains open for the documented actions. |
 
-The target environment has been reported as VTi 15.0.04 / OpenVuPlus 3.0 and
-OpenWebif 1.2.0; these identifiers are not independently established by a
-version probe. AutoTimer discovery reported API 1.3 and configuration format
-7, not a verified plugin package release. Compatibility beyond the tested
-receiver remains unverified.
+On 2026-12-03, the target receiver's read-only `/api/about` response identified
+a Vu+ Uno 4K with VTi 15.0.04, OpenVuPlus 3.0 and OpenWebif 1.2.8. The
+previously user-reported OpenWebif version was 1.2.0; the reason for the
+difference is unknown. AutoTimer discovery reported API 1.3 and configuration
+format 7, not a verified plugin package release. Compatibility beyond the
+tested receiver remains unverified.
 
 Read-only TV bouquet/EPG windows and isolated EPG, manual and recurring timer,
 disabled AutoTimer and recording operations have device evidence, with the

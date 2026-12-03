@@ -1,5 +1,40 @@
 # Runtime Validation Report
 
+## Consolidated plan A: dashboard follow-up (2026-12-03)
+
+- The user reports passing the requested dashboard checks except text selection,
+  focus order, AutoTimer details and timer enable/disable. See
+  [receiver acceptance](device-acceptance.md) for the scope and missing details.
+- Card text selection is now explicitly enabled, including the WebKit property.
+  In a synthetic Chromium page with selection disabled on a parent, overriding
+  the card style enabled mouse selection. This does not reproduce or verify the
+  user's Safari/real-HA issue. In the same synthetic browser, Tab reached the
+  EPG load button from the hours selector when the button was enabled.
+- Automatic storage-mode resource registration uses the Lovelace resource
+  collection; YAML remains manual. This internal collection's long-term
+  stability is not guaranteed. Local lifecycle and YAML tests do not establish
+  target-HA installation, browser caching, or cold-load behavior.
+- Regression suites passed: 179 Python tests and 59 Node tests, exit code 0.
+- No receiver writes were performed during the follow-up. Unresolved usability
+  and timer-profile questions remain open; no real-HA release signoff is claimed.
+
+## Consolidated plan A: read-only validation (2026-12-03)
+
+- The receiver's read-only HTTP API and the integration client/parsers
+  returned valid timer, recording, EPG and AutoTimer data. Four bounded EPG
+  windows were checked for membership, overlap and grouping. See
+  [receiver acceptance](device-acceptance.md) for counts and limitations.
+- The browser page available in this session was a standalone synthetic card,
+  not an authenticated Home Assistant instance. Actual HA startup, resource
+  loading, dashboard behavior and desktop Safari remain unverified; the
+  synthetic page does not upgrade the HA acceptance status. The user
+  confirmed that the actual HA dashboard is inaccessible from this session.
+- No application or receiver writes were performed. Node 24.22.1 was
+  available; the Docker daemon was unavailable. No new integration or E2E
+  test suite was run as part of this read-only device probe.
+
+**Verdict: receiver read-only evidence partial; real HA acceptance pending.**
+
 ## HACS release automation
 
 - Added automatic PR/main/manual validation and a reusable check workflow:

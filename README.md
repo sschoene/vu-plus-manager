@@ -68,9 +68,11 @@ project scope. Receiver-specific limitations are documented below.
 - [HACS](https://hacs.xyz/) for HACS installation, or filesystem access to
   the Home Assistant configuration directory for manual installation.
 
-The intended receiver environment is VTi 15.0.04, OpenVuPlus 3.0, and
-OpenWebif 1.2.0. Compatibility with all image versions and individual API
-operations has not been verified. Automated tests have run against Home
+The tested receiver reports VTi 15.0.04, OpenVuPlus 3.0 and OpenWebif 1.2.8
+through its read-only `/api/about` endpoint. An earlier user report listed
+OpenWebif 1.2.0; the reason for the difference has not been established.
+Compatibility with all image versions and individual API operations has not
+been verified. Automated tests have run against Home
 Assistant 2025.4.4 with Python 3.13. The user reports successful read-only
 checks on Home Assistant 2026.11.3, which has not yet been verified by the
 automated test suite.
@@ -101,7 +103,7 @@ if the menu differs in your version.
 3. **Restart Home Assistant** to load the updated Python integration and
    register all bundled frontend modules; integration reload alone is not a
    substitute when static resource registrations change.
-4. Hard-refresh each dashboard browser or clear its frontend cache. Keep the
+4. Hard-refresh each dashboard browser or clear its frontend cache. Keep any
    existing `/vuplus_manager/vuplus-manager-card.js` JavaScript module resource;
    do not add separate resource entries for its imported modules.
 5. Check the Home Assistant logs, connection status, EPG search, timer list and
@@ -281,18 +283,24 @@ flow remains a separate acceptance check.
 
 ### Dashboard card
 
-The card is bundled with the integration. Register its resource once:
+The card is bundled with the integration. When dashboard resources use
+storage mode, the integration registers its JavaScript module automatically
+when the integration entry is set up. Reload the browser after setup. An
+existing matching module resource is reused. If resources are managed in YAML,
+add `/vuplus_manager/vuplus-manager-card.js` as a JavaScript module yourself;
+the integration logs a warning instead of modifying YAML.
 
-1. Open **Settings → Dashboards → Resources** (the menu may be in the
-   top-right corner) and select **Add resource**.
-2. Set the URL to `/vuplus_manager/vuplus-manager-card.js` and select
-   **JavaScript module**. Reload the browser after saving.
-3. Add a manual card to a dashboard:
+Add a manual card to a dashboard:
 
-   ```yaml
-   type: custom:vuplus-manager-card
-   entry_id: CONFIG_ENTRY_ID
-   ```
+```yaml
+type: custom:vuplus-manager-card
+entry_id: CONFIG_ENTRY_ID
+```
+
+Automatic registration uses Home Assistant's Lovelace resource collection,
+whose stability as an integration API is not guaranteed. It is tested locally
+against HA 2025.4.4; target-HA installation remains to be verified. The
+integration removes only the resource it created when its entry is deleted.
 
 The same configuration is available in [examples/dashboard-card.yaml](examples/dashboard-card.yaml).
 Replace `CONFIG_ENTRY_ID` with the Vu+ Manager config entry ID. For example,

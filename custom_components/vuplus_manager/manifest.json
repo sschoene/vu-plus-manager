@@ -4,7 +4,7 @@
   "categories": ["media_entertainment"],
   "codeowners": ["@sschoene"],
   "config_flow": true,
-  "dependencies": ["http", "websocket_api"],
+  "dependencies": ["http", "lovelace", "websocket_api"],
   "documentation": "https://github.com/sschoene/vu-plus-manager",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/sschoene/vu-plus-manager/issues",

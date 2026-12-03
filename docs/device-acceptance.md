@@ -4,6 +4,70 @@ Status: **Not completed overall**. Individual approved receiver probes are
 recorded below; actual Home Assistant dashboard-to-receiver acceptance remains
 open. Later phase sections supersede earlier historical availability statements.
 
+## User-reported dashboard acceptance (2026-12-03)
+
+- The user reports successful EPG listing and search, timer creation and
+  deletion, and recording deletion. No particular timer profile, recording
+  type or receiver trash behavior can be inferred from these reports.
+- The user reports the other requested checks passed, except for the issues
+  below. These checks covered automatic bouquet/program loading, timeline
+  navigation, dashboard layouts, refresh, displayed timer status, timer
+  name/time editing and AutoTimer display. Exact HA version, viewport, timer
+  profiles and optional test conditions were not supplied.
+- On desktop Safari, text selection and copying fail across the card's views.
+  Keyboard focus is visible and controls are operable, but the user reports
+  that focus order is sometimes unexpected, including from the EPG additional
+  hours selector to the load button. The user wants AutoTimer details to show
+  a clearer summary of match text, time range and channel names rather than raw
+  criteria. Timer activation/deactivation was unavailable for manual and EPG
+  timers, although timer management was enabled. Exact timer eligibility and
+  administrator status were not reported.
+- These are user-reported outcomes, not independent observations. Accessibility
+  with a screen reader and the previously unobserved EPG edge cases remain open.
+- Follow-up: the card explicitly requests selectable text, including WebKit's
+  prefixed property. A synthetic browser test with a non-selectable parent
+  could select card text, but the reported Safari/real-HA cause and fix are
+  not independently verified. With the load button enabled, a synthetic
+  Chromium check moved focus from the hours selector to that button. Safari's
+  keyboard-navigation settings may affect whether Tab stops on buttons;
+  that explanation is not confirmed for the user's environment.
+
+## Consolidated plan A: read-only receiver baseline (2026-12-03)
+
+- `/api/about` returned HTTP 200 and identified a Vu+ Uno 4K, VTi 15.0.04,
+  OpenVuPlus 3.0 and `OWIF 1.2.8`. Earlier notes record a user-reported
+  OpenWebif 1.2.0; the cause of the difference has not been determined.
+  These are receiver-reported values, not independently verified packages.
+- HTTP requests without credentials succeeded for `/api/about`,
+  `/api/timerlist`, `/api/movielist`, `/api/bouquets`, `/api/epgsearch`,
+  `/autotimer` and `/autotimer/get`. This establishes access to these reads
+  on the tested connection only; it does not prove the authentication policy
+  of other endpoints or HTTPS behavior. AutoTimer returned configuration
+  format 7 and API 1.3; its package release remains unknown.
+- The actual integration client and parsers read a snapshot of four timers
+  and 18 recordings, parsed 128 results for a non-sensitive EPG search, and
+  parsed four AutoTimer rules. All searched events matched timer status
+  `none`; this does not exercise active, disabled or unknown matching on the
+  receiver. This is not an HA coordinator, WebSocket or dashboard test.
+- Using the actual client and EPG grouping code, four current sequential
+  two-hour windows for the first TV bouquet returned 122, 134, 132 and 86
+  events. All events belonged to the 29 listed services and overlapped their
+  requested window. Across the windows there were 390 distinct event identities
+  and 84 repeated observations. No observed event started or ended exactly
+  on a window boundary. Adjacent observed events had zero gaps and two
+  overlaps; these are observations, not proof of receiver completeness.
+  Current status was available for 28 services and incomplete for one;
+  next status was candidate for 27, incomplete for one and ambiguous for one.
+- Empty windows, exact boundary behavior, unseen gaps and truncation remain
+  unverified. No receiver writes were performed. The shared browser page was
+  a synthetic card with fixture data, not the actual HA dashboard; see the
+  later user-reported dashboard checks above. Independent real-HA and
+  screen-reader acceptance remain pending.
+- Resource-registration alternatives and their limits are documented in
+  [Card resource registration](card-resource-registration.md). The existing
+  storage-mode installation flow was subsequently changed as described there;
+  YAML resources remain manual.
+
 ## Improvements Phase 5: enabled and German-name timer edits (2026-12-03)
 
 - With user approval, isolated enabled and disabled manual timers were each

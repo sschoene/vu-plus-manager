@@ -10,7 +10,7 @@ export class CardLayout {
   /** Style the card with Home Assistant theme variables and mobile touch targets. */
   styles() {
     return `<style>
-      :host { display: block; container-type: inline-size; color: var(--primary-text-color, #212121); --manager-muted: var(--secondary-text-color, #727272); --manager-border: var(--divider-color, #ddd); }
+      :host { display: block; container-type: inline-size; color: var(--primary-text-color, #212121); -webkit-user-select: text; user-select: text; --manager-muted: var(--secondary-text-color, #727272); --manager-border: var(--divider-color, #ddd); }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
       ha-card { border-radius: var(--ha-card-border-radius, 16px); overflow: hidden; }

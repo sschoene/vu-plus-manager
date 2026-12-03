@@ -136,6 +136,13 @@ test("section tabs retain inputs and results and support roving keyboard focus",
   assert.equal(nodes.get("epg-panel-program").hidden, false);
 });
 
+test("card allows text selection even when the dashboard disables it", () => {
+  const { card } = loadCard();
+  const hostRule = card._layout.styles().match(/:host\s*\{([^}]+)\}/)[1];
+  assert.match(hostRule, /(?:^|;)\s*-webkit-user-select:\s*text\s*;/);
+  assert.match(hostRule, /(?:^|;)\s*user-select:\s*text\s*;/);
+});
+
 test("EPG intervals use the requested local dates and 24-hour times", () => {
   const { card } = loadCard();
   card._hass = { language: "en", config: { time_zone: "Europe/Berlin" } };
