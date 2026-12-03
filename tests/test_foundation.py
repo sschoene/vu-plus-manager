@@ -9,7 +9,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.translation import async_get_translations
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.vuplus_manager.client import AuthenticationError, ConnectionError
+from custom_components.vuplus_manager.client import AuthenticationError, ConnectionError, OpenWebifError
 from custom_components.vuplus_manager.const import CONF_SCHEME, DOMAIN
 from custom_components.vuplus_manager.models import ReceiverData
 
@@ -526,4 +526,99 @@ async def test_epg_browsing_rejects_unexpected_service_and_marks_stale(hass, has
         result = await ws.receive_json()
         assert result["result"]["events"][0]["timer_status"] == "unknown"
         assert result["result"]["timers_stale"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_current_program_bounded_windows_and_freshness(hass, hass_ws_client, hass_read_only_access_token):
+    """Find long-current successors using bounded windows without claiming completeness."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    now = 4102444800
+    current = {"id": 42, "sref": "service:", "title": "Long", "begin_timestamp": now - 60, "duration_sec": 10860}
+    following = {"id": 43, "sref": "service:", "title": "Next", "begin_timestamp": now + 10800, "duration_sec": 3600}
+
+    async def window(_bouquet, start):
+        end = start + 7200
+        return tuple(e for e in (current, following) if e["begin_timestamp"] < end and e["begin_timestamp"] + e["duration_sec"] > start)
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "Test"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock, return_value=(
+            {"servicereference": "service:", "servicename": "Station"},
+            {"servicereference": "empty:", "servicename": "Empty"},
+        )),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", side_effect=window) as epg,
+        patch("custom_components.vuplus_manager.websocket_api.dt_util") as clock,
+    ):
+        clock.utcnow.return_value.timestamp.return_value = now
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client(access_token=hass_read_only_access_token)
+        request = {"type": f"{DOMAIN}/epg/current", "entry_id": entry.entry_id, "kind": "tv", "bouquet": "bouquet:", "day_offset": 0}
+        await ws.send_json_auto_id(request.copy())
+        response = await ws.receive_json()
+        assert response["success"]
+        result = response["result"]
+        assert epg.await_count == 4
+        assert result["start"] == now and result["end"] == now + 8 * 3600
+        assert result["coverage"] == "bounded"
+        assert not result["timer_create_available"]
+        assert result["programs"][0]["current"]["id"] == 42
+        assert result["programs"][0]["next"]["id"] == 43
+        assert result["programs"][0]["next_status"] == "candidate"
+        assert result["programs"][0]["current"]["timer_status"] == "none"
+        assert result["programs"][1]["current_status"] == "incomplete"
+        assert result["programs"][1]["next_status"] == "incomplete"
+        hass.config_entries.async_update_entry(entry, options={"enable_epg_timer_create": True})
+        await ws.send_json_auto_id(request.copy())
+        assert not (await ws.receive_json())["result"]["timer_create_available"]
+        admin = await hass_ws_client()
+        await admin.send_json_auto_id(request.copy())
+        assert (await admin.receive_json())["result"]["timer_create_available"]
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator.last_update_success = False
+        await ws.send_json_auto_id(request.copy())
+        stale = (await ws.receive_json())["result"]
+        assert stale["timers_stale"]
+        assert stale["programs"][0]["current"]["timer_status"] == "unknown"
+        epg.reset_mock()
+        await ws.send_json_auto_id({**request, "day_offset": 6, "hour_offset": 22})
+        edge = (await ws.receive_json())["result"]
+        assert epg.await_count == 1
+        assert edge["end"] - edge["start"] == 7200
+        await ws.send_json_auto_id({**request, "bouquet": "unknown:"})
+        assert (await ws.receive_json())["error"]["code"] == "invalid_bouquet"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_current_program_rejects_invalid_or_failed_windows(hass, hass_ws_client):
+    """Fail explicitly rather than treating invalid or failed windows as empty."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    now = 4102444800
+    invalid = {"id": 42, "sref": "other:", "title": "Other", "begin_timestamp": now, "duration_sec": 60}
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "Test"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", new_callable=AsyncMock, return_value=(invalid,)) as epg,
+        patch("custom_components.vuplus_manager.websocket_api.dt_util") as clock,
+    ):
+        clock.utcnow.return_value.timestamp.return_value = now
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/epg/current", "entry_id": entry.entry_id, "kind": "tv", "bouquet": "bouquet:", "day_offset": 0}
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "browse_error"
+        epg.return_value = ({**invalid, "sref": "service:", "begin_timestamp": now + 7200},)
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "browse_error"
+        epg.return_value = ()
+        epg.side_effect = [(), OpenWebifError("offline")]
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "browse_error"
+        await ws.send_json_auto_id({**request, "hour_offset": False})
+        assert not (await ws.receive_json())["success"]
         assert await hass.config_entries.async_unload(entry.entry_id)

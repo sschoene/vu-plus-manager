@@ -155,4 +155,13 @@ async def test_epg_browse_against_local_receiver(hass, hass_ws_client, aiohttp_s
     assert result["success"]
     assert result["result"]["events"][0]["timer_status"] == "none"
     assert result["result"]["end"] - result["result"]["start"] == 7200
+    await ws.send_json_auto_id({
+        "type": f"{DOMAIN}/epg/current", "entry_id": entry.entry_id,
+        "kind": "tv", "bouquet": "bouquet:", "day_offset": 1,
+    })
+    current = (await ws.receive_json())["result"]
+    assert current["coverage"] == "bounded"
+    assert current["end"] - current["start"] == 8 * 3600
+    assert current["programs"][0]["current"]["timer_status"] == "none"
+    assert current["programs"][0]["next_status"] == "candidate"
     assert await hass.config_entries.async_unload(entry.entry_id)

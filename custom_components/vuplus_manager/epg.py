@@ -1,6 +1,7 @@
 """Parse the documented OpenWebif EPG search response."""
 
-from typing import Any, TypedDict
+from collections import defaultdict
+from typing import Any, Literal, TypedDict
 
 from .models import InvalidResponse
 
@@ -23,6 +24,62 @@ class NamedReference(TypedDict):
 
     ref: str
     name: str
+
+
+class ProgramRow(TypedDict):
+    """Events and uncertainty for one receiver-provided service."""
+
+    service: NamedReference
+    current: Event | None
+    next: Event | None
+    current_status: Literal["available", "incomplete", "ambiguous"]
+    next_status: Literal["candidate", "incomplete", "ambiguous"]
+
+
+def program_rows(services: list[NamedReference], events: list[Event], start: int) -> list[ProgramRow]:
+    """Group bounded EPG observations without claiming complete receiver coverage."""
+    unique: dict[tuple[str, int, int], Event] = {}
+    for event in events:
+        key = (event["sref"], event["id"], event["begin_timestamp"])
+        if key in unique and unique[key] != event:
+            raise InvalidResponse("Conflicting EPG event identity")
+        unique[key] = event
+    by_service: dict[str, list[Event]] = defaultdict(list)
+    for event in unique.values():
+        by_service[event["sref"]].append(event)
+
+    rows: list[ProgramRow] = []
+    for service in services:
+        ordered = sorted(by_service[service["ref"]], key=lambda event: (event["begin_timestamp"], event["id"]))
+        active = [event for event in ordered if event["begin_timestamp"] <= start < event["end_timestamp"]]
+        if len(active) > 1:
+            rows.append(ProgramRow(service=service, current=None, next=None, current_status="ambiguous", next_status="ambiguous"))
+            continue
+        current = active[0] if active else None
+        earliest = current["end_timestamp"] if current else start
+        overlaps_current = current is not None and any(
+            start < event["begin_timestamp"] < earliest for event in ordered
+        )
+        future = [event for event in ordered if event["begin_timestamp"] >= earliest]
+        if overlaps_current or (
+            len(future) > 1 and future[1]["begin_timestamp"] < future[0]["end_timestamp"]
+        ):
+            next_event = None
+            next_status: Literal["candidate", "incomplete", "ambiguous"] = "ambiguous"
+        elif future:
+            next_event = future[0]
+            next_status = "candidate"
+        else:
+            next_event = None
+            next_status = "incomplete"
+        rows.append(ProgramRow(
+            service=service,
+            current=current,
+            next=next_event,
+            current_status="available" if current else "incomplete",
+            next_status=next_status,
+        ))
+    return rows
 
 
 def parse_named_reference(ref: object, name: object) -> NamedReference:

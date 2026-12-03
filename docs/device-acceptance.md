@@ -4,6 +4,176 @@ Status: **Not completed overall**. Individual approved receiver probes are
 recorded below; actual Home Assistant dashboard-to-receiver acceptance remains
 open. Later phase sections supersede earlier historical availability statements.
 
+## Improvements Phase 2: current-program read path (2026-12-03)
+
+The following checks used only read-only requests to the configured receiver.
+No timer, recording or receiver setting was changed.
+
+- The first TV bouquet contained 29 services. Four sequential two-hour
+  windows at current time and +2, +4 and +6 hours returned HTTP 200, with
+  122, 114, 109 and 120 events respectively. Every returned event overlapped
+  its requested window and belonged to a listed service. Eighty-two event
+  identities appeared in more than one window.
+- Of the 29 services, 28 had one observed current event and a later
+  candidate; two current events extended beyond the first two-hour window
+  and also had a later candidate. One service had no observed current event.
+  No service had multiple observed current events. This does not establish
+  that any missing event is absent from the receiver's guide.
+- Two windows at +24/+26 hours and two spanning local midnight also returned
+  HTTP 200; their events overlapped the requested windows and belonged to
+  listed services. The midnight observation contained events spanning the
+  date boundary, and adjacent windows repeated event identities.
+- The implemented OpenWebif client, parser and grouping logic were separately
+  run against four current-time windows: 28 service rows had a current event
+  and later candidate; one was incomplete. This is not a Home Assistant
+  WebSocket or dashboard acceptance test.
+- Empty windows, exact boundary events, gaps, ambiguous overlaps, truncation,
+  failure behavior and receiver-imposed limits were not all observed on the
+  receiver. They remain unverified there; local tests cover representative
+  missing, overlapping, invalid and failed responses. In particular, no probe
+  proves the receiver returns every scheduled event.
+
+The additive `vuplus_manager/epg/current` WebSocket read path accepts the
+same TV bouquet and day/hour offsets as the existing `epg/browse` endpoint.
+It validates receiver-provided services and requests up to four sequential
+two-hour windows. Window starts do not exceed the existing maximum offset of
+six days and 22 hours; the returned `end` is the end of the last requested
+window. It rejects invalid, conflicting, out-of-window or unknown-service
+events rather than treating them as empty. A request failure fails the whole
+read.
+
+The result contains ordered `programs` rows with a service, `current` and
+`next` events, and per-event timer status. `current_status` is `available`,
+`incomplete` or `ambiguous`; `next_status` is `candidate`, `incomplete` or
+`ambiguous`. `coverage` is always `bounded`: even a candidate is the earliest
+observed later event, not a proof of complete receiver data. An incomplete
+or ambiguous result must not be presented as a definite absence. Timer state
+is `unknown` when the coordinator is stale; timer creation remains separately
+opted in and administrator-only. The existing browse endpoint and card
+behavior remain unchanged until the later UI phase.
+
+## Improvements Phase 1: baseline and probe gates (2026-12-03)
+
+This section defines future evidence collection; it does not report new
+receiver probes. No receiver requests, writes, or cleanup were performed for
+this baseline.
+
+### Local baseline
+
+- `.venv/bin/python -m pytest -q`: 169 passed, 0 failed, 0 skipped.
+- `node --test tests/frontend/*.test.cjs`: 49 passed, 0 failed, 0 skipped.
+  The frontend tests intentionally exercise and log simulated error paths.
+- Environment: Python 3.13.0, Home Assistant 2025.4.4,
+  `pytest-homeassistant-custom-component` 0.13.236, pytest 8.3.5 and
+  Node 24.22.1. The tests use local stubs; they do not establish behavior on
+  the target receiver or the actual HA dashboard.
+
+### Current implementation contract
+
+| Area | Current behavior and limitation |
+|---|---|
+| EPG mode | The card defaults to search. Bouquet discovery selects the first TV bouquet, but the program view requires a separate load action. |
+| EPG window | TV `epg/browse` validates the bouquet and its services, requests `/api/epgmulti` with `bRef`, Unix `time` and `endTime=120`, and returns events overlapping a two-hour window. A missing event in that window does not prove that no next event exists. |
+| EPG data | The parser requires `id`, `sref`, `title`, `begin_timestamp` and positive `duration_sec`; `sname`, `shortdesc` and `longdesc` are optional text. It derives `end_timestamp`. The browse result also supplies the service list, window bounds, timer freshness and timer-create availability. |
+| EPG actions | Matching produces `active`, `disabled`, `none` or `unknown`; stale timer data is unknown. Creation remains administrator-only and opt-in. |
+| Timer identity | Internal edit identity is `sref`, `begin`, `end`, `name`, `disabled`, `description` and `eit`; uniqueness uses service and original begin/end. The frontend receives display metadata and opaque tokens, not raw mutation identifiers. |
+| Timer edits | Rename is opt-in for future, idle, non-repeating default-profile timers, whether manual or EPG-associated; time changes additionally require a separate opt-in, disabled state and minute-aligned original times. Running, recurring and other profiles are not eligible. HA-to-receiver edit workflows remain unverified. |
+| Deletion | Timer and recording deletion both have confirmation dialogs and server-side checks. Stop-and-delete has a distinct warning and additional guards. |
+
+The edit guard also checks `state`, `repeated`, `justplay`, `cancelled`,
+`tags`, `dirname`, `afterevent`, `vpsplugin_enabled`,
+`vpsplugin_overwrite`, `vpsplugin_time`, `autoadjust`, `always_zap`,
+`dontsave`, `allow_duplicate`, `asrefs` and the presence/value of `filename`.
+`timerchange` currently sends `sRef`, `begin`, `end`, `channelOld`,
+`beginOld`, `endOld`, `name`, `description`, `disabled`, `justplay`,
+`afterevent`, `repeated`, `vpsplugin_enabled`, `vpsplugin_overwrite` and
+`vpsplugin_time`. This is the current guarded request, not proof that the
+listed fields exhaust the receiver's schema or preserve non-default values.
+
+### Read-only EPG evidence matrix
+
+All rows below are **pending** unless a separate result is recorded. Prior
+two-hour window evidence elsewhere in this document does not establish
+current-and-next completeness.
+
+| Scenario | Evidence required |
+|---|---|
+| Normal current and next | For a receiver-listed TV bouquet and service, record whether one window contains an event overlapping the selected instant and its chronological successor. |
+| Long current event | Observe a current event ending beyond the initial two-hour window; compare bounded follow-up windows and determine whether the successor can be identified. |
+| Gap or no data | Distinguish a known gap, an empty response and an incomplete horizon; do not conclude that no successor exists from an empty window. |
+| Window boundaries and midnight | Check events beginning or ending exactly at the window boundary and crossing local midnight; compare Unix instants and configured time zone rather than formatted strings. |
+| Ordering and duplicates | Check event order, repeated identities across adjacent windows, overlaps and membership in the receiver-provided service list. |
+| Limits and failures | Record HTTP status, response shape, supported parameters, latency and any receiver truncation or error. Establish whether the observed result can indicate completeness. |
+| Future navigation | Check an existing supported future offset separately from the current view and ensure the old two-hour browse contract remains usable. |
+
+For initial exploration, use at most four sequential two-hour windows per
+scenario, starting with the selected instant and advancing by two hours;
+stop on an error, unexpected response or device impact. Do not query past the
+existing seven-day navigation range. This is a conservative **probe limit**, not
+a chosen production horizon or proof of a receiver limit. If the next event
+lies beyond the tested horizon, mark the result incomplete. Probe an
+alternative endpoint only after its read-only semantics and a similarly
+bounded request plan are established. Record the request count, offsets,
+status, shape, completeness and sanitized observations, not the private
+bouquet, service or program values.
+
+### Isolated timer-edit evidence matrix
+
+Each cell requires its own before/after evidence for **rename** and **time
+change**; a pass in one cell or operation does not authorize another. Existing
+evidence is limited to the exact profiles and operations described in the
+historical sections below.
+
+| Disposable timer profile | Rename | Time change |
+|---|---|---|
+| Future manual, disabled, non-repeating, default fields | Previously observed narrowly; broader changes and HA workflow pending | One-minute shift observed with a simultaneous name change; independent time-only and HA workflow pending |
+| Future enabled but not running, non-repeating, default fields | One isolated active-timer rename observed; HA workflow pending | Pending |
+| EPG-associated, enabled and disabled | Pending profile-specific preservation evidence | Pending |
+| Recurring, enabled and disabled | Pending | Pending, including weekday mask and next occurrence |
+| Running recording timer | Pending, including state and recording integrity | Pending, including state and recording integrity |
+| Non-default VPS, description, tags, directory, after-event or other settings | Pending per field and combination | Pending per field and combination |
+| Unknown, missing or newly observed fields | Blocked until understood and preserved | Blocked until understood and preserved |
+
+For each probe, select a new uniquely named disposable timer and
+receiver-provided service, with a bounded non-conflicting interval. Before
+writing, read the timer list, reject ambiguous identities, same-service
+overlaps or unknown recurring conflicts, and identify the test using service,
+original begin/end and the unique test name. Never modify production timers or
+recordings. Take a fresh read immediately before the mutation and stop if any
+relevant field or identity changed.
+
+Compare the **complete receiver response object**, including field presence
+and types, before and after the single intended change. At minimum compare
+all identity, guard and request fields listed above, `serviceref`,
+`servicename`, and any additional receiver-reported fields. Check the intended
+new name or times separately; for rescheduling also verify the old identity is
+absent and the new identity uniquely present. Examine expected state changes
+explicitly rather than ignoring them. Repeat with representative conflict,
+local-time/DST, timeout and post-write mismatch cases in local tests; perform
+device-side failure probes only if they can be bounded safely. A positive
+response alone is not a pass. If any field is missing, unrepresentable or
+unexpectedly changed, or a read/write outcome is uncertain, stop, mark that
+profile unverified and inspect the receiver before any further operation.
+Never blindly retry.
+
+Current repository guidance permits read-only API calls and creating or
+editing timers without an additional request. All other receiver writes,
+including **deleting a test timer or recording**, require explicit prior user
+permission. Obtain approval before any test that could start or stop a
+recording, change other receiver settings, or require other side effects;
+do not assume permission to create or edit includes permission to clean up.
+Before cleanup, re-read and uniquely identify only the disposable object,
+confirm the appropriate approval, delete it once, and verify its absence.
+If identity or outcome is uncertain, do not automatically delete or retry;
+report the situation to the user. Record approval, outcome and cleanup status
+without credentials, tokens, private addresses, paths, service references,
+program details or unsanitized receiver responses.
+
+No broader editing capability may be exposed until the corresponding
+profile-specific request semantics, full field preservation, identity,
+conflict behavior and post-write reconciliation are verified. Local tests and
+real HA-to-receiver acceptance remain separate gates.
+
 ## Phase 6 delivery status (2026-12-01)
 
 - Saved searches and their storage decision are deferred to Phase 7 by user

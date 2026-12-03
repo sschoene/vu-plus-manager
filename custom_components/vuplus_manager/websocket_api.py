@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .const import CAPABILITIES, CONF_ENABLE_EPG_TIMER_CREATE, CONF_ENABLE_TIMER_EDIT, CONF_ENABLE_TIMER_MANAGEMENT, CONF_ENABLE_TIMER_RESCHEDULE, DOMAIN
 from .client import ApiError, OpenWebifError
 from .coordinator import VuPlusCoordinator
-from .epg import parse_event, parse_integer, parse_named_reference
+from .epg import Event, parse_event, parse_integer, parse_named_reference, program_rows
 from .models import InvalidResponse
 from .recordings import filter_recording_metadata, parse_recording, recording_directory
 from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer
@@ -185,6 +185,86 @@ async def websocket_epg_browse(
         ],
         "start": start,
         "end": end,
+        "timers_stale": stale,
+        "timer_create_available": (
+            coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
+            and connection.user is not None
+            and connection.user.is_admin
+        ),
+    })
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/epg/current",
+    vol.Required("entry_id"): str,
+    vol.Required("kind"): vol.In(("tv",)),
+    vol.Required("bouquet"): vol.All(str, vol.Length(min=1, max=512)),
+    vol.Required("day_offset"): vol.In(range(7)),
+    vol.Optional("hour_offset", default=0): vol.In(range(0, 24, 2)),
+})
+@websocket_api.async_response
+async def websocket_epg_current(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return bounded current-program observations for each TV service."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    if type(msg["day_offset"]) is not int or type(msg["hour_offset"]) is not int:
+        connection.send_error(msg["id"], "invalid_window", "Invalid EPG window.")
+        return
+    now = int(dt_util.utcnow().timestamp())
+    start = now + msg["day_offset"] * 86400 + msg["hour_offset"] * 3600
+    last_start = now + (6 * 24 + 22) * 3600
+    try:
+        bouquets = await coordinator.client.async_get_bouquets(msg["kind"])
+        if not any(item["ref"] == msg["bouquet"] for item in bouquets):
+            connection.send_error(msg["id"], "invalid_bouquet", "The selected bouquet is not available.")
+            return
+        raw_services = await coordinator.client.async_get_services(msg["bouquet"])
+        services = [parse_named_reference(item.get("servicereference"), item.get("servicename")) for item in raw_services]
+        refs = {item["ref"] for item in services}
+        if len(refs) != len(services):
+            raise InvalidResponse("Duplicate service reference")
+        events: list[Event] = []
+        end = start
+        for index in range(4):
+            window_start = start + index * 7200
+            if window_start > last_start:
+                break
+            end = window_start + 7200
+            window = [parse_event(item) for item in await coordinator.client.async_get_bouquet_epg(msg["bouquet"], window_start)]
+            if any(
+                event["sref"] not in refs
+                or event["begin_timestamp"] >= end
+                or event["end_timestamp"] <= window_start
+                for event in window
+            ):
+                raise InvalidResponse("EPG event outside service list or window")
+            events.extend(window)
+        rows = program_rows(services, events, start)
+    except (OpenWebifError, InvalidResponse):
+        connection.send_error(msg["id"], "browse_error", "Could not load the bouquet EPG.")
+        return
+    stale = not coordinator.last_update_success
+    if events:
+        coordinator.timed_epg_supported = True
+
+    def with_timer_status(event: Event | None) -> dict[str, Any] | None:
+        """Attach timer status without treating stale data as current."""
+        if event is None:
+            return None
+        return {**event, "timer_status": "unknown" if stale else match_timer_status(event, coordinator.data.timers)}
+
+    connection.send_result(msg["id"], {
+        "programs": [
+            {**row, "current": with_timer_status(row["current"]), "next": with_timer_status(row["next"])}
+            for row in rows
+        ],
+        "start": start,
+        "end": end,
+        "coverage": "bounded",
         "timers_stale": stale,
         "timer_create_available": (
             coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
@@ -894,6 +974,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_epg_bouquets)
     websocket_api.async_register_command(hass, websocket_epg_services)
     websocket_api.async_register_command(hass, websocket_epg_browse)
+    websocket_api.async_register_command(hass, websocket_epg_current)
     websocket_api.async_register_command(hass, websocket_timer_create)
     websocket_api.async_register_command(hass, websocket_manual_timer_create)
     websocket_api.async_register_command(hass, websocket_timer_rename)

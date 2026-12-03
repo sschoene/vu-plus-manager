@@ -1,9 +1,10 @@
 """Tests for parsing EPG search results and matching receiver timers."""
 
+from datetime import datetime
 import pytest
 from zoneinfo import ZoneInfo
 
-from custom_components.vuplus_manager.epg import parse_event
+from custom_components.vuplus_manager.epg import parse_event, program_rows
 from custom_components.vuplus_manager.models import InvalidResponse
 from custom_components.vuplus_manager.timers import local_timer_timestamp, match_timer_status, parse_timer
 
@@ -26,6 +27,55 @@ def event():
 def test_event_times_use_unix_seconds(event):
     """Calculate event end without formatted dates or local-time arithmetic."""
     assert event["end_timestamp"] == 1792895400
+
+
+def test_program_rows_deduplicate_and_report_incomplete_or_ambiguous():
+    """Keep service order and never claim an absent or ambiguous event is known."""
+    services = [{"ref": "one:", "name": "One"}, {"ref": "two:", "name": "Two"}]
+    current = parse_event({"id": 1, "sref": "one:", "title": "Current", "begin_timestamp": 90, "duration_sec": 30})
+    next_event = parse_event({"id": 2, "sref": "one:", "title": "Next", "begin_timestamp": 120, "duration_sec": 30})
+    rows = program_rows(services, [next_event, current, current], 100)
+    assert rows == [
+        {"service": services[0], "current": current, "next": next_event, "current_status": "available", "next_status": "candidate"},
+        {"service": services[1], "current": None, "next": None, "current_status": "incomplete", "next_status": "incomplete"},
+    ]
+    overlapping = parse_event({"id": 3, "sref": "one:", "title": "Overlap", "begin_timestamp": 110, "duration_sec": 20})
+    rows = program_rows(services, [current, overlapping, next_event], 100)
+    assert rows[0]["current"] == current
+    assert rows[0]["next"] is None
+    assert rows[0]["next_status"] == "ambiguous"
+    rows = program_rows(services, [current, {**current, "id": 4}], 100)
+    assert rows[0]["current"] is None
+    assert rows[0]["current_status"] == "ambiguous"
+    assert rows[0]["next_status"] == "ambiguous"
+    with pytest.raises(InvalidResponse):
+        program_rows(services, [current, {**current, "title": "Different"}], 100)
+
+
+def test_program_rows_without_current_keep_future_candidate():
+    """A missing current event is incomplete even when a later event exists."""
+    service = {"ref": "one:", "name": "One"}
+    future = parse_event({"id": 1, "sref": "one:", "title": "Future", "begin_timestamp": 110, "duration_sec": 30})
+    row = program_rows([service], [future], 100)[0]
+    assert row["current"] is None
+    assert row["current_status"] == "incomplete"
+    assert row["next"] == future
+    assert row["next_status"] == "candidate"
+    later = {**future, "begin_timestamp": 150, "end_timestamp": 180}
+    row = program_rows([service], [later, future], 100)[0]
+    assert row["next"] == future
+
+
+def test_program_rows_cross_local_midnight():
+    """Keep the current event and successor ordered across a date boundary."""
+    midnight = int(datetime(2026, 12, 4, tzinfo=ZoneInfo("Europe/Berlin")).timestamp())
+    service = {"ref": "one:", "name": "One"}
+    current = parse_event({"id": 1, "sref": "one:", "title": "Current", "begin_timestamp": midnight - 1800, "duration_sec": 3600})
+    following = parse_event({"id": 2, "sref": "one:", "title": "Next", "begin_timestamp": midnight + 1800, "duration_sec": 3600})
+    row = program_rows([service], [following, current], midnight)[0]
+    assert row["current"] == current
+    assert row["next"] == following
+    assert row["next_status"] == "candidate"
 
 
 def test_manual_times_reject_dst_gaps_and_folds():
