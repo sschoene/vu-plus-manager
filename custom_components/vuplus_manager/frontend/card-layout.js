@@ -4,7 +4,7 @@ export class CardLayout {
   constructor(card) {
     this.card = card;
     this.active = "epg";
-    this.epgMode = "search";
+    this.epgMode = "program";
   }
 
   /** Style the card with Home Assistant theme variables and mobile touch targets. */
@@ -70,6 +70,25 @@ export class CardLayout {
       .item-row > details > summary { color: var(--manager-muted); font-size: .85rem; }
       .item-body { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 12px; border: 1px solid var(--manager-border); border-radius: 10px; min-width: 0; }
       .item-body p, .item-body .notice { flex: 1 0 100%; margin: 0 0 8px; white-space: pre-wrap; }
+      .timeline-scroll { overflow-x: auto; max-width: 100%; min-width: 0; border-top: 1px solid var(--manager-border); }
+      .timeline-scroll:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: -2px; }
+      .timeline-header, .program-row { display: flex; width: max-content; min-width: 100%; }
+      .timeline-label, .program-service { position: sticky; left: 0; z-index: 1; flex: 0 0 150px; width: 150px; padding: 12px; background: var(--card-background-color, #fff); border-right: 1px solid var(--manager-border); overflow-wrap: anywhere; }
+      .timeline-label { color: var(--manager-muted); font-size: .85rem; }
+      .timeline-axis { position: relative; flex: none; height: 40px; border-bottom: 1px solid var(--manager-border); color: var(--manager-muted); font-size: .8rem; }
+      .timeline-tick { position: absolute; bottom: 8px; padding-left: 5px; border-left: 1px solid var(--manager-border); white-space: nowrap; }
+      .program-row { border-bottom: 1px solid var(--manager-border); }
+      .program-content { flex: none; min-width: 0; padding: 8px 0 12px; }
+      .program-track { position: relative; height: 26px; background: var(--secondary-background-color, #f3f5f7); }
+      .program-bar { position: absolute; top: 0; height: 26px; padding: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-right: 1px solid var(--card-background-color, #fff); font-size: .8rem; }
+      .program-cards { display: flex; gap: 8px; width: max-content; max-width: 100%; padding: 8px; }
+      .program-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; flex: 0 0 250px; width: 250px; min-width: 0; padding: 10px; border: 1px solid var(--manager-border); border-radius: 9px; overflow-wrap: anywhere; }
+      .program-kind, .program-time, .program-candidate { color: var(--manager-muted); font-size: .8rem; }
+      .program-card details { width: 100%; }
+      .program-card summary { min-height: 36px; padding: 4px 0; font-size: .85rem; }
+      .timer-control { font-size: .8rem; line-height: 1.3; }
+      button.timer-control { min-height: 44px; padding: 5px 9px; }
+      .item-row > .timer-control { grid-column: 2; grid-row: 1; margin: 0; align-self: start; justify-self: end; }
       .pages { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--manager-border); padding-top: 16px; margin-top: 8px; }
       fieldset { border: 1px solid var(--divider-color, #ddd); border-radius: 8px; width: 100%; min-width: 0; margin: 0; }
       .weekdays { display: flex; flex-wrap: wrap; gap: 4px 12px; }

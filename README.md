@@ -13,8 +13,9 @@ from a Vu+ receiver through its local OpenWebif interface.
 - Connect one receiver over HTTP or HTTPS, with optional Basic authentication.
 - Poll the receiver's timer and default recording lists every five minutes.
 - Search the EPG on demand and compare events with existing timers.
-- Browse TV bouquets and filter loaded programs by channel or text in two-hour
-  windows over the next seven days. Program details include descriptions.
+- Browse TV bouquets in a current/next program timeline, with channel and text
+  filters, descriptions and future time selection. Data is bounded and may be
+  incomplete; the next displayed program is a candidate.
 - View a paginated timer list with enabled/disabled status and snapshot
   freshness. Recurring weekdays are displayed from a Monday-first bitmask;
   not every combination has been verified on the target receiver.
@@ -348,8 +349,16 @@ to overflow neighboring cards. See Home Assistant's
 The card displays status, EPG search, TV bouquet browsing, timer matches and
 paginated timers and recordings in four tabs: **EPG**, **Timers**,
 **Recordings**, and **AutoTimer**. Only the selected section is displayed.
-EPG has separate search and program-browsing views. Switching views preserves
-loaded results, filters and unfinished input without making write requests.
+EPG opens on **Current Program** and automatically loads the first TV bouquet.
+Each channel has a timeline and current/next details; scroll the timeline
+horizontally when needed. Its next program is the earliest observed candidate,
+not a completeness guarantee. Missing or ambiguous data is labeled explicitly.
+The compact timer control shows the timer state and offers creation only when
+eligible. Event intervals use Home Assistant's configured time zone, with
+dates on both sides when they cross midnight. Select a day or hour and load
+again to browse a future window. The separate search remains available.
+Switching views preserves loaded results, filters and unfinished input without
+making write requests.
 Selections are local to the current card, not stored in the browser.
 
 Lists show compact title/channel/time/status summaries. Expand **Details and
@@ -462,6 +471,12 @@ The response contains receiver services, events overlapping the window,
 timer match state and freshness. Unexpected service identities or invalid
 receiver responses produce an error. Support for other receiver images and
 radio EPG remains unverified.
+
+The card uses the additive `vuplus_manager/epg/current` command with the same
+parameters. It returns one row per channel from up to four two-hour windows,
+bounded by the existing navigation range. The response marks coverage as
+`bounded` and identifies a next event as a `candidate`, not a guaranteed
+complete schedule. The older `epg/browse` command remains available.
 
 ### Recording list
 

@@ -4,6 +4,27 @@ Status: **Not completed overall**. Individual approved receiver probes are
 recorded below; actual Home Assistant dashboard-to-receiver acceptance remains
 open. Later phase sections supersede earlier historical availability statements.
 
+## Improvements Phase 3: EPG interface (2026-12-03)
+
+- The card defaults to Current Program and loads the first TV bouquet. It
+  displays channel rows on a shared, horizontally scrollable timeline with
+  current and candidate next-event details. Incomplete and ambiguous results
+  are labeled; bounded results do not prove the receiver's guide is complete.
+- Event intervals use the Home Assistant time zone. The compact timer control
+  retains confirmation, freshness and capability checks; an uncertain result
+  blocks that event's control in the card while backend safeguards remain in
+  force. No receiver writes were performed for this phase.
+- Local regression: 174 Python tests and 56 frontend tests passed, with no
+  failures or skips. Python compilation and release metadata validation passed.
+- A standalone browser with synthetic Home Assistant responses showed two
+  channel rows and internal horizontal scrolling at viewport widths 320, 375,
+  768 and 1280 pixels without document overflow. A 420-pixel Sections-like
+  container kept the channel column fixed while the timeline scrolled.
+  Keyboard focus and right-arrow scrolling were checked; the timer button was
+  44 pixels high. This is not a real Home Assistant dashboard or receiver test.
+- Actual HA dashboard acceptance, including Sections/mobile layout, screen
+  reader behavior and dashboard-to-receiver actions, remains pending.
+
 ## Improvements Phase 2: current-program read path (2026-12-03)
 
 The following checks used only read-only requests to the configured receiver.

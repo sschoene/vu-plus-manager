@@ -1,6 +1,7 @@
 import { de } from "./translations/de.js";
 import { AutoTimerPanel } from "./autotimer-panel.js";
 import { CardLayout } from "./card-layout.js";
+import { ProgramTimeline } from "./program-timeline.js";
 
 const english = {
   navigation: "Manager sections",
@@ -16,7 +17,7 @@ const english = {
   searchPlaceholder: "Search for a program",
   search: "Search",
   noSearch: "No search performed yet.",
-  epgBrowse: "Browse EPG",
+  epgBrowse: "Current Program",
   browseKind: "Service type",
   browseTv: "TV",
   browseRadio: "Radio (not verified)",
@@ -37,6 +38,13 @@ const english = {
   noBouquets: "No bouquets found.",
   bouquetsError: "Could not load bouquets.",
   browseError: "Could not load the bouquet EPG.",
+  timelineLabel: "Program timeline",
+  programCurrent: "Current",
+  programNext: "Next",
+  programCandidate: "Next observed program; EPG may be incomplete.",
+  programIncomplete: "Program data unavailable or incomplete.",
+  programAmbiguous: "Program data is ambiguous.",
+  programBounded: "Limited EPG window; additional programs may be missing.",
   recordings: "Recordings",
   recordingFolder: "Recording folder",
   recordingDefault: "Default folder (snapshot)",
@@ -141,6 +149,7 @@ const english = {
   timerActive: "Timer active",
   timerDisabled: "Timer disabled",
   timerNone: "No timer",
+  timerCreateCompact: "No timer · Create",
   timerUnknown: "Timer status unknown",
   createTimer: "Create timer",
   confirmTimer: "Create a receiver timer for “{title}”?",
@@ -171,15 +180,24 @@ class VuPlusManagerCard extends HTMLElement {
     this._loaded = false;
     this._requestId = 0;
     this._timerBusy = false;
+    this._uncertainEpgTimers = new Set();
     this._browseLoaded = false;
     this._autoTimer = new AutoTimerPanel(this);
     this._layout = new CardLayout(this);
+    this._timeline = new ProgramTimeline(this);
+    this._selectedBrowseBouquet = "";
+    this._selectedBrowseService = "";
   }
 
   /** Validate and apply the Home Assistant card configuration. */
   setConfig(config) {
     if (!config || typeof config.entry_id !== "string" || !config.entry_id.trim()) {
       throw new Error(this._t("missingEntry"));
+    }
+    if (this._config?.entry_id !== config.entry_id.trim()) {
+      this._selectedBrowseBouquet = "";
+      this._selectedBrowseService = "";
+      this._uncertainEpgTimers.clear();
     }
     this._requestId += 1;
     this._config = { entry_id: config.entry_id.trim() };
@@ -195,6 +213,11 @@ class VuPlusManagerCard extends HTMLElement {
     if (this._config && oldLanguage !== hass.language) {
       const query = this._node("query").value;
       const browseFilter = this._node("browse-filter").value;
+      const browseWindow = this._node("browse-window").value;
+      const browseHours = this._node("browse-hours").value;
+      this._selectedBrowseBouquet = this._node("browse-bouquet").value || this._selectedBrowseBouquet;
+      if (!this._node("browse-service").disabled) this._selectedBrowseService = this._node("browse-service").value;
+      this._selectedManualBouquet = this._node("manual-bouquet").value || this._selectedManualBouquet;
       const offset = this._offset;
       const timerOffset = this._timerOffset;
       const recordingState = ["recording-query", "recording-sort", "recording-service", "recording-folder"].map((id) => [id, this._node(id).value]);
@@ -203,6 +226,8 @@ class VuPlusManagerCard extends HTMLElement {
       this._renderShell();
       this._node("query").value = query;
       this._node("browse-filter").value = browseFilter;
+      this._node("browse-window").value = browseWindow;
+      this._node("browse-hours").value = browseHours;
       this._node("recording-folder").append(...folderOptions);
       if (serviceOptions.length) serviceOptions[0].textContent = this._t("recordingAllServices");
       this._node("recording-service").append(...serviceOptions);
@@ -288,7 +313,10 @@ class VuPlusManagerCard extends HTMLElement {
           <label>${this._t("browseFilter")}<input id="browse-filter" type="search" aria-label="${this._t("browseFilter")}" placeholder="${this._t("browseFilter")}" maxlength="200" disabled></label>
           </div>
           <p class="notice" id="browse-message" role="status">${this._t("browseChoose")}</p>
-          <ul id="browse-events"></ul>
+          <div class="timeline-scroll" role="region" aria-label="${this._t("timelineLabel")}" tabindex="0">
+            <div class="timeline-header"><span class="timeline-label">${this._t("browseService")}</span><div id="browse-axis" class="timeline-axis"></div></div>
+            <ul id="browse-events"></ul>
+          </div>
           </section>
           </section>
           <section id="panel-recordings" role="tabpanel" aria-labelledby="tab-recordings" tabindex="0" hidden>
@@ -359,7 +387,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._offset = 0;
     this._timerOffset = 0;
     this._browseLoaded = false;
-    this._browseEvents = [];
+    this._browsePrograms = [];
     this._node("recording-sort").value = "date_desc";
     this._node("recording-folder").value = "";
     this._node("recording-service").value = "";
@@ -383,12 +411,23 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("browse-window").value = "0";
     this._node("browse-hours").value = "0";
     this._node("browse-kind").addEventListener("change", () => this._loadBouquets());
-    this._node("browse-bouquet").addEventListener("change", () => this._clearBrowse());
+    this._node("browse-bouquet").addEventListener("change", () => {
+      this._selectedBrowseBouquet = this._node("browse-bouquet").value;
+      this._selectedBrowseService = "";
+      this._clearBrowse();
+      this._browse();
+    });
     this._node("browse-window").addEventListener("change", () => this._clearBrowse());
     this._node("browse-hours").addEventListener("change", () => this._clearBrowse());
-    this._node("browse-service").addEventListener("change", () => this._renderBrowseEvents());
+    this._node("browse-service").addEventListener("change", () => {
+      this._selectedBrowseService = this._node("browse-service").value;
+      this._renderBrowseEvents();
+    });
     this._node("browse-filter").addEventListener("input", () => this._renderBrowseEvents());
-    this._node("manual-bouquet").addEventListener("change", () => this._loadManualServices());
+    this._node("manual-bouquet").addEventListener("change", () => {
+      this._selectedManualBouquet = this._node("manual-bouquet").value;
+      this._loadManualServices();
+    });
     this._node("browse-form").addEventListener("submit", (event) => {
       event.preventDefault();
       this._browse();
@@ -502,7 +541,7 @@ class VuPlusManagerCard extends HTMLElement {
         result.events.length ? "" : this._t("noEvents"),
       ].filter(Boolean).join(" ");
       for (const event of result.events) {
-        this._appendEvent("events", event, result.timer_create_available && !result.timers_stale, query);
+        this._appendEvent("events", event, result.timer_create_available && !result.timers_stale, query, result.timers_stale);
       }
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._searchSequence) return;
@@ -512,38 +551,54 @@ class VuPlusManagerCard extends HTMLElement {
   }
 
   /** Render one EPG event with an optional confirmed timer action. */
-  _appendEvent(listId, event, available, query) {
-    const timerLabels = { active: this._t("timerActive"), disabled: this._t("timerDisabled"), none: this._t("timerNone"), unknown: this._t("timerUnknown") };
-    const state = Object.hasOwn(timerLabels, event.timer_status) ? event.timer_status : "unknown";
+  _appendEvent(listId, event, available, query, stale = false) {
     const item = this._appendItem(listId, event.title, [
       event.sname || this._t("unknownService"),
-      `${this._formatDate(event.begin_timestamp)} – ${this._formatDate(event.end_timestamp)}`,
-    ], {
-      label: timerLabels[state],
-      state,
-    });
+      this._formatEventInterval(event.begin_timestamp, event.end_timestamp),
+    ]);
     if (event.longdesc || event.shortdesc) {
       const details = this._itemDetails(item, "eventDetails");
       const description = document.createElement("p");
       description.textContent = [event.shortdesc, event.longdesc !== event.shortdesc ? event.longdesc : ""].filter(Boolean).join("\n\n");
       details.append(description);
     }
-    if (available && event.timer_status === "none" && query.trim().length <= 200 && query.trim()) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = this._t("createTimer");
-      button.disabled = this._timerBusy;
-      button.className = "primary";
-      button.addEventListener("click", () => this._createTimer(event, query));
-      item.append(button);
+    item.append(this._timerControl(event, available, query, stale));
+  }
+
+  /** Combine timer status and eligible creation in one compact control. */
+  _timerControl(event, available, query, stale) {
+    const labels = { active: this._t("timerActive"), disabled: this._t("timerDisabled"), none: this._t("timerNone"), unknown: this._t("timerUnknown") };
+    const uncertain = this._uncertainEpgTimers.has(this._epgTimerKey(event));
+    const state = !stale && !uncertain && Object.hasOwn(labels, event.timer_status) ? event.timer_status : "unknown";
+    const eligible = available && state === "none" && query.trim() && query.trim().length <= 200;
+    const control = document.createElement(eligible ? "button" : "span");
+    control.className = "timer-control status-badge";
+    control.setAttribute("data-state", state);
+    if (eligible) {
+      control.type = "button";
+      control.textContent = this._t("timerCreateCompact");
+      control.setAttribute("aria-label", `${this._t("createTimer")}: ${event.title}`);
+      control.disabled = this._timerBusy;
+      control.addEventListener("click", () => this._createTimer(event, query));
+    } else {
+      control.textContent = labels[state];
+      if (uncertain) control.title = this._t("timerUncertain");
+      else if (state === "none" && !available) control.title = this._t("timerUnavailable");
     }
+    return control;
+  }
+
+  /** Track an uncertain EPG timer using the receiver's service/event identity. */
+  _epgTimerKey(event) {
+    return JSON.stringify([(event.sref || "").replace(/:+$/, ""), event.id]);
   }
 
   /** Clear results when their bouquet or time window changes. */
   _clearBrowse() {
     this._browseSequence = (this._browseSequence || 0) + 1;
     this._browseLoaded = false;
-    this._browseEvents = [];
+    this._browsePrograms = [];
+    this._node("browse-axis").replaceChildren();
     this._node("browse-events").replaceChildren();
     this._node("browse-service").replaceChildren();
     this._node("browse-service").disabled = true;
@@ -553,6 +608,8 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Load available bouquets for the chosen television or radio kind. */
   async _loadBouquets() {
+    const previousBouquet = this._node("browse-bouquet").value || this._selectedBrowseBouquet;
+    const previousManualBouquet = this._node("manual-bouquet").value || this._selectedManualBouquet;
     this._clearBrowse();
     const requestId = this._requestId;
     const sequence = this._bouquetSequence = (this._bouquetSequence || 0) + 1;
@@ -585,13 +642,20 @@ class VuPlusManagerCard extends HTMLElement {
         manualOption.textContent = bouquet.name;
         manual.append(manualOption);
       }
-      if (result.bouquets.length) select.value = result.bouquets[0].ref;
-      if (result.bouquets.length) manual.value = result.bouquets[0].ref;
+      if (result.bouquets.length) {
+        select.value = result.bouquets.some((bouquet) => bouquet.ref === previousBouquet) ? previousBouquet : result.bouquets[0].ref;
+        manual.value = result.bouquets.some((bouquet) => bouquet.ref === previousManualBouquet) ? previousManualBouquet : result.bouquets[0].ref;
+        this._selectedBrowseBouquet = select.value;
+        this._selectedManualBouquet = manual.value;
+      }
       select.disabled = !result.bouquets.length;
       manual.disabled = !result.bouquets.length;
       this._node("browse-submit").disabled = !result.bouquets.length;
       this._node("browse-message").textContent = result.bouquets.length ? this._t("browseChoose") : this._t("noBouquets");
-      if (result.bouquets.length) this._loadManualServices();
+      if (result.bouquets.length) {
+        this._loadManualServices();
+        this._browse();
+      }
       else this._node("manual-services-message").textContent = this._t("noBouquets");
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._bouquetSequence) return;
@@ -635,21 +699,22 @@ class VuPlusManagerCard extends HTMLElement {
     }
   }
 
-  /** Load the selected bouquet's two-hour EPG window. */
+  /** Load bounded current and next program observations for the selected bouquet. */
   async _browse() {
     const bouquet = this._node("browse-bouquet").value;
     if (!bouquet) return;
     const requestId = this._requestId;
     const sequence = this._browseSequence = (this._browseSequence || 0) + 1;
-    const selectedService = this._node("browse-service").value;
+    const selectedService = this._node("browse-service").value || this._selectedBrowseService;
     this._browseLoaded = false;
     this._node("browse-service").disabled = true;
     this._node("browse-filter").disabled = true;
     this._node("browse-message").textContent = this._t("browseLoading");
+    this._node("browse-axis").replaceChildren();
     this._node("browse-events").replaceChildren();
     try {
       const result = await this._hass.callWS({
-        type: "vuplus_manager/epg/browse",
+        type: "vuplus_manager/epg/current",
         entry_id: this._config.entry_id,
         kind: this._node("browse-kind").value,
         bouquet,
@@ -657,8 +722,11 @@ class VuPlusManagerCard extends HTMLElement {
         hour_offset: Number(this._node("browse-hours").value),
       });
       if (requestId !== this._requestId || sequence !== this._browseSequence) return;
+      if (!Array.isArray(result.programs) || !Number.isFinite(result.start) || !Number.isFinite(result.end) || result.end <= result.start) {
+        throw new Error("Invalid current-program response");
+      }
       this._browseLoaded = true;
-      this._browseEvents = result.events;
+      this._browsePrograms = result.programs;
       this._browseTimerAvailable = result.timer_create_available && !result.timers_stale;
       this._browseTimersStale = result.timers_stale;
       this._browseStart = result.start;
@@ -669,13 +737,14 @@ class VuPlusManagerCard extends HTMLElement {
       all.value = "";
       all.textContent = this._t("browseAllServices");
       select.append(all);
-      for (const service of result.services) {
+      for (const { service } of result.programs) {
         const option = document.createElement("option");
         option.value = service.ref;
         option.textContent = service.name;
         select.append(option);
       }
-      select.value = result.services.some((service) => service.ref === selectedService) ? selectedService : "";
+      select.value = result.programs.some(({ service }) => service.ref === selectedService) ? selectedService : "";
+      this._selectedBrowseService = select.value;
       select.disabled = false;
       this._node("browse-filter").disabled = false;
       this._renderBrowseEvents();
@@ -687,21 +756,23 @@ class VuPlusManagerCard extends HTMLElement {
     }
   }
 
-  /** Filter loaded EPG events without making another receiver request. */
+  /** Filter loaded program rows without making another receiver request. */
   _renderBrowseEvents() {
     if (!this._browseLoaded) return;
     const service = this._node("browse-service").value;
     const filter = this._node("browse-filter").value.trim().toLowerCase();
-    const events = this._browseEvents.filter((event) =>
-      (!service || event.sref === service)
-      && (!filter || [event.title, event.shortdesc, event.longdesc].some((text) => text?.toLowerCase().includes(filter))));
-    this._node("browse-events").replaceChildren();
+    const rows = this._browsePrograms.filter((row) =>
+      (!service || row.service.ref === service)
+      && (!filter || [row.current, row.next].some((event) =>
+        event && [event.title, event.shortdesc, event.longdesc].some((text) => text?.toLowerCase().includes(filter)))));
     this._node("browse-message").textContent = [
       `${this._formatDate(this._browseStart)} – ${this._formatDate(this._browseEnd)}`,
+      this._t("programBounded"),
       this._browseTimersStale ? this._t("staleTimers") : "",
-      events.length ? "" : this._t(filter && this._browseEvents.length ? "noMatchingEvents" : "noEvents"),
+      !this._browseTimerAvailable && !this._browseTimersStale ? this._t("timerUnavailable") : "",
+      rows.length ? "" : this._t(filter && this._browsePrograms.length ? "noMatchingEvents" : "noEvents"),
     ].filter(Boolean).join(" ");
-    for (const event of events) this._appendEvent("browse-events", event, this._browseTimerAvailable, event.title);
+    this._timeline.render(rows, this._browseStart, this._browseEnd, this._browseTimerAvailable, this._browseTimersStale);
   }
 
   /** Confirm and create one timer through the authenticated HA API. */
@@ -726,23 +797,29 @@ class VuPlusManagerCard extends HTMLElement {
       });
       message = this._t("timerCreated");
     } catch (error) {
+      if (requestId === this._requestId && (error.code === "timer_uncertain" || error.code === "timer_uncertain_found")) {
+        this._uncertainEpgTimers.add(this._epgTimerKey(event));
+      }
       message = error.code === "timer_uncertain_found"
         ? this._t("timerUncertainFound")
         : error.code === "timer_uncertain"
           ? this._t("timerUncertain")
           : `${this._t("timerCreateError")} ${error.message || ""}`.trim();
       console.error("Could not create receiver timer", error);
+    }
+    try {
+      if (requestId !== this._requestId) return;
+      if (this._node("query").value.trim()) await this._search();
+      if (this._browseLoaded) await this._browse();
+      if (requestId === this._requestId) {
+        this._node("timer-message").textContent = message;
+        this._setActionNotice(message);
+      }
     } finally {
       this._timerBusy = false;
+      for (const button of this.shadowRoot.querySelectorAll("#events button, #browse-events button")) button.disabled = false;
     }
-    if (requestId !== this._requestId) return;
-    this._loadTimers(this._timerOffset);
-    if (this._node("query").value.trim()) await this._search();
-    if (this._browseLoaded) await this._browse();
-    if (requestId === this._requestId) {
-      this._node("timer-message").textContent = message;
-      this._setActionNotice(message);
-    }
+    if (requestId === this._requestId) this._loadTimers(this._timerOffset);
   }
 
   /** Load a single page of receiver timer metadata. */
@@ -1149,6 +1226,24 @@ class VuPlusManagerCard extends HTMLElement {
       timeStyle: "short",
       timeZone: this._hass.config.time_zone,
     }).format(new Date(timestamp * 1000));
+  }
+
+  /** Format an EPG interval using local calendar dates and 24-hour times. */
+  _formatEventInterval(begin, end) {
+    const formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: this._hass.config.time_zone,
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    });
+    const first = Object.fromEntries(formatter.formatToParts(new Date(begin * 1000)).map((part) => [part.type, part.value]));
+    const last = Object.fromEntries(formatter.formatToParts(new Date(end * 1000)).map((part) => [part.type, part.value]));
+    const firstDate = `${first.day}.${first.month}.${first.year.slice(-2)}`;
+    const lastDate = `${last.day}.${last.month}.${last.year.slice(-2)}`;
+    const firstTime = `${first.hour}:${first.minute}`;
+    const lastTime = `${last.hour}:${last.minute}`;
+    return first.year === last.year && first.month === last.month && first.day === last.day
+      ? `${firstDate}: ${firstTime} - ${lastTime}`
+      : `${firstDate} ${firstTime} - ${lastDate} ${lastTime}`;
   }
 }
 

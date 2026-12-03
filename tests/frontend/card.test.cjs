@@ -15,6 +15,7 @@ class Element {
     this.disabled = false;
     this.tagName = tagName;
     this.open = false;
+    this.style = {};
   }
 
   /** Store an event listener. */
@@ -75,8 +76,8 @@ function loadCard(window = { confirm() { return true; } }) {
           return nodes.get(id);
         },
         querySelectorAll() {
-          return [...(nodes.get("events")?.children || []), ...(nodes.get("browse-events")?.children || [])].flatMap((item) =>
-            item.children.filter((child) => child.type === "button"));
+          return [nodes.get("events"), nodes.get("browse-events")].filter(Boolean).flatMap((root) =>
+            descendants(root, (child) => child.type === "button"));
         },
       };
     }
@@ -91,7 +92,8 @@ function loadCard(window = { confirm() { return true; } }) {
   );
   const panel = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/autotimer-panel.js"), "utf8");
   const layout = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/card-layout.js"), "utf8");
-  const script = `${german.replace("export const de", "const de")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${source.replace('import { de } from "./translations/de.js";', "").replace('import { AutoTimerPanel } from "./autotimer-panel.js";', "").replace('import { CardLayout } from "./card-layout.js";', "")}`;
+  const timeline = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/program-timeline.js"), "utf8");
+  const script = `${german.replace("export const de", "const de")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${source.replace('import { de } from "./translations/de.js";', "").replace('import { AutoTimerPanel } from "./autotimer-panel.js";', "").replace('import { CardLayout } from "./card-layout.js";', "").replace('import { ProgramTimeline } from "./program-timeline.js";', "")}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(_name, component) { Card = component; } },
@@ -109,6 +111,8 @@ test("section tabs retain inputs and results and support roving keyboard focus",
   card.setConfig({ entry_id: "entry" });
   assert.equal(nodes.get("panel-epg").hidden, false);
   assert.equal(nodes.get("panel-timers").hidden, true);
+  assert.equal(nodes.get("epg-panel-program").hidden, false);
+  assert.equal(nodes.get("epg-tab-program")["aria-selected"], "true");
   card._node("query").value = "Saved input";
   card._node("events").append(new Element("li"));
   nodes.get("tab-recordings").listeners.click();
@@ -130,6 +134,207 @@ test("section tabs retain inputs and results and support roving keyboard focus",
   card._renderShell();
   assert.equal(nodes.get("panel-autotimer").hidden, false);
   assert.equal(nodes.get("epg-panel-program").hidden, false);
+});
+
+test("EPG intervals use the requested local dates and 24-hour times", () => {
+  const { card } = loadCard();
+  card._hass = { language: "en", config: { time_zone: "Europe/Berlin" } };
+  /** Convert a UTC test instant to Unix seconds. */
+  const seconds = (value) => Date.parse(value) / 1000;
+  assert.equal(card._formatEventInterval(seconds("2026-12-03T11:05:00Z"), seconds("2026-12-03T12:51:00Z")), "03.12.26: 12:05 - 13:51");
+  assert.equal(card._formatEventInterval(seconds("2026-12-03T22:30:00Z"), seconds("2026-12-03T23:25:00Z")), "03.12.26 23:30 - 04.12.26 00:25");
+  assert.equal(card._formatEventInterval(seconds("2026-03-29T00:30:00Z"), seconds("2026-03-29T01:30:00Z")), "29.03.26: 01:30 - 03:30");
+  assert.equal(card._formatEventInterval(seconds("2026-12-31T22:30:00Z"), seconds("2026-12-31T23:30:00Z")), "31.12.26 23:30 - 01.01.27 00:30");
+});
+
+test("EPG reports missing bouquets and current-program load errors", async () => {
+  for (const hasBouquet of [false, true]) {
+    const { card, nodes } = loadCard();
+    const requests = [];
+    card.setConfig({ entry_id: "entry" });
+    card.hass = {
+      config: { time_zone: "UTC" },
+      async callWS(message) {
+        requests.push(message);
+        if (message.type.endsWith("/status")) return { stale: false };
+        if (message.type.endsWith("/epg/bouquets")) return { bouquets: hasBouquet ? [{ ref: "one:", name: "One" }] : [] };
+        if (message.type.endsWith("/epg/services")) return { services: [] };
+        if (message.type.endsWith("/epg/current")) throw new Error("offline");
+        if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+        if (message.type.endsWith("/recordings/list")) return { recordings: [], total: 0 };
+        return { folders: [], rules: [] };
+      },
+    };
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.match(nodes.get("browse-message").textContent, hasBouquet ? /Could not load/ : /No bouquets/);
+    assert.equal(requests.filter((message) => message.type.endsWith("/epg/current")).length, hasBouquet ? 1 : 0);
+    assert.equal(nodes.get("browse-events").children.length, 0);
+  }
+});
+
+test("EPG loads the first bouquet and retains selections across refresh and language changes", async () => {
+  const { card, nodes } = loadCard();
+  const requests = [];
+  card.setConfig({ entry_id: "entry" });
+  const hass = {
+    language: "en", config: { time_zone: "UTC" },
+    async callWS(message) {
+      requests.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "first:", name: "First" }, { ref: "second:", name: "Second" }] };
+      if (message.type.endsWith("/epg/services")) return { services: [] };
+      if (message.type.endsWith("/epg/current")) return {
+        start: 100, end: 7300, timers_stale: false, timer_create_available: false,
+        programs: [{ service: { ref: "station:", name: "Station" }, current: null, current_status: "incomplete", next: null, next_status: "incomplete" }],
+      };
+      if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+      if (message.type.endsWith("/recordings/list")) return { recordings: [], total: 0 };
+      return { folders: [], rules: [] };
+    },
+  };
+  card.hass = hass;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(requests.filter((item) => item.type.endsWith("/epg/current")).length, 1);
+  assert.equal(requests.find((item) => item.type.endsWith("/epg/current")).bouquet, "first:");
+  nodes.get("browse-bouquet").value = "second:";
+  nodes.get("browse-bouquet").listeners.change();
+  await new Promise((resolve) => setImmediate(resolve));
+  nodes.get("browse-service").value = "station:";
+  nodes.get("browse-service").listeners.change();
+  nodes.get("browse-window").value = "2";
+  nodes.get("browse-hours").value = "4";
+  nodes.get("browse-filter").value = "Station";
+  card._refresh();
+  await new Promise((resolve) => setImmediate(resolve));
+  let current = requests.filter((item) => item.type.endsWith("/epg/current")).at(-1);
+  assert.equal(current.bouquet, "second:");
+  assert.equal(current.day_offset, 2);
+  assert.equal(current.hour_offset, 4);
+  assert.equal(nodes.get("browse-service").value, "station:");
+  card.hass = { ...hass, language: "de" };
+  await new Promise((resolve) => setImmediate(resolve));
+  current = requests.filter((item) => item.type.endsWith("/epg/current")).at(-1);
+  assert.equal(current.bouquet, "second:");
+  assert.equal(current.day_offset, 2);
+  assert.equal(current.hour_offset, 4);
+  assert.equal(nodes.get("browse-filter").value, "Station");
+  assert.match(card.shadowRoot.innerHTML, /Aktuelles Programm/);
+});
+
+test("timeline keeps a common time scale and makes missing and candidate data explicit", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { config: { time_zone: "UTC" } };
+  const current = { title: "Current", sref: "s:", id: 1, begin_timestamp: 100, end_timestamp: 1900, timer_status: "active" };
+  const next = { title: "Next", sref: "s:", id: 2, begin_timestamp: 1900, end_timestamp: 3700, timer_status: "disabled" };
+  card._timeline.render([
+    { service: { ref: "s:", name: "Station" }, current, current_status: "available", next, next_status: "candidate" },
+    { service: { ref: "empty:", name: "Empty" }, current: null, current_status: "incomplete", next: null, next_status: "ambiguous" },
+  ], 100, 7300, false, false);
+  const rows = nodes.get("browse-events").children;
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].children[0].textContent, "Empty");
+  const bars = descendants(rows[0], (node) => node.className === "program-bar");
+  assert.equal(bars[0].style.left, "0px");
+  assert.equal(bars[0].style.width, "100px");
+  assert.equal(bars[1].style.left, "100px");
+  assert.equal(bars[1].style.width, "100px");
+  assert.equal(descendants(rows[0], (node) => /may be incomplete/.test(node.textContent)).length, 1);
+  assert.equal(descendants(rows[1], (node) => /unavailable or incomplete/.test(node.textContent)).length, 1);
+  assert.equal(descendants(rows[1], (node) => /ambiguous/.test(node.textContent)).length, 1);
+});
+
+test("switching bouquets ignores a late current-program response", async () => {
+  const { card, nodes } = loadCard();
+  let finishFirst;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "first:", name: "First" }, { ref: "second:", name: "Second" }] };
+      if (message.type.endsWith("/epg/services")) return { services: [] };
+      if (message.type.endsWith("/epg/current")) {
+        if (message.bouquet === "first:") await new Promise((resolve) => { finishFirst = resolve; });
+        return {
+          start: 100, end: 7300, timers_stale: false, timer_create_available: false,
+          programs: [{ service: { ref: message.bouquet, name: message.bouquet }, current: null, current_status: "incomplete", next: null, next_status: "incomplete" }],
+        };
+      }
+      if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+      if (message.type.endsWith("/recordings/list")) return { recordings: [], total: 0 };
+      return { folders: [], rules: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  nodes.get("browse-bouquet").value = "second:";
+  nodes.get("browse-bouquet").listeners.change();
+  await new Promise((resolve) => setImmediate(resolve));
+  finishFirst();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("browse-events").children[0].children[0].textContent, "second:");
+});
+
+test("combined timer control never offers creation for stale or unavailable states", () => {
+  const { card } = loadCard();
+  card._hass = { config: { time_zone: "UTC" } };
+  const event = { title: "Program", timer_status: "none" };
+  const eligible = card._timerControl(event, true, "Program", false);
+  assert.equal(eligible.type, "button");
+  assert.equal(eligible.textContent, "No timer · Create");
+  assert.match(eligible["aria-label"], /Create timer: Program/);
+  card._timerBusy = true;
+  assert.equal(card._timerControl(event, true, "Program", false).disabled, true);
+  for (const [status, available, stale, label] of [
+    ["none", false, false, "No timer"],
+    ["none", true, true, "Timer status unknown"],
+    ["active", true, false, "Timer active"],
+    ["disabled", true, false, "Timer disabled"],
+    ["unknown", true, false, "Timer status unknown"],
+  ]) {
+    const control = card._timerControl({ ...event, timer_status: status }, available, "Program", stale);
+    assert.notEqual(control.type, "button");
+    assert.equal(control.textContent, label);
+  }
+});
+
+test("EPG timer creation remains busy until refreshed results are loaded", async () => {
+  const { card, nodes } = loadCard();
+  let finishWrite;
+  let writes = 0;
+  let created = false;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+      if (message.type.endsWith("/recordings/list")) return { recordings: [], total: 0 };
+      if (message.type.endsWith("/timer/create")) {
+        writes += 1;
+        await new Promise((resolve) => { finishWrite = resolve; });
+        created = true;
+        return { outcome: "created" };
+      }
+      if (message.type.endsWith("/epg/search")) return {
+        timers_stale: false, timer_create_available: true,
+        events: [{ id: 1, sref: "s:", title: "Test", begin_timestamp: 100, end_timestamp: 200, timer_status: created ? "active" : "none" }],
+      };
+      return { folders: [], rules: [] };
+    },
+  };
+  nodes.get("query").value = "Test";
+  await card._search();
+  const button = descendants(nodes.get("events"), (node) => node.type === "button")[0];
+  const pending = button.listeners.click();
+  assert.equal(button.disabled, true);
+  await button.listeners.click();
+  assert.equal(writes, 1);
+  finishWrite();
+  await pending;
+  assert.equal(card._timerBusy, false);
+  assert.equal(descendants(nodes.get("events"), (node) => node.textContent === "Timer active").length, 1);
 });
 
 test("manual timer dialog preserves drafts, returns focus and closes when access disappears", () => {
@@ -368,7 +573,7 @@ test("card creates only an eligible timer and refreshes the search", async () =>
   nodes.get("query").value = "Test";
   await card._search();
   const button = nodes.get("events").children[0].children.at(-1);
-  assert.equal(button.textContent, "Create timer");
+  assert.equal(button.textContent, "No timer · Create");
   await button.listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/timer/create")).length, 1);
   assert.equal(calls.find((call) => call.type.endsWith("/timer/create")).confirm, true);
@@ -415,6 +620,10 @@ test("card reports an uncertain timer outcome rather than success", async () => 
   await card._search();
   await nodes.get("events").children[0].children.at(-1).listeners.click();
   assert.match(nodes.get("timer-message").textContent, /matching timer.*uncertain/i);
+  const control = nodes.get("events").children[0].children.at(-1);
+  assert.notEqual(control.type, "button");
+  assert.equal(control.textContent, "Timer status unknown");
+  assert.match(control.title, /check the receiver/i);
 });
 
 test("card displays paginated timer data and its freshness", async () => {
@@ -548,12 +757,12 @@ test("card filters loaded bouquet events by channel and text without receiver re
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Favourites" }] };
       if (message.type.endsWith("/epg/services")) return { services: [] };
-      if (message.type.endsWith("/epg/browse")) return {
+      if (message.type.endsWith("/epg/current")) return {
         start: 100, end: 7300, timers_stale: false, timer_create_available: false,
-        services: [{ ref: "s1:", name: "One" }, { ref: "s2:", name: "Two" }],
-        events: [
-          { id: 1, sref: "s1:", title: "First", begin_timestamp: 100, end_timestamp: 200, timer_status: "none" },
-          { id: 2, sref: "s2:", title: "Second", longdesc: "Wetter und Nachrichten", begin_timestamp: 200, end_timestamp: 300, timer_status: "none" },
+        programs: [
+          { service: { ref: "s1:", name: "One" }, current: { id: 1, sref: "s1:", title: "First", begin_timestamp: 100, end_timestamp: 200, timer_status: "none" }, current_status: "available", next: null, next_status: "incomplete" },
+          { service: { ref: "s2:", name: "Two" }, current: { id: 2, sref: "s2:", title: "Second", longdesc: "Wetter und Nachrichten", begin_timestamp: 200, end_timestamp: 300, timer_status: "none" }, current_status: "available", next: null, next_status: "incomplete" },
+          { service: { ref: "s3:", name: "Three" }, current: null, current_status: "incomplete", next: null, next_status: "incomplete" },
         ],
       };
       return { timers_stale: false, timer_create_available: false, events: [] };
@@ -561,20 +770,22 @@ test("card filters loaded bouquet events by channel and text without receiver re
   };
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes.get("browse-bouquet").value, "bouquet:");
-  assert.equal(nodes.get("browse-filter").disabled, true);
+  assert.equal(nodes.get("browse-filter").disabled, false);
   assert.match(card.shadowRoot.innerHTML, /<option value="6">In 6 days<\/option>/);
   assert.match(card.shadowRoot.innerHTML, /<option value="22">\+22 hours<\/option>/);
   nodes.get("browse-window").value = "2";
   nodes.get("browse-hours").value = "4";
   await card._browse();
-  assert.equal(calls.find((call) => call.type.endsWith("/epg/browse")).day_offset, 2);
-  assert.equal(calls.find((call) => call.type.endsWith("/epg/browse")).hour_offset, 4);
-  assert.equal(nodes.get("browse-events").children.length, 2);
+  const requests = calls.filter((call) => call.type.endsWith("/epg/current"));
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].day_offset, 2);
+  assert.equal(requests[1].hour_offset, 4);
+  assert.equal(nodes.get("browse-events").children.length, 3);
   assert.equal(nodes.get("browse-filter").disabled, false);
   nodes.get("browse-service").value = "s2:";
   nodes.get("browse-service").listeners.change();
   assert.equal(nodes.get("browse-events").children.length, 1);
-  assert.equal(nodes.get("browse-events").children[0].children[0].textContent, "Second");
+  assert.equal(nodes.get("browse-events").children[0].children[0].textContent, "Two");
   nodes.get("browse-filter").value = " WETTER ";
   nodes.get("browse-filter").listeners.input();
   assert.equal(nodes.get("browse-events").children.length, 1);
@@ -584,11 +795,11 @@ test("card filters loaded bouquet events by channel and text without receiver re
   assert.match(nodes.get("browse-message").textContent, /match this filter/);
   nodes.get("browse-service").value = "";
   nodes.get("browse-service").listeners.change();
-  assert.equal(nodes.get("browse-events").children[0].children[0].textContent, "First");
+  assert.equal(nodes.get("browse-events").children[0].children[0].textContent, "One");
   nodes.get("browse-filter").value = "";
   nodes.get("browse-filter").listeners.input();
-  assert.equal(nodes.get("browse-events").children.length, 2);
-  assert.equal(calls.filter((call) => call.type.endsWith("/epg/browse")).length, 1);
+  assert.equal(nodes.get("browse-events").children.length, 3);
+  assert.equal(calls.filter((call) => call.type.endsWith("/epg/current")).length, 2);
   nodes.get("browse-hours").listeners.change();
   assert.equal(nodes.get("browse-events").children.length, 0);
   assert.equal(nodes.get("browse-filter").disabled, true);
@@ -606,19 +817,18 @@ test("changing the EPG time discards an earlier in-flight response", async () =>
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "TV" }] };
       if (message.type.endsWith("/epg/services")) return { services: [] };
-      if (message.type.endsWith("/epg/browse")) return new Promise((resolve) => { resolveBrowse = resolve; });
+      if (message.type.endsWith("/epg/current")) return new Promise((resolve) => { resolveBrowse = resolve; });
       return {};
     },
   };
   await new Promise((resolve) => setImmediate(resolve));
-  const pending = card._browse();
   nodes.get("browse-hours").value = "2";
   nodes.get("browse-hours").listeners.change();
   resolveBrowse({
     start: 100, end: 7300, timers_stale: false, timer_create_available: false,
-    services: [], events: [{ id: 1, sref: "s:", title: "Old", begin_timestamp: 100, end_timestamp: 200 }],
+    programs: [{ service: { ref: "s:", name: "Old" }, current: null, next: null }],
   });
-  await pending;
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes.get("browse-events").children.length, 0);
   assert.equal(nodes.get("browse-filter").disabled, true);
 });
@@ -644,10 +854,10 @@ test("card displays distinct long EPG descriptions as text", async () => {
   nodes.get("query").value = "Test";
   await card._search();
   const [first, second] = nodes.get("events").children;
-  assert.equal(first.children.at(-1).children[0].textContent, "Details");
+  assert.equal(descendants(first, (node) => node.tagName === "summary")[0].textContent, "Details");
   assert.equal(first._detailsBody.children[0].textContent, "Short\n\n<img src=x onerror=alert(1)>");
   assert.equal(second._detailsBody.children[0].textContent, "Same description");
-  assert.equal(first.children.at(-1).open, false);
+  assert.equal(descendants(first, (node) => node.tagName === "details")[0].open, false);
 });
 
 test("card creates an eligible browsed event and reloads the bouquet", async () => {
@@ -668,20 +878,22 @@ test("card creates an eligible browsed event and reloads the bouquet", async () 
         created = true;
         return { outcome: "created" };
       }
-      if (message.type.endsWith("/epg/browse")) return {
+      if (message.type.endsWith("/epg/current")) return {
         start: 100, end: 7300, timers_stale: false, timer_create_available: true,
-        services: [{ ref: "service:", name: "Station" }],
-        events: [{ id: 1, sref: "service:", title: "Test", begin_timestamp: 100, end_timestamp: 200, timer_status: created ? "active" : "none" }],
+        programs: [{
+          service: { ref: "service:", name: "Station" },
+          current: { id: 1, sref: "service:", title: "Test", begin_timestamp: 100, end_timestamp: 200, timer_status: created ? "active" : "none" },
+          current_status: "available", next: null, next_status: "incomplete",
+        }],
       };
       return { timers_stale: false, timer_create_available: true, events: [] };
     },
   };
   await new Promise((resolve) => setImmediate(resolve));
-  await card._browse();
-  await nodes.get("browse-events").children[0].children.at(-1).listeners.click();
+  await descendants(nodes.get("browse-events"), (node) => node.type === "button")[0].listeners.click();
   assert.equal(calls.find((call) => call.type.endsWith("/timer/create")).query, "Test");
-  assert.equal(calls.filter((call) => call.type.endsWith("/epg/browse")).length, 2);
-  assert.equal(nodes.get("browse-events").children[0].children.at(-1).textContent, "Timer active");
+  assert.equal(calls.filter((call) => call.type.endsWith("/epg/current")).length, 2);
+  assert.equal(descendants(nodes.get("browse-events"), (node) => node.textContent === "Timer active").length, 1);
 });
 
 test("card offers confirmed actions only for manageable fresh timers", async () => {
