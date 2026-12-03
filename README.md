@@ -103,9 +103,9 @@ if the menu differs in your version.
 3. **Restart Home Assistant** to load the updated Python integration and
    register all bundled frontend modules; integration reload alone is not a
    substitute when static resource registrations change.
-4. Hard-refresh each dashboard browser or clear its frontend cache. Keep any
-   existing `/vuplus_manager/vuplus-manager-card.js` JavaScript module resource;
-   do not add separate resource entries for its imported modules.
+4. Hard-refresh each dashboard browser or clear its frontend cache. An
+   existing `/vuplus_manager/vuplus-manager-card.js` resource can stay in place;
+   no separate entries are needed for its imported modules.
 5. Check the Home Assistant logs, connection status, EPG search, timer list and
    recordings before trying opt-in actions. In Sections views, verify the
    section width and any saved card layout overrides as described below.
@@ -283,12 +283,15 @@ flow remains a separate acceptance check.
 
 ### Dashboard card
 
-The card is bundled with the integration. When dashboard resources use
-storage mode, the integration registers its JavaScript module automatically
-when the integration entry is set up. Reload the browser after setup. An
-existing matching module resource is reused. If resources are managed in YAML,
-add `/vuplus_manager/vuplus-manager-card.js` as a JavaScript module yourself;
-the integration logs a warning instead of modifying YAML.
+The card is bundled with the integration. **No manual resource registration
+is needed in storage mode:** the integration registers its JavaScript module
+when the integration entry is set up and reuses an existing matching resource.
+Reload the browser after setup.
+
+**Exception: YAML-managed dashboard resources.** Add
+`/vuplus_manager/vuplus-manager-card.js` as a JavaScript module yourself; the
+integration logs a warning instead of modifying YAML. This refers to how
+dashboard resources are managed, not whether an individual card uses YAML.
 
 In the dashboard editor, choose **Add card → Vu+ Manager**. If exactly one
 Vu+ Manager integration is configured, it is selected automatically; otherwise
