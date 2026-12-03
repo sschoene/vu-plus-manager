@@ -601,4 +601,7 @@ Release-wide signoff is still pending; see
 
 ## License
 
-[MIT](LICENSE)
+Copyright (c) 2026 Vu+ Manager contributors.
+
+Licensed under the [GNU General Public License, version 3 only](LICENSE)
+(SPDX: `GPL-3.0-only`).
