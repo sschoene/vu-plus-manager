@@ -65,12 +65,15 @@ function descendants(node, predicate) {
 /** Load the real card class into an isolated fake DOM. */
 function loadCard(window = { confirm() { return true; } }) {
   const nodes = new Map();
+  const registry = new Map();
   let Card;
   class Host {
     /** Provide an attached shadow root for the card. */
     attachShadow() {
       this.isConnected = true;
       this.shadowRoot = {
+        children: [],
+        replaceChildren(...children) { this.children = children; },
         getElementById(id) {
           if (!nodes.has(id)) nodes.set(id, new Element());
           return nodes.get(id);
@@ -80,6 +83,11 @@ function loadCard(window = { confirm() { return true; } }) {
             descendants(root, (child) => child.type === "button"));
         },
       };
+    }
+
+    dispatchEvent(event) {
+      this.lastEvent = event;
+      return true;
     }
   }
   const source = readFileSync(
@@ -96,15 +104,76 @@ function loadCard(window = { confirm() { return true; } }) {
   const script = `${german.replace("export const de", "const de")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${source.replace('import { de } from "./translations/de.js";', "").replace('import { AutoTimerPanel } from "./autotimer-panel.js";', "").replace('import { CardLayout } from "./card-layout.js";', "").replace('import { ProgramTimeline } from "./program-timeline.js";', "")}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
-    customElements: { define(_name, component) { Card = component; } },
-    document: { createElement(tagName) { return new Element(tagName); } },
+    customElements: { define(name, component) { registry.set(name, component); if (name === "vuplus-manager-card") Card = component; } },
+    document: { createElement(tagName) { const Constructor = registry.get(tagName); return Constructor ? new Constructor() : new Element(tagName); } },
+    CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     Intl,
     Date,
     window,
     console,
   });
-  return { card: new Card(), nodes };
+  return { card: new Card(), nodes, Card, registry };
 }
+
+test("card picker and visual editor select the configured integration", async () => {
+  const browser = { confirm() { return true; } };
+  const { Card } = loadCard(browser);
+  assert.equal(browser.customCards.find((entry) => entry.type === "vuplus-manager-card").name, "Vu+ Manager");
+  const hass = {
+    language: "de",
+    async callWS(message) {
+      assert.equal(message.type, "config_entries/get");
+      assert.equal(message.domain, "vuplus_manager");
+      return [{ entry_id: "one", title: "Receiver" }];
+    },
+  };
+  assert.equal((await Card.getStubConfig(hass)).entry_id, "one");
+  const editor = Card.getConfigElement();
+  editor.setConfig({ type: "custom:vuplus-manager-card", grid_options: { columns: 6 } });
+  editor.hass = hass;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(editor.lastEvent.type, "config-changed");
+  assert.equal(editor.lastEvent.detail.config.entry_id, "one");
+  assert.equal(editor.lastEvent.detail.config.grid_options.columns, 6);
+});
+
+test("visual editor preserves existing configuration and reports discovery errors", async () => {
+  const { Card } = loadCard();
+  const editor = Card.getConfigElement();
+  editor.setConfig({ type: "custom:vuplus-manager-card", entry_id: "existing", custom: true });
+  let available = false;
+  editor.hass = { language: "en", async callWS() {
+    if (!available) throw new Error("offline");
+    return [{ entry_id: "new", title: "Receiver" }];
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(editor.lastEvent, undefined);
+  assert.match(editor.shadowRoot.children.map((node) => node.textContent).join(" "), /Could not load/);
+  available = true;
+  editor.shadowRoot.children.at(-1).listeners.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  const select = editor.shadowRoot.children[1].children[0];
+  assert.equal(select.value, "existing");
+  select.value = "new";
+  select.listeners.change();
+  assert.equal(editor.lastEvent.detail.config.entry_id, "new");
+  assert.equal(editor.lastEvent.detail.config.custom, true);
+});
+
+test("card editor handles absent and multiple integrations without guessing", async () => {
+  const { Card } = loadCard();
+  let entries = [];
+  const hass = { language: "de", async callWS() { return entries; } };
+  assert.equal((await Card.getStubConfig(hass)).entry_id, undefined);
+  const editor = Card.getConfigElement();
+  editor.setConfig({ type: "custom:vuplus-manager-card" });
+  editor.hass = hass;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(editor.shadowRoot.children[2].textContent, /Keine Vu\+ Manager-Integration/);
+  assert.equal(editor.lastEvent, undefined);
+  entries = [{ entry_id: "one", title: "First" }, { entry_id: "two", title: "Second" }];
+  assert.equal((await Card.getStubConfig(hass)).entry_id, undefined);
+});
 
 test("section tabs retain inputs and results and support roving keyboard focus", () => {
   const { card, nodes } = loadCard();

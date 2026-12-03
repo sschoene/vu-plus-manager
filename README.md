@@ -290,7 +290,12 @@ existing matching module resource is reused. If resources are managed in YAML,
 add `/vuplus_manager/vuplus-manager-card.js` as a JavaScript module yourself;
 the integration logs a warning instead of modifying YAML.
 
-Add a manual card to a dashboard:
+In the dashboard editor, choose **Add card → Vu+ Manager**. If exactly one
+Vu+ Manager integration is configured, it is selected automatically; otherwise
+select it in the visual editor. The integration must be set up first. After
+installing or updating, reload the browser so the card appears in the picker.
+
+The manual YAML configuration remains available:
 
 ```yaml
 type: custom:vuplus-manager-card
