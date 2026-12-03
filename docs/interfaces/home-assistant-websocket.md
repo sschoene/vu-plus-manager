@@ -1,0 +1,183 @@
+# Home Assistant WebSocket API
+
+These are Home Assistant WebSocket commands, not standalone HTTP endpoints.
+Use an authenticated Home Assistant connection and the standard HA message
+envelope. All commands require `type` and the Vu+ Manager config entry's
+`entry_id`; `id` is the HA request correlation number. The integration
+currently supports one configured receiver. Read commands are available to
+authenticated HA users; mutations additionally require an administrator and
+the relevant default-off integration option.
+
+For example, an EPG search request and a synthetic successful response are:
+
+```json
+{"id": 1, "type": "vuplus_manager/epg/search", "entry_id": "CONFIG_ENTRY_ID", "query": "Example"}
+```
+
+```json
+{
+  "id": 1,
+  "type": "result",
+  "success": true,
+  "result": {
+    "events": [{
+      "id": 123,
+      "sref": "SERVICE_REFERENCE",
+      "sname": "Example channel",
+      "title": "Example programme",
+      "shortdesc": null,
+      "longdesc": null,
+      "begin_timestamp": 1900000000,
+      "end_timestamp": 1900003600,
+      "timer_status": "none"
+    }],
+    "timers_stale": false,
+    "timer_create_available": false,
+    "timers_last_success": "2030-03-17T17:00:00+00:00"
+  }
+}
+```
+
+The example uses invented identifiers and times. HA validation and application
+errors use the standard result envelope with `success: false` and an `error`
+containing a code and message. Clients must not infer success from the absence
+of a displayed item or automatically retry an uncertain write.
+
+## Conventions and shared data
+
+- Command names below are relative to the `vuplus_manager/` prefix. All
+  listed parameters are in addition to `id`, `type` and `entry_id`. Required
+  parameters are marked **R**; all others are optional.
+- Unix timestamps are integer **seconds**, not milliseconds. Manual timer
+  creation and rescheduling instead accept local minute strings
+  `YYYY-MM-DDTHH:MM` in the Home Assistant time zone. See
+  [time semantics](safety-and-evidence.md#time-and-recurrence).
+- `ref`, `sref`, event identifiers and action tokens are receiver- or
+  session-derived values, not constants. Read fresh values and pass them
+  unchanged. Do not construct or share real references or tokens.
+- EPG event fields are `id`, `sref`, `sname`, `title`, `shortdesc`,
+  `longdesc`, `begin_timestamp`, `end_timestamp` and `timer_status`.
+  Descriptions and service name can be `null`; timer status is `active`,
+  `disabled`, `none` or `unknown`. A stale timer snapshot forces `unknown`.
+- A named bouquet or service is `{"ref": "...", "name": "..."}`.
+  Returned arrays may be empty; that alone does not establish receiver
+  support or complete EPG coverage.
+- `offset` defaults to 0; `limit` defaults to 50 and is bounded to 1–100.
+  Both are integer-coerced. `total` is the count before pagination.
+- `confirm` on every mutation is required and must be JSON `true`. A token
+  alone is not confirmation or authorization.
+
+## Status and EPG
+
+| Command | Parameters | Result |
+|---|---|---|
+| `status` | None | `available`, `stale`, `last_success` (ISO timestamp or `null`), and `capabilities`, keyed by capability name with `available` and `reason`. |
+| `epg/search` | **R** `query`: trimmed nonempty string, max 200 | `events`, `timers_stale`, `timers_last_success`, `timer_create_available`. |
+| `epg/bouquets` | **R** `kind`: `"tv"` | `bouquets`: named references. Radio is not supported by this WebSocket API. |
+| `epg/services` | **R** `bouquet`: receiver-provided TV bouquet reference, 1–512 characters | `services`: named references. The bouquet is revalidated against the receiver. |
+| `epg/browse` | **R** `kind`, `bouquet`, `day_offset`; optional `hour_offset` | `services`, `events`, `start`, `end`, `timers_stale`, `timer_create_available`. |
+| `epg/current` | Same as `epg/browse` | `programs`, `start`, `end`, `coverage`, `timers_stale`, `timer_create_available`. |
+
+For both window commands, `kind` is `"tv"`, `day_offset` is an integer 0–6
+and `hour_offset` is one of 0, 2, …, 22, default 0. They are elapsed offsets
+from request time, not local calendar boundaries. Browse returns overlapping
+events for one two-hour window. Current reads up to four sequential two-hour
+windows, without starting a window beyond the maximum allowed offset.
+
+Each current-program row contains `service`, `current`, `next`,
+`current_status` and `next_status`. Events may be `null`; `current_status`
+is `available`, `incomplete` or `ambiguous`, and `next_status` is
+`candidate`, `incomplete` or `ambiguous`. `coverage` is `"bounded"`: the
+next event is an observed candidate, not a guarantee of complete guide data.
+Receiver failures and invalid service/window data fail the request rather
+than proving an empty guide.
+
+Status capability names are `epg_search`, `bouquets`, `timed_epg`,
+`timer_create`, `manual_timer_create`, `timer_toggle`, `timer_edit`,
+`timer_delete`, `recording_folders`, `recording_delete`, `recording_stop`
+and `autotimer`. Availability combines observed support or configured
+options depending on the capability; it is not a universal compatibility or
+per-item authorization guarantee. Inspect the specific list response and
+action token before offering a mutation.
+
+## Timers
+
+| Command | Parameters | Result and restrictions |
+|---|---|---|
+| `timers/list` | Optional `offset`, `limit` | `timers`, `total`, `offset`, `stale`, `last_success`, `management_available`, `edit_available`, `reschedule_available`. |
+| `timer/create` | **R** `query`, `sref`, `event_id`, `begin_timestamp`, `end_timestamp`, `confirm` | `{"outcome":"created","message":"..."}`. Event must still be uniquely found by the supplied search and not have an existing or uncertain timer. Requires EPG timer creation opt-in. |
+| `timer/manual_create` | **R** `bouquet`, `sref`, `name`, `begin`, `end`, `confirm`; optional `repeated` | `{"outcome":"created_disabled"}`. Requires timer management opt-in and a currently listed TV service. |
+| `timer/manage` | **R** `action`: `"toggle"` or `"delete"`; `token`, `confirm` | `{"outcome":"toggled"}` or `{"outcome":"deleted"}`. Requires timer management opt-in. |
+| `timer/rename` | **R** `token`, `name`, `confirm` | `{"outcome":"renamed"}`. Requires timer edit opt-in. |
+| `timer/reschedule` | **R** `token`, `begin`, `end`, `confirm` | `{"outcome":"rescheduled"}`. Requires both timer edit and timer reschedule opt-ins. |
+
+`query` and `name` are trimmed strings of 1–200 characters. EPG creation
+requires a nonnegative integer `event_id`, integer timestamps and a nonempty
+`sref` up to 512 characters. Manual creation accepts a 1–512 character
+bouquet and service reference and a `repeated` integer mask 0–127, default 0.
+Rescheduling and manual creation reject ambiguous or nonexistent local
+times, past/near-future starts and invalid intervals. Rename permits printable
+ASCII and `ÄÖÜäöüß` only.
+
+A timer item contains `title`, `service`, `begin`, `end`, `enabled` and
+`repeat`; individual values may be `null`. Depending on authorization,
+options, freshness and eligibility it may also contain `action_token`,
+`delete_token` and/or `edit_token`. Use the token corresponding to the
+requested action; availability flags alone do not guarantee that any given
+timer is eligible. `action_token` is for toggle, `delete_token` for delete,
+and `edit_token` for rename or reschedule.
+
+Actions are limited to future, idle, non-repeating recording timers.
+Toggle is limited to eligible manual timers; delete also supports eligible
+EPG-associated timers. Editing additionally requires the observed default
+timer profile; rescheduling requires minute-aligned original times.
+Receiver state is rechecked before and after writes. The integration does not
+offer general or recurring timer editing.
+
+## Recordings
+
+| Command | Parameters | Result |
+|---|---|---|
+| `recordings/folders` | Optional `folder_id`: opaque 64-character lowercase hex ID | `folders`: `{"id":"...","name":"..."}`. With an ID, discovers that receiver folder's bookmarks as well as configured roots. |
+| `recordings/list` | Optional `folder_id`, `query` (trimmed, max 200), `service` (1–200 characters), `sort` (`date_asc`, `date_desc`, `title`; default `date_desc`), `offset`, `limit` | `recordings`, `total`, `offset`, `services`, `actions_uncertain`, `stale`, `last_success`. |
+| `recordings/manage` | **R** `action`: `"delete"` or `"stop_delete"`; `token`, `confirm`; optional `folder_id` | `{"outcome":"deleted","stopped":false}` for completed deletion; `stopped` is `true` when the associated recording was stopped first. The two actions have separate opt-ins. |
+
+Folder IDs must come from the current `recordings/folders` result; arbitrary
+paths and unknown IDs are rejected. Recording items expose `title`,
+`description`, `service`, `recording_time` and `length`, each potentially
+`null`. Eligible items may also contain `action` and `action_token`.
+Pass the same folder ID used for the listing when managing a folder item.
+Only verified TS recording identities are eligible; a running recording
+must have a unique eligible non-repeating timer association.
+
+## AutoTimer
+
+| Command | Parameters | Result |
+|---|---|---|
+| `autotimer/list` | None | `rules`, `config_version`, `api_version`, `plugin_version`, `management_available`, `uncertain`, `activation_available` (always `false`). Versions may be `null` where not reported. |
+| `autotimer/manage` | **R** `action`: `"create"`, `"edit"` or `"delete"`; **R** `confirm`; `name`, `match`, `token` as described below | `{"outcome":"create"}`, `"edit"` or `"delete"`. Requires AutoTimer management opt-in. |
+
+Each public rule includes `id`, `name`, `match`, `enabled`, `criteria`,
+`filters`, `service_count`, `bouquet_count`, and `has_other_settings`.
+`criteria` is a subset of rule attributes; filters contain `kind`, `field`
+and `value`. Destinations and raw service references are not exposed. An
+eligible disabled rule may include an opaque `token`.
+
+Create requires `name` and `match`; edit requires both plus the rule token;
+delete requires the rule token. Name and match are trimmed printable ASCII
+strings of 1–200 characters without `%`. Only disabled rules can be changed;
+editing is rejected for rules with unrecognized additional settings.
+Activation, active-rule editing and rule scans are not provided.
+
+## Common failures
+
+Examples of application error codes include `not_found`, `invalid_bouquet`,
+`invalid_folder`, `invalid_time`, `invalid_name`, `timer_exists`,
+`timer_changed`, `timer_stale`, `timer_unavailable`, `timer_rejected`,
+`timer_uncertain`, `timer_uncertain_found`, `recording_changed`,
+`recording_uncertain`, `recording_stop_uncertain`,
+`recording_stopped_delete_failed`, `autotimer_changed`,
+`autotimer_unavailable` and `autotimer_uncertain`. This is not an exhaustive
+list. Schema and authorization failures can also be returned by Home
+Assistant. Treat uncertain and partial results as requiring receiver-side
+inspection, not as success or permission to retry.

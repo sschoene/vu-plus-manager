@@ -54,7 +54,7 @@ only the new test timer before proceeding.
 
 ### Phase 3 EPG navigation checks
 
-The requests numbered 05–14 are read-only candidates based on the
+The EPG navigation requests are read-only candidates based on the
 [OpenWebif API documentation](https://github.com/E2OpenPlugins/e2openplugin-OpenWebif/wiki/OpenWebif-API-documentation).
 Run **TV bouquets**, **Radio bouquets**, **TV services** and **Radio services**
 first. For **Service EPG**, select a service reference from the services
@@ -72,8 +72,9 @@ responses can contain private program and receiver data; sanitize them before
 sharing or storing. These checks do not change channels or create timers.
 **Bouquet services** queries the selected bouquet directly; **Future bouquet
 EPG** uses the same two-hour window beginning 24 hours from the request time.
-Requests 13 and 14 repeat the bouquet-service and current EPG checks for
-radio.
+The same **Bouquet services** and **Bouquet EPG window** requests can also be
+used with a radio bouquet reference. Radio is not currently supported by the
+integration.
 
 Request **15 - EPG window in 48 hours** is an additional read-only probe.
 Set its `browse_bouquet_ref` request variable to the same TV bouquet used
@@ -119,13 +120,11 @@ checks are essential.
 
 ## Phase 3 isolated manual and recurring timer checks
 
-The user approved personally testing manual create, edit, toggle and
-recurring create with isolated test timers and cleanup. The requests in
-`timer-write/` numbered 03–07 are candidate contracts from the general OpenWebif
-documentation, not verified integration features. Never run this collection
-as a batch. Confirmations for requests 03–07 are empty by default. Requests may
-contain a prefilled test service, interval and name; review them against
-the current timer list. Enter or update identifiers in each request's
+The user previously tested manual create, edit, toggle and recurring create
+with isolated test timers and cleanup. Requests 03, 05, 06 and 07 exercise
+specific OpenWebif contracts; they are not a guarantee of compatibility with
+other receivers. Never run this collection as a batch. Test identifiers and
+confirmations are empty by default. Enter identifiers in each request's
 **Vars → Request** tab, not in the environment. Reload the collection after
 editing request files outside Bruno. Clear confirmations immediately
 after sending. Scripts cannot verify which timer the receiver will alter;
@@ -144,28 +143,24 @@ you must match every reference and timestamp against the current timer list.
    receiver-returned identity, interval and disabled state. If not disabled,
    stop and clean up this timer through OpenWebif.
 3. If identity and state are certain, copy the receiver-returned identity
-   and original name into **Edit manual timer**. Set `confirm` to
-   `EDIT_MANUAL_TEST`; send once and clear the confirmation. The request
-   appends `-EDITED` to the name and requests a disabled timer. Read the
-   timer list again and verify the edited name, identity and disabled state.
-4. Copy the current identity and edited name into **Toggle manual timer**.
+   and original name into **Toggle manual timer**.
    Set `confirm` to `TOGGLE_MANUAL_TEST`; send once, clear it, and verify the
    test timer became enabled. Only if the state is certain, repeat that
    deliberate confirmation once to disable it, clear it, and verify the
    disabled state again. This endpoint toggles rather than sets state: never
    retry it after an uncertain result.
-5. To clean up, copy the exact current receiver-returned identity and edited
+4. To clean up, copy the exact current receiver-returned identity and original
    name into **Delete test timer**, set `confirm` to `DELETE_PHASE3_TEST`,
    send once, clear the confirmation and verify the test timer is absent.
    Alternatively, delete only this identified timer in OpenWebif.
-6. Only after the first timer is removed, repeat steps 1 and 2 with a
+5. Only after the first timer is removed, repeat steps 1 and 2 with a
    **different** unique name and **Create recurring timer**; its confirmation
    is `CREATE_RECURRING_TEST`. It requests `disabled=1` and `repeated=1`.
    Check the returned repeat and disabled fields without assuming which
    weekdays `1` means. Do not enable this recurring timer. Delete only that
-   uniquely identified test timer as in step 5 and verify it is absent.
+   uniquely identified test timer as in step 4 and verify it is absent.
 
-The guards allow creation, edit and toggle only for short intervals at least
+The guards allow creation and toggle only for short intervals at least
 24 hours ahead; the delete guard also permits closer future intervals.
 Receiver margins or transformations can change the returned times: use the
 actual returned identity and stop if it does not meet the guard. If the
@@ -178,8 +173,10 @@ program information in shared evidence.
 ### Isolated property-preservation probe
 
 Request **08 - Edit timer with preserved properties** is a candidate for a
-separately approved test, not a verified general edit contract. Create a new
-disabled test timer and read its receiver-returned state before sending it.
+separately approved test, not a verified general edit contract. A minimal edit
+request was removed because it could clear timer properties. Create a new
+disabled test timer specifically for this probe and read its receiver-returned
+state before sending it; do not assume request 03 creates the required profile.
 Use it only if the timer is unique and has the expected description
 `VU-MANAGER-DESCRIPTION-TEST`, `disabled=1`, `justplay=0`, `afterevent=3`,
 `repeated=0`, `vpsplugin_enabled=false`, `vpsplugin_overwrite=false`,

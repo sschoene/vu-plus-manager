@@ -44,6 +44,9 @@ The card uses Home Assistant's authenticated WebSocket API; the integration
 does not currently provide entities.
 Receiver data remains on the receiver; no external cloud service is required.
 
+For API contracts, receiver endpoints and safety limits, see the
+[interface documentation](docs/interfaces/README.md).
+
 ### Not yet available
 
 - Saved EPG searches (deferred to a later phase; no new persistence is enabled).

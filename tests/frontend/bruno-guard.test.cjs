@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
+const { readFileSync, readdirSync } = require("node:fs");
 const { join } = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
@@ -21,6 +21,22 @@ function runGuard(script, requestVars, runtimeVars = {}) {
 
 const createGuard = loadGuard("01 - Create isolated EPG test timer.bru");
 const deleteGuard = loadGuard("02 - Delete isolated test timer.bru");
+
+test("receiver-specific request variables and confirmations start empty", () => {
+  for (const collection of ["read-only", "timer-write"]) {
+    const directory = join(__dirname, "../../bruno", collection);
+    for (const file of readdirSync(directory).filter((name) => name.endsWith(".bru"))) {
+      const source = readFileSync(join(directory, file), "utf8");
+      const vars = source.match(/vars:pre-request \{\n([\s\S]*?)\n\}/);
+      if (!vars) continue;
+      assert.doesNotMatch(
+        vars[1],
+        /^[ \t]*(?:browse_(?:service|bouquet)_ref|test_\w+|confirm(?:_create|_delete)?):[ \t]*\S.*$/m,
+        `${collection}/${file} has a prefilled request variable`,
+      );
+    }
+  }
+});
 
 test("requires explicit request confirmation and valid test identity", () => {
   assert.throws(() => runGuard(createGuard, {}), /confirm_create/);
@@ -106,7 +122,6 @@ test("manual timer write probes reject missing confirmation and unsafe identitie
   const end = String(Number(start) + 600);
   const names = [
     ["03 - Create manual timer.bru", "CREATE_MANUAL_TEST"],
-    ["04 - Edit manual timer.bru", "EDIT_MANUAL_TEST"],
     ["05 - Toggle manual timer.bru", "TOGGLE_MANUAL_TEST"],
     ["06 - Create recurring timer.bru", "CREATE_RECURRING_TEST"],
     ["07 - Delete test timer.bru", "DELETE_PHASE3_TEST"],

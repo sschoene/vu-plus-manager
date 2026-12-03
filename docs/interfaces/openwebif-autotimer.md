@@ -1,0 +1,99 @@
+# OpenWebif and AutoTimer receiver interfaces
+
+These are backend-to-receiver interfaces. Normal clients should use the
+[Home Assistant WebSocket commands](home-assistant-websocket.md) instead of
+calling the receiver directly: direct calls bypass the integration's
+authorization, opt-ins, identity checks and reconciliation.
+
+## Transport and response handling
+
+- The configured scheme, host and port form the base URL. HTTP and HTTPS are
+  supported, with optional HTTP Basic authentication when a username is
+  configured. Basic authentication over plain HTTP is unencrypted; use a
+  trusted network and HTTPS where available.
+- All requests below use HTTP `GET`, **including state-changing operations**.
+  A GET method does not mean safe, idempotent or retryable here.
+- The client uses a 15-second total timeout and disables redirects. OpenWebif
+  JSON accepts a successful 2xx HTTP status and parses JSON even with an
+  incorrect content type. The top-level value must be an object; explicit
+  `result: false` is a receiver error. Expected arrays and individual entries
+  are validated separately.
+- Timer writes require `result: true` and a string `message`; recording
+  deletion requires `result: true`. HTTP success alone does not prove a
+  state change. AutoTimer requires HTTP 200, bounded XML of at most 2 MB,
+  and for writes an `e2simplexmlresult` with `e2state` equal to `True`.
+  XML DTDs and entity declarations are rejected.
+- HTTP 401/403 is treated as an authentication failure. Other invalid HTTP,
+  JSON, XML or response structures and transport timeouts are surfaced as
+  errors. A failed or timed-out mutation may still have changed the receiver.
+
+## OpenWebif JSON endpoints used
+
+`sRef` and `bRef` below are receiver-provided references. Parameters are
+URL-encoded by the HTTP client. Lists can be empty, and real responses may
+contain additional fields. The table describes the fields consumed by this
+integration, not a complete upstream schema.
+
+| Endpoint | Parameters sent | Expected response / use | Effect |
+|---|---|---|---|
+| `/api/timerlist` | None | `timers` array; used for snapshot, matching and pre/post-write checks. | Read |
+| `/api/movielist` | Optional `dirname` | `movies` array; directory reads also validate returned `directory` and, for folder discovery, `bookmarks`. | Read |
+| `/api/getlocations` | None | `locations` array of directory strings. | Read |
+| `/api/epgsearch` | `search` | `events` array with event identity, service, Unix begin and duration. | Read |
+| `/api/bouquets` | `stype` | `bouquets` array of `[reference, name]` pairs. WebSocket browsing requests `tv`. | Read |
+| `/api/getservices` | `sRef` | `services` array with `servicereference` and `servicename`. | Read |
+| `/api/epgmulti` | `bRef`, `time`, `endTime=120` | `events` array for a requested two-hour window; coverage is not assumed complete. | Read |
+| `/api/timeraddbyeventid` | `sRef`, `eventid` | Explicit JSON success and message, followed by timer-list verification. | Create timer |
+| `/api/timeradd` | `sRef`, `begin`, `end`, `name`, `disabled=1`; `repeated` only when nonzero | Explicit JSON success and message; new timer is requested disabled and checked afterward. | Create timer |
+| `/api/timertogglestatus` | `sRef`, `begin`, `end` | Explicit JSON success and message; compare refreshed timer state. | Toggle timer |
+| `/api/timerdelete` | `sRef`, `begin`, `end` | Explicit JSON success and message; also used to stop an eligible running recording before separately deleting it. | Delete timer / stop recording |
+| `/api/timerchange` | `sRef`, `begin`, `end`, `channelOld`, `beginOld`, `endOld`, `name`, `description`, `disabled`, `justplay`, `afterevent`, `repeated`, `vpsplugin_enabled`, `vpsplugin_overwrite`, `vpsplugin_time` | Explicit JSON success and message; compare full supported profile after rename or reschedule. | Change timer |
+| `/api/moviedelete` | `sRef`; no `force` parameter | Requires explicit JSON success and a follow-up list check. Receiver deletion/trash behavior applies; recovery is not guaranteed. | Delete recording |
+
+The timer-change client sends the preserved description and disabled state,
+plus `justplay=0`, `afterevent=3`, `repeated=0`, `vpsplugin_enabled=0`,
+`vpsplugin_overwrite=0` and `vpsplugin_time=-1`. These values are appropriate
+only for the narrowly eligible profile checked by the backend. A prior
+isolated edit that omitted fields cleared a description and changed a VPS
+setting; do not generalize this request to arbitrary timers.
+
+A minimal synthetic EPG response illustrates the raw-to-public conversion:
+
+```json
+{
+  "events": [{
+    "id": 123,
+    "sref": "SERVICE_REFERENCE",
+    "sname": "Example channel",
+    "title": "Example programme",
+    "begin_timestamp": 1900000000,
+    "duration_sec": 3600
+  }]
+}
+```
+
+The integration calculates `end_timestamp` as begin plus duration and adds a
+timer status. Optional `shortdesc` and `longdesc` become `null` if absent.
+The response above is illustrative, not receiver evidence.
+
+## AutoTimer XML endpoints used
+
+| Endpoint | Parameters sent | Expected response / use | Effect |
+|---|---|---|---|
+| `/autotimer` | None | `<autotimer version="...">` containing `<timer>` rules with unique numeric IDs, `name`, `match`, and `enabled="yes"` or `"no"`. | Read |
+| `/autotimer/get` | None | `<e2settings>` entries; `version` and `api_version` are extracted when present. | Read |
+| `/autotimer/edit` | Create: `name`, `match`, `enabled=0`; edit also sends `id`. | Explicit XML success; reload and verify rule changes and unaffected rule fingerprints. | Create/edit disabled rule |
+| `/autotimer/remove` | `id` | Explicit XML success; reload and verify removal and unaffected rule fingerprints. | Delete disabled rule |
+
+Rule edits are restricted to disabled rules that the integration can safely
+round-trip. Rule creation is disabled by default and rejects existing names or
+match strings. These endpoints do not activate rules or trigger scans.
+
+## Evidence and tools
+
+The [safety and evidence reference](safety-and-evidence.md) distinguishes
+local automated tests from isolated receiver probes and outstanding
+Home Assistant acceptance. Consult [Bruno's safety instructions](../../bruno/README.md)
+before any probe; a write requires separate approval and a disposable,
+uniquely identified test object. Never publish raw receiver URLs, credentials,
+paths, references or programme data.
