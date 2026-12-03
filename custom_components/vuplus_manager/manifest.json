@@ -1,12 +1,13 @@
 {
   "domain": "vuplus_manager",
   "name": "Vu+ Manager",
+  "categories": ["media_entertainment"],
   "codeowners": ["@sschoene"],
   "config_flow": true,
-  "dependencies": ["websocket_api"],
+  "dependencies": ["http", "websocket_api"],
   "documentation": "https://github.com/sschoene/vu-plus-manager",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/sschoene/vu-plus-manager/issues",
-  "requirements": ["defusedxml==0.7.1"],
+  "requirements": ["defusedxml>=0.7.1"],
   "version": "0.1.0"
 }

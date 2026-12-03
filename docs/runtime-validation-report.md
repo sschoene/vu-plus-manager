@@ -39,6 +39,33 @@
 **Verdict: release automation locally verified; first GitHub checks and
 real HA/HACS release signoff remain pending.**
 
+## Release workflow CI follow-up (2026-12-03)
+
+- Attached logs identify the initial failures: 21 Python tests raised
+  `pytest_socket.SocketBlockedError`; Hassfest rejected undeclared `http` and
+  the pinned `defusedxml==0.7.1` requirement; HACS rejected missing GitHub
+  repository description and topics. Hassfest also warned that the
+  config-entry-only integration did not declare `CONFIG_SCHEMA`; HACS warned
+  that integration categories were absent.
+- Added an autouse test fixture that re-enables sockets only for existing
+  tests explicitly marked `enable_socket`, after Home Assistant's setup hook,
+  then restores socket blocking. Unmarked tests remain network-blocked.
+- Declared `http` as an integration dependency and changed `defusedxml` to
+  `>=0.7.1` as required by Hassfest. Declared the valid
+  `media_entertainment` integration category and config-entry-only schema to
+  remove the reported warnings.
+- HACS description/topics live in GitHub repository settings, not repository
+  files. Set the description to **"Home Assistant integration for managing
+  Vu+ receiver EPG, timers, recordings and AutoTimer through OpenWebif."**
+  and add topics `home-assistant`, `home-assistant-integration`, `vuplus`,
+  `enigma2`, `openwebif`. Current public API metadata confirms the description
+  is absent; the attached HACS run confirms there are no valid topics.
+- The log archive contains no unresolved failures from the Node test job.
+  The updated suite passes locally with `CI=true`: **169 passed**; the
+  previously failing HTTP-stub/client/lifecycle subset passes **44 passed**.
+  Node remains **49 passed**, and package preflight/syntax checks pass.
+  HACS/Hassfest should be rerun after the fixes and repository metadata update.
+
 ## Reference-inspired visual refinement (2026-12-01)
 
 - Added decorative inline icons and underlined active tabs, outlined list-count

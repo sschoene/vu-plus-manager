@@ -11,7 +11,13 @@ requests nor the manual preparation workflow publish an update.
   the draft job. No personal access token or repository secret is required.
 - The official HACS action requires a **public** repository. Configure an
   accurate repository description, relevant topics, an enabled issue tracker
-  and a license. Do not ignore failed HACS checks to obtain a green run.
+  and a license in the GitHub repository settings. Suggested description:
+  **"Home Assistant integration for managing Vu+ receiver EPG, timers,
+  recordings and AutoTimer through OpenWebif."** Suggested topics:
+  `home-assistant`, `home-assistant-integration`, `vuplus`, `enigma2`,
+  `openwebif`. GitHub repository description/topics are not configured by
+  files in this repository. Do not ignore failed HACS checks to obtain a green
+  run.
 - Consider protecting `main` with the three validation checks: **Python,
   frontend and package**, **Hassfest**, and **HACS**.
 - Keep published release tags immutable. A tag ruleset preventing tag updates

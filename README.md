@@ -565,7 +565,8 @@ validation and Hassfest on pull requests and pushes to `main`. A separate
 it reuses all checks and creates a draft at the tested commit, never a
 published release. Version changes are normal reviewed commits, not automated
 edits to `main`. See [the maintainer release guide](docs/releasing.md) for
-version formats, initial beta releases, manual publishing and rollback.
+version formats, initial beta releases, required GitHub repository description
+and topics, manual publishing and rollback.
 
 The current validation evidence and remaining gaps are recorded in
 [docs/runtime-validation-report.md](docs/runtime-validation-report.md).
@@ -582,6 +583,8 @@ delivery. Metadata/JSON, tracked package assets and source syntax also pass
 local checks, as does GitHub workflow linting. Official HACS/Hassfest actions
 are configured but have not yet been executed for this change; these local
 checks are not official validation or production acceptance.
+The first HACS run also requires a repository description and topics to be
+entered in GitHub settings; see the release guide.
 
 The validation runtime is Python **3.13.0**, Home Assistant **2025.4.4**,
 `pytest-homeassistant-custom-component` **0.13.236** and Node **24.22.1**.
