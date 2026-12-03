@@ -4,6 +4,26 @@ Status: **Not completed overall**. Individual approved receiver probes are
 recorded below; actual Home Assistant dashboard-to-receiver acceptance remains
 open. Later phase sections supersede earlier historical availability statements.
 
+## Improvements Phase 5: enabled and German-name timer edits (2026-12-03)
+
+- With user approval, isolated enabled and disabled manual timers were each
+  shifted by one minute, renamed using `ÄÖÜäöüß`, and shifted again. An
+  isolated future EPG timer was renamed as a test, renamed with those letters
+  and shifted by one minute. Each step compared receiver fields before and after; intended time
+  shifts of derived display/preparation fields and appended log entries were
+  checked separately. All three uniquely identified test timers were deleted
+  and their absence verified.
+- An earlier enabled manual time-shift probe stopped after detecting changes
+  in derived time and log fields; the user removed that isolated test timer.
+  A subsequent read confirmed its absence. No existing production timer or
+  recording was deliberately changed.
+- Eligible idle, future, non-repeating default-profile enabled timers may now
+  be rescheduled under the existing separate opt-in. Timer names may contain
+  printable ASCII and the verified letters `ÄÖÜäöüß`; other non-ASCII
+  characters and non-ASCII descriptions remain unavailable. Other receiver
+  profiles, other time shifts and the HA dashboard-to-receiver workflow
+  remain unverified. These probes are not evidence for running timers.
+
 ## Improvements Phase 4: deletion controls (2026-12-03)
 
 - Eligible timer and recording delete controls appear in the row header;

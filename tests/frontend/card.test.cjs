@@ -1072,13 +1072,13 @@ test("card offers rename only for fresh eligible timers and requires confirmatio
   await button.listeners.click();
   assert.equal(calls.some((call) => call.type.endsWith("/timer/rename")), false);
   confirmed = true;
-  input.value = "Ungültig";
+  input.value = "Nicht unterstützt é";
   await button.listeners.click();
-  assert.match(nodes.get("timer-action-message").textContent, /printable ASCII/);
-  input.value = "Renamed";
+  assert.match(nodes.get("timer-action-message").textContent, /ASCII/);
+  input.value = "Großer Preis";
   await button.listeners.click();
   const request = calls.find((call) => call.type.endsWith("/timer/rename"));
-  assert.equal(request.name, "Renamed");
+  assert.equal(request.name, "Großer Preis");
   assert.equal(request.token, token);
   assert.equal(request.confirm, true);
   for (const condition of ["stale", "unavailable", "missing token"]) {
@@ -1090,7 +1090,7 @@ test("card offers rename only for fresh eligible timers and requires confirmatio
   }
 });
 
-test("card changes disabled timer times in the Home Assistant time zone", async () => {
+test("card changes disabled or enabled timer times in the Home Assistant time zone", async () => {
   let confirmed = false;
   const { card, nodes } = loadCard({ confirm() { return confirmed; } });
   const calls = [];
@@ -1127,7 +1127,11 @@ test("card changes disabled timer times in the Home Assistant time zone", async 
   assert.equal(request.confirm, true);
   enabled = true;
   await card._loadTimers(0);
-  assert.equal(descendants(nodes.get("timers"), (child) => child.textContent === "Change times").length, 0);
+  const activeInputs = descendants(nodes.get("timers"), (node) => node.type === "datetime-local");
+  activeInputs[0].value = "2100-01-01T01:02";
+  await descendants(nodes.get("timers"), (child) => child.textContent === "Change times")[0].listeners.click();
+  const activeRequest = calls.filter((call) => call.type.endsWith("/timer/reschedule")).at(-1);
+  assert.equal(activeRequest.begin, "2100-01-01T01:02");
 });
 
 test("card creates a manual timer only after selecting a loaded channel", async () => {

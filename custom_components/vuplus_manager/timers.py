@@ -81,6 +81,11 @@ def deletable_timer(item: dict[str, Any], now: int) -> TimerIdentity | EpgTimerI
     return identity if event_id == 0 else EpgTimerIdentity(**identity, eit=event_id)
 
 
+def valid_timer_edit_name(name: str) -> bool:
+    """Accept printable ASCII and German letters verified on the receiver."""
+    return name.isprintable() and all(char.isascii() or char in "ÄÖÜäöüß" for char in name)
+
+
 def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | None:
     """Accept only the idle, default timer profile observed in edit probes."""
     identity = _future_non_repeating_recording(item, now)
@@ -88,7 +93,7 @@ def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | No
     eit = parse_integer(item.get("eit"))
     if (
         identity is None
-        or not identity["name"].isascii() or not identity["name"].isprintable()
+        or not valid_timer_edit_name(identity["name"])
         or not isinstance(description, str) or len(description) > 2000
         or not description.isascii() or (description and not description.isprintable())
         or eit is None or eit < 0

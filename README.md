@@ -32,7 +32,7 @@ from a Vu+ receiver through its local OpenWebif interface.
 - With a further separate opt-in, rename eligible idle, non-repeating
   timers matching the narrowly verified default profile.
 - With an additional default-off option, change the times of eligible
-  disabled timers matching that profile.
+  enabled or disabled timers matching that profile.
 - Discover AutoTimer and display rule criteria and enabled status. With a
   separate administrator opt-in, create disabled rules, edit name/match text
   for supported disabled rules, and delete disabled rules.
@@ -191,8 +191,9 @@ Timer renaming has its own default-off option and requires administrator
 access. Enable it only after independently testing this receiver with an
 isolated test timer and confirming cleanup. It is offered only for a
 uniquely identified future, not-yet-running, non-repeating recording with the
-observed default property profile and printable ASCII name and description.
-The new name must also use printable ASCII. The integration sends the
+observed default property profile. Names may use printable ASCII and the
+verified German letters `ÄÖÜäöüß`; descriptions must use printable ASCII.
+The same name restriction applies to the new name. The integration sends the
 observed description and VPS settings, checks fresh state, requires
 confirmation and verifies the result. Any write error or unexpected result
 is uncertain: check the receiver before retrying. The in-memory retry block
@@ -204,16 +205,17 @@ Home Assistant rename workflow has not yet been tested on the receiver.
 
 Time changes require both the timer editing option and the separate,
 default-off time-change option. Enable them only after testing an isolated
-timer on this receiver. Time changes are limited to disabled, future,
+timer on this receiver. Time changes are limited to enabled or disabled, future,
 non-repeating default-profile timers whose existing timestamps are on whole
 minutes. Inputs use the Home Assistant time zone; ambiguous and nonexistent
 local times are rejected. The integration checks the current timer list and
 same-channel conflicts, preserves the observed fields, and verifies the new
 identity. Other-channel conflicts remain dependent on the receiver. On any
 write error or unexpected result, check the receiver before retrying; the
-in-memory retry block does not survive a reload or restart. The receiver
-probe demonstrated one one-minute shift; the Home Assistant workflow and
-other time changes still require device acceptance.
+in-memory retry block does not survive a reload or restart. Isolated receiver
+probes demonstrated one-minute shifts for disabled manual, enabled manual and
+enabled EPG timers; the Home Assistant workflow and other profiles still
+require device acceptance.
 
 ### AutoTimer rules
 

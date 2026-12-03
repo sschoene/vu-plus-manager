@@ -105,7 +105,7 @@ const english = {
   weekdaySaturday: "Saturday",
   weekdaySunday: "Sunday",
   repeatUnknown: "Repeat information not verified",
-  unavailable: "Only idle, non-repeating default-profile timers can be renamed; time changes additionally require a disabled timer. Other timer editing, changing existing repeating timers and activating automatic search rules are not available yet.",
+  unavailable: "Only idle, non-repeating default-profile timers can be renamed or rescheduled with the respective options enabled. Other timer editing, changing existing repeating timers and activating automatic search rules are not available yet.",
   manualTimer: "Create manual timer",
   manualHelp: "Select a TV bouquet and channel. Times use the Home Assistant time zone. The timer is created disabled.",
   manualRepeat: "Repeat on weekdays (optional)",
@@ -126,8 +126,8 @@ const english = {
   timerManageDisable: "Disable",
   timerManageDelete: "Delete",
   timerRename: "Rename",
-  timerRenameName: "New timer name (printable ASCII only)",
-  timerRenameInvalid: "Enter a different name using printable ASCII characters only (up to 200).",
+  timerRenameName: "New timer name (printable ASCII and ÄÖÜäöüß)",
+  timerRenameInvalid: "Enter a different name using printable ASCII or ÄÖÜäöüß (up to 200).",
   confirmRename: "Rename timer “{old}” to “{name}”?",
   timerReschedule: "Change times",
   timerRescheduleInvalid: "Enter a start and end time.",
@@ -888,7 +888,7 @@ class VuPlusManagerCard extends HTMLElement {
           button.disabled = this._timerBusy;
           button.addEventListener("click", () => this._renameTimer(timer.edit_token, timer.title, input.value));
           this._itemDetails(item).append(label, button);
-          if (result.reschedule_available && timer.enabled === false && timer.begin % 60 === 0 && timer.end % 60 === 0) {
+          if (result.reschedule_available && (timer.enabled === true || timer.enabled === false) && timer.begin % 60 === 0 && timer.end % 60 === 0) {
             const beginLabel = document.createElement("label");
             beginLabel.textContent = this._t("manualBegin");
             const begin = document.createElement("input");
@@ -961,7 +961,7 @@ class VuPlusManagerCard extends HTMLElement {
   async _renameTimer(token, title, value) {
     if (this._timerBusy) return;
     const name = value.trim();
-    if (!name || name.length > 200 || !/^[\x20-\x7e]+$/.test(name) || name === title) {
+    if (!name || name.length > 200 || !/^[\x20-\x7eÄÖÜäöüß]+$/.test(name) || name === title) {
       this._node("timer-action-message").textContent = this._t("timerRenameInvalid");
       return;
     }
@@ -981,7 +981,7 @@ class VuPlusManagerCard extends HTMLElement {
     return `${value.year}-${value.month}-${value.day}T${value.hour}:${value.minute}`;
   }
 
-  /** Confirm a time change for a disabled timer. */
+  /** Confirm a time change for an eligible timer. */
   async _rescheduleTimer(token, title, begin, end) {
     if (this._timerBusy) return;
     if (!begin || !end) {

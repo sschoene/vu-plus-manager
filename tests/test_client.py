@@ -189,7 +189,7 @@ async def test_rename_sends_preserved_timer_properties(aiohttp_client, disabled)
         assert dict(request.query) == {
             "sRef": "service:&", "begin": "100", "end": "200",
             "channelOld": "service:&", "beginOld": "100", "endOld": "200",
-            "name": "New & name", "description": "Test & description",
+            "name": "Großer Preis ÄÖÜäöüß & name", "description": "Test & description",
             "disabled": str(disabled), "justplay": "0", "afterevent": "3", "repeated": "0",
             "vpsplugin_enabled": "0", "vpsplugin_overwrite": "0", "vpsplugin_time": "-1",
         }
@@ -203,20 +203,21 @@ async def test_rename_sends_preserved_timer_properties(aiohttp_client, disabled)
         "sref": "service:&", "begin": 100, "end": 200, "name": "Old",
         "disabled": disabled, "description": "Test & description", "eit": 42,
     }
-    assert await client.async_rename_timer(identity, "New & name") == "OK"
+    assert await client.async_rename_timer(identity, "Großer Preis ÄÖÜäöüß & name") == "OK"
 
 
 @pytest.mark.asyncio
-async def test_reschedule_preserves_original_identity_and_properties(aiohttp_client):
+@pytest.mark.parametrize("disabled", [0, 1])
+async def test_reschedule_preserves_original_identity_and_properties(aiohttp_client, disabled):
     """Send new times while preserving the original identity and description."""
     async def change(request):
         assert request.query["begin"] == "160"
         assert request.query["end"] == "260"
         assert request.query["beginOld"] == "100"
         assert request.query["endOld"] == "200"
-        assert request.query["name"] == "Original"
+        assert request.query["name"] == "Großer Preis"
         assert request.query["description"] == "Description"
-        assert request.query["disabled"] == "1"
+        assert request.query["disabled"] == str(disabled)
         return web.json_response({"result": True, "message": "OK"})
 
     app = web.Application()
@@ -224,7 +225,7 @@ async def test_reschedule_preserves_original_identity_and_properties(aiohttp_cli
     test_client = await aiohttp_client(app)
     client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
     identity: EditableTimerIdentity = {
-        "sref": "service:", "begin": 100, "end": 200, "name": "Original",
-        "disabled": 1, "description": "Description", "eit": 42,
+        "sref": "service:", "begin": 100, "end": 200, "name": "Großer Preis",
+        "disabled": disabled, "description": "Description", "eit": 42,
     }
     assert await client.async_reschedule_timer(identity, 160, 260) == "OK"

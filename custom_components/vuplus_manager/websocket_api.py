@@ -18,7 +18,7 @@ from .coordinator import VuPlusCoordinator
 from .epg import Event, parse_event, parse_integer, parse_named_reference, program_rows
 from .models import InvalidResponse
 from .recordings import filter_recording_metadata, parse_recording, recording_directory
-from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer
+from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, valid_timer_edit_name
 from .websocket_autotimer import websocket_autotimer_list, websocket_autotimer_manage
 from .websocket_recordings import action_enabled, load_recordings, recording_views, websocket_recording_manage
 
@@ -356,8 +356,8 @@ async def websocket_timer_rename(
     if coordinator is None:
         connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
         return
-    if not msg["name"].isascii() or not msg["name"].isprintable():
-        connection.send_error(msg["id"], "invalid_name", "Use printable ASCII characters for the timer name.")
+    if not valid_timer_edit_name(msg["name"]):
+        connection.send_error(msg["id"], "invalid_name", "Use printable ASCII characters or ÄÖÜäöüß for the timer name.")
         return
     async with coordinator.timer_create_lock:
         if coordinator.config_entry.options.get(CONF_ENABLE_TIMER_EDIT) is not True:
@@ -420,7 +420,7 @@ async def websocket_timer_rename(
 async def websocket_timer_reschedule(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Move a verified disabled timer while preserving its other properties."""
+    """Move a verified idle timer while preserving its other properties."""
     coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if coordinator is None:
         connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
@@ -452,7 +452,7 @@ async def websocket_timer_reschedule(
         now = int(dt_util.utcnow().timestamp())
         identities = [identity for item in before if (identity := editable_timer(item, now)) is not None
                       and hmac.compare_digest(_timer_action_token(coordinator, identity), msg["token"])]
-        if (len(identities) != 1 or identities[0]["disabled"] != 1
+        if (len(identities) != 1
                 or identities[0]["begin"] % 60 != 0 or identities[0]["end"] % 60 != 0):
             connection.send_error(msg["id"], "timer_changed", "The timer changed or is not eligible.")
             return

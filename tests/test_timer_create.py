@@ -49,7 +49,7 @@ async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_clie
     """Only admins may rename a uniquely identified timer with the verified profile."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
     entry.add_to_hass(hass)
-    timers = [{**EDITABLE, "disabled": disabled, "state": state}]
+    timers = [{**EDITABLE, "disabled": disabled, "state": state, "name": "Formel 1 Großer Preis"}]
 
     async def snapshot():
         return ReceiverData(tuple(timers), ())
@@ -79,7 +79,7 @@ async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_clie
         token = timer["edit_token"]
         assert "Test description" not in str(timer)
         request = {"type": f"{DOMAIN}/timer/rename", "entry_id": entry.entry_id,
-                   "token": token, "name": "Renamed", "confirm": True}
+                   "token": token, "name": "Renamed ÄÖÜäöüß", "confirm": True}
         await user_ws.send_json_auto_id(request.copy())
         assert not (await user_ws.receive_json())["success"]
         await ws.send_json_auto_id({**request, "confirm": False})
@@ -95,26 +95,29 @@ async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_clie
         timers[0]["description"] = "Test description"
         await ws.send_json_auto_id(request.copy())
         assert (await ws.receive_json())["result"]["outcome"] == "renamed"
-        assert timers[0]["name"] == "Renamed"
+        assert timers[0]["name"] == "Renamed ÄÖÜäöüß"
         assert timers[0]["description"] == "Test description"
         write.assert_awaited_once()
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.mark.asyncio
-async def test_reschedule_disabled_timer_checks_and_verifies_times(hass, hass_ws_client, hass_read_only_access_token):
+@pytest.mark.parametrize(("disabled", "state", "name"), [(1, 3, "Manual"), (0, 0, "Formel 1 Großer Preis")])
+async def test_reschedule_timer_checks_and_verifies_times(hass, hass_ws_client, hass_read_only_access_token, disabled, state, name):
     """Only reschedule a verified timer after checking conflicts and both identities."""
     await hass.config.async_set_time_zone("UTC")
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
                             options={"enable_timer_edit": True, "enable_timer_reschedule": True})
     entry.add_to_hass(hass)
-    timers = [EDITABLE.copy()]
+    timers = [{**EDITABLE, "disabled": disabled, "state": state, "name": name}]
 
     async def snapshot():
         return ReceiverData(tuple(timers), ())
 
     async def reschedule(identity, begin, end):
         assert identity["description"] == "Test description"
+        assert identity["disabled"] == disabled
+        assert identity["name"] == name
         timers[0].update(begin=begin, end=end)
         return "OK"
 
@@ -155,13 +158,14 @@ async def test_reschedule_disabled_timer_checks_and_verifies_times(hass, hass_ws
 
 
 @pytest.mark.asyncio
-async def test_reschedule_unexpected_preserved_field_blocks_retry(hass, hass_ws_client):
+@pytest.mark.parametrize(("disabled", "state"), [(1, 3), (0, 0)])
+async def test_reschedule_unexpected_preserved_field_blocks_retry(hass, hass_ws_client, disabled, state):
     """Do not report success if the receiver changed a preserved field."""
     await hass.config.async_set_time_zone("UTC")
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
                             options={"enable_timer_edit": True, "enable_timer_reschedule": True})
     entry.add_to_hass(hass)
-    timers = [EDITABLE.copy()]
+    timers = [{**EDITABLE, "disabled": disabled, "state": state, "name": "Großer Preis"}]
 
     async def reschedule(identity, begin, end):
         timers[0].update(begin=begin, end=end, description="Unexpected")
@@ -193,11 +197,10 @@ async def test_reschedule_unexpected_preserved_field_blocks_retry(hass, hass_ws_
 @pytest.mark.parametrize(("timer_change", "begin", "end", "expected"), [
     ({}, "2100-01-01T00:00", "2100-01-01T01:00", "invalid_time"),
     ({}, "2100-01-01T01:00", "2100-01-01T00:00", "invalid_time"),
-    ({"disabled": 0, "state": 0}, "2100-01-01T00:01", "2100-01-01T01:01", "timer_changed"),
     ({"begin": 4102444801}, "2100-01-01T00:01", "2100-01-01T01:01", "timer_changed"),
 ])
 async def test_reschedule_rejects_unverified_or_invalid_changes(hass, hass_ws_client, timer_change, begin, end, expected):
-    """Reject no-op, invalid, enabled and sub-minute original intervals."""
+    """Reject no-op, invalid and sub-minute original intervals."""
     await hass.config.async_set_time_zone("UTC")
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
                             options={"enable_timer_edit": True, "enable_timer_reschedule": True})
@@ -304,7 +307,7 @@ async def test_rename_refuses_invalid_duplicate_and_stale(hass, hass_ws_client):
         token = (await ws.receive_json())["result"]["timers"][0]["edit_token"]
         request = {"type": f"{DOMAIN}/timer/rename", "entry_id": entry.entry_id,
                    "token": token, "name": "Renamed", "confirm": True}
-        for invalid in ("", "Renamed\nx", "Ä", EDITABLE["name"]):
+        for invalid in ("", "Renamed\nx", "é", EDITABLE["name"]):
             await ws.send_json_auto_id({**request, "name": invalid})
             assert not (await ws.receive_json())["success"]
         timers.append({**EDITABLE, "name": "Another"})
@@ -357,6 +360,7 @@ async def test_rename_unexpected_post_write_properties_remain_uncertain(hass, ha
     {"disabled": 0, "state": 2}, {"disabled": 1, "state": 0}, {"repeated": 1}, {"tags": "tag"}, {"dirname": "/custom"},
     {"vpsplugin_enabled": True}, {"vpsplugin_overwrite": True},
     {"description": "Umlaut \N{LATIN SMALL LETTER A WITH DIAERESIS}"}, {"autoadjust": 1},
+    {"name": "Unverified \N{LATIN SMALL LETTER E WITH ACUTE}"},
     {"afterevent": 0}, {"always_zap": 1}, {"eit": None},
 ])
 async def test_rename_is_not_offered_for_unverified_profiles(hass, hass_ws_client, change):
