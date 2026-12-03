@@ -92,6 +92,11 @@ next event is an observed candidate, not a guarantee of complete guide data.
 Receiver failures and invalid service/window data fail the request rather
 than proving an empty guide.
 
+The card clips timeline bars to the reported window while retaining the
+current/next detail cards. Frontend regression tests also verify that a
+rendering failure clears partial EPG, timer, recording and AutoTimer lists
+instead of leaving their action controls visible.
+
 Status capability names are `epg_search`, `bouquets`, `timed_epg`,
 `timer_create`, `manual_timer_create`, `timer_toggle`, `timer_edit`,
 `timer_delete`, `recording_folders`, `recording_delete`, `recording_stop`
@@ -115,6 +120,9 @@ action token before offering a mutation.
 requires a nonnegative integer `event_id`, integer timestamps and a nonempty
 `sref` up to 512 characters. Manual creation accepts a 1–512 character
 bouquet and service reference and a `repeated` integer mask 0–127, default 0.
+Regression tests cover non-overlapping existing timers whose non-repeating
+value is represented as `0`, `false` or `"0"`: these do not change the
+requested recurrence of the new timer.
 Rescheduling and manual creation reject ambiguous or nonexistent local
 times, past/near-future starts and invalid intervals. Rename permits printable
 ASCII and, for the default profile only, `ÄÖÜäöüß`.
@@ -127,6 +135,8 @@ requested action; availability flags alone do not guarantee that any given
 timer is eligible. `action_token` is for toggle, `delete_token` for delete,
 and `edit_token` for rename. `reschedule_allowed` indicates whether that timer
 can also be rescheduled, subject to the global flag and minute alignment.
+The entire snapshot is validated and checked for duplicate identities even
+when action tokens are calculated only for the requested page.
 For selected extended profiles, `shift_minute_allowed` instead permits only
 shifting both timestamps forward by exactly 60 seconds, subject to the global
 flag and a fresh pre-write check.

@@ -57,6 +57,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 False,
             ),
             StaticPathConfig(
+                "/vuplus_manager/card-editor.js",
+                str(Path(__file__).parent / "frontend" / "card-editor.js"),
+                False,
+            ),
+            StaticPathConfig(
                 "/vuplus_manager/program-timeline.js",
                 str(Path(__file__).parent / "frontend" / "program-timeline.js"),
                 False,
@@ -69,6 +74,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             StaticPathConfig(
                 "/vuplus_manager/translations/de.js",
                 str(Path(__file__).parent / "frontend" / "translations" / "de.js"),
+                False,
+            ),
+            StaticPathConfig(
+                "/vuplus_manager/translations/en.js",
+                str(Path(__file__).parent / "frontend" / "translations" / "en.js"),
                 False,
             ),
         ]

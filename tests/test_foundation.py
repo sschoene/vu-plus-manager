@@ -168,6 +168,12 @@ async def test_card_resource_survives_reload(hass, hass_client):
         response = await client.get("/vuplus_manager/translations/de.js")
         assert response.status == 200
         assert "Receiver verbunden." in await response.text()
+        response = await client.get("/vuplus_manager/translations/en.js")
+        assert response.status == 200
+        assert "export const english" in await response.text()
+        response = await client.get("/vuplus_manager/card-editor.js")
+        assert response.status == 200
+        assert "export class VuPlusManagerCardEditor" in await response.text()
         response = await client.get("/vuplus_manager/autotimer-panel.js")
         assert response.status == 200
         assert "export class AutoTimerPanel" in await response.text()
@@ -392,6 +398,43 @@ async def test_recordings_list_pagination_and_staleness(hass, hass_ws_client):
         assert not (await websocket.receive_json())["success"]
         await websocket.send_json_auto_id({"type": f"{DOMAIN}/recordings/delete", "entry_id": entry.entry_id})
         assert not (await websocket.receive_json())["success"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("management_enabled", [False, True])
+async def test_recordings_list_reuses_parsed_metadata_for_services(hass, hass_ws_client, management_enabled):
+    """Derive services from the same parsed views returned to the caller."""
+    from custom_components.vuplus_manager.recordings import parse_recording
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+        options={"enable_recording_delete": management_enabled},
+    )
+    entry.add_to_hass(hass)
+    movies = (
+        {"eventname": "First", "servicename": "Station A", "recordingtime": 100},
+        {"eventname": "Second", "servicename": "Station B", "recordingtime": 200},
+    )
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              return_value=ReceiverData(timers=(), recordings=movies)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_recordings",
+              return_value=movies),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              return_value=()),
+        patch("custom_components.vuplus_manager.websocket_api.parse_recording", wraps=parse_recording) as parse_list,
+        patch("custom_components.vuplus_manager.websocket_recordings.parse_recording", wraps=parse_recording) as parse_actions,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/recordings/list", "entry_id": entry.entry_id,
+                                    "service": "Station A", "limit": 1})
+        result = (await ws.receive_json())["result"]
+        assert result["services"] == ["Station A", "Station B"]
+        assert [item["title"] for item in result["recordings"]] == ["First"]
+        assert parse_list.call_count + parse_actions.call_count == len(movies)
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 

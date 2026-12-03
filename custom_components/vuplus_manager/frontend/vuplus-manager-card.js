@@ -1,183 +1,9 @@
 import { de } from "./translations/de.js";
+import { english } from "./translations/en.js";
+import { VuPlusManagerCardEditor } from "./card-editor.js";
 import { AutoTimerPanel } from "./autotimer-panel.js";
 import { CardLayout } from "./card-layout.js";
 import { ProgramTimeline } from "./program-timeline.js";
-
-const english = {
-  navigation: "Manager sections",
-  epgMode: "EPG view",
-  close: "Close",
-  detailsActions: "Details and actions",
-  featureLimits: "Supported actions and limitations",
-  ruleCreate: "New disabled rule",
-  missingEntry: "Provide the config entry ID as entry_id.",
-  editorEntry: "Vu+ Manager integration",
-  editorChoose: "Select an integration",
-  editorLoading: "Loading integrations…",
-  editorEmpty: "No Vu+ Manager integration found. Set it up first.",
-  editorError: "Could not load Vu+ Manager integrations.",
-  editorMissing: "Current integration is unavailable",
-  editorRetry: "Retry",
-  loadingStatus: "Loading connection status…",
-  refresh: "Refresh",
-  epgSearch: "EPG search",
-  searchPlaceholder: "Search for a program",
-  search: "Search",
-  noSearch: "No search performed yet.",
-  epgBrowse: "Current Program",
-  browseKind: "Service type",
-  browseTv: "TV",
-  browseRadio: "Radio (not verified)",
-  browseBouquet: "Bouquet",
-  browseService: "Channel",
-  browseAllServices: "All channels",
-  browseFilter: "Filter loaded programs",
-  browseWindow: "Days from now",
-  browseHours: "Additional hours from now",
-  browseNow: "Now",
-  browseDays: "In {count} days",
-  browseDay: "In 1 day",
-  browseExtraHours: "+{count} hours",
-  browseLoad: "Load programs",
-  browseChoose: "Select a bouquet and load programs.",
-  browseLoading: "Loading programs…",
-  bouquetsLoading: "Loading bouquets…",
-  noBouquets: "No bouquets found.",
-  bouquetsError: "Could not load bouquets.",
-  browseError: "Could not load the bouquet EPG.",
-  timelineLabel: "Program timeline",
-  programCurrent: "Current",
-  programNext: "Next",
-  programCandidate: "Next observed program; EPG may be incomplete.",
-  programIncomplete: "Program data unavailable or incomplete.",
-  programAmbiguous: "Program data is ambiguous.",
-  programBounded: "Limited EPG window; additional programs may be missing.",
-  recordings: "Recordings",
-  recordingFolder: "Recording folder",
-  recordingDefault: "Default folder (snapshot)",
-  recordingQuery: "Search recordings",
-  recordingService: "Recording channel",
-  recordingAllServices: "All channels",
-  recordingSort: "Sort recordings",
-  recordingNewest: "Newest first",
-  recordingOldest: "Oldest first",
-  recordingTitle: "Title",
-  recordingFoldersError: "Folder navigation unavailable; the default recording snapshot is still available.",
-  recordingHelp: "Deletion follows the receiver's trash setting and may be permanent. Only verified TS recordings offer actions. Running recurring recordings and uncertain identities must be managed on the receiver.",
-  recordingDelete: "Delete recording",
-  recordingStopDelete: "Stop and delete",
-  recordingConfirmDelete: "Delete recording “{title}” ({service}, {date}) and its receiver-managed companion files? This may be permanent.",
-  recordingConfirmStop: "Stop the running recording “{title}” ({service}, {date}), remove its one-time timer and delete the recording and receiver-managed companion files? This may be permanent.",
-  recordingActionBusy: "Updating recording…",
-  recordingActionDone: "Recording deleted and absence verified.",
-  recordingActionFailed: "Recording operation failed. Refresh and check the receiver.",
-  recordingActionUncertain: "The result is uncertain. Check the receiver; recording writes are blocked until integration reload.",
-  recordingStopUncertain: "Stopping could not be verified. No recording deletion was attempted. Check the receiver; recording writes are blocked until integration reload.",
-  recordingPartialFailure: "The recording was stopped, but deletion failed or is unverified. Check the receiver; recording writes are blocked until integration reload.",
-  autoHelp: "Enabled rules may automatically create future recording timers. Only disabled rules can be created, renamed, have their match text changed, or be deleted here. Other criteria are preserved; activation and automatic scanning are unavailable.",
-  autoName: "Rule name (ASCII)",
-  autoMatch: "Match text (ASCII)",
-  autoCreate: "Create disabled rule",
-  autoLoading: "Loading AutoTimer rules…",
-  autoUnavailable: "AutoTimer API is unavailable or returned invalid data.",
-  autoCount: "{count} rules",
-  autoEnabled: "Enabled (automatic recordings)",
-  autoDisabled: "Disabled",
-  autoServices: "Channels / bouquets",
-  autoOtherSettings: "Additional settings exist; manage them on the receiver.",
-  autoSave: "Save disabled rule",
-  autoConfirm: "{action} disabled rule “{title}”?",
-  autoActioncreate: "Create",
-  autoActionedit: "Edit",
-  autoActiondelete: "Delete",
-  autoDone: "Disabled rule updated and verified.",
-  autoFailed: "Could not update the rule. Refresh and check the receiver.",
-  autoUncertain: "Rule state is uncertain. Check the receiver before retrying. Further rule writes are blocked until integration reload.",
-  loadingRecordings: "Loading recordings…",
-  previous: "Previous",
-  next: "Next",
-  timers: "Timers",
-  loadingTimers: "Loading timers…",
-  timersCount: "{count} timers",
-  noTimers: "No timers found.",
-  timersError: "Could not load timers.",
-  timerEnabled: "Timer enabled",
-  repeatNone: "No repeat",
-  repeatDays: "Repeats on: {days}",
-  weekdayMonday: "Monday",
-  weekdayTuesday: "Tuesday",
-  weekdayWednesday: "Wednesday",
-  weekdayThursday: "Thursday",
-  weekdayFriday: "Friday",
-  weekdaySaturday: "Saturday",
-  weekdaySunday: "Sunday",
-  repeatUnknown: "Repeat information not verified",
-  unavailable: "With the respective options enabled, eligible idle default-profile timers can be renamed or rescheduled. Some verified repeating or disabled VPS timers can be renamed or shifted one minute later. Other timer edits and automatic rule activation are unavailable.",
-  manualTimer: "Create manual timer",
-  manualHelp: "Select a TV bouquet and channel. Times use the Home Assistant time zone. The timer is created disabled.",
-  manualRepeat: "Repeat on weekdays (optional)",
-  manualRepeatHelp: "The start date must be a selected weekday. Home Assistant and the receiver must use the same time zone. Recurring creation is blocked if another timer exists on this channel. Check the receiver before enabling.",
-  confirmManualRepeat: "Create disabled timer “{title}” repeating on {days}?",
-  manualBouquet: "Timer bouquet",
-  manualService: "Timer channel",
-  manualSelectService: "Select a channel",
-  manualServicesLoading: "Loading channels…",
-  manualServicesError: "Could not load channels.",
-  manualNoServices: "No channels found in this bouquet.",
-  manualName: "Timer name",
-  manualBegin: "Start",
-  manualEnd: "End",
-  manualChooseService: "Select a bouquet and channel first.",
-  confirmManual: "Create disabled timer “{title}”?",
-  timerManageEnable: "Enable",
-  timerManageDisable: "Disable",
-  timerManageDelete: "Delete",
-  timerRename: "Rename",
-  timerRenameName: "New timer name (printable ASCII and ÄÖÜäöüß)",
-  timerRenameNameAscii: "New timer name (printable ASCII only)",
-  timerRenameInvalid: "Enter a different name using printable ASCII or ÄÖÜäöüß (up to 200).",
-  timerRenameInvalidAscii: "Enter a different name using printable ASCII only (up to 200).",
-  confirmRename: "Rename timer “{old}” to “{name}”?",
-  timerReschedule: "Change times",
-  timerShiftMinute: "Shift one minute later",
-  timerRescheduleInvalid: "Enter a start and end time.",
-  confirmReschedule: "Change the times for timer “{title}” to {begin} – {end}?",
-  confirmManage: "{action} timer “{title}”?",
-  timerActionBusy: "Updating timer…",
-  timerActionDone: "Timer updated and verified.",
-  timerActionError: "Timer operation failed.",
-  offline: "Receiver unavailable; data may be stale.",
-  connected: "Receiver connected.",
-  lastUpdated: "Last updated",
-  statusError: "Could not load connection status.",
-  enterQuery: "Enter a search term.",
-  searching: "Searching…",
-  staleTimers: "Timer data is stale.",
-  noEvents: "No programs found.",
-  noMatchingEvents: "No programs match this filter.",
-  eventDetails: "Details",
-  timerActive: "Timer active",
-  timerDisabled: "Timer disabled",
-  timerNone: "No timer",
-  timerCreateCompact: "No timer · Create",
-  timerUnknown: "Timer status unknown",
-  createTimer: "Create timer",
-  confirmTimer: "Create a receiver timer for “{title}”?",
-  timerUnavailable: "EPG timer creation requires a verified receiver and an administrator.",
-  timerCreating: "Creating timer…",
-  timerCreated: "Timer created and verified.",
-  timerCreateError: "Timer creation failed.",
-  timerUncertain: "The result is uncertain. Check the receiver's timer list before trying again.",
-  timerUncertainFound: "A matching timer was found after an uncertain response. Check it on the receiver.",
-  unknownService: "Unknown channel",
-  epgError: "EPG search failed.",
-  staleRecordings: "Recording list is stale.",
-  recordingsCount: "{count} recordings",
-  noRecordings: "No recordings found.",
-  noTitle: "Untitled",
-  unknownDate: "Date unknown",
-  recordingsError: "Could not load recordings.",
-};
 
 /** A dashboard card for Vu+ EPG, timers and recording metadata. */
 class VuPlusManagerCard extends HTMLElement {
@@ -546,14 +372,14 @@ class VuPlusManagerCard extends HTMLElement {
   /** Search the EPG and show eligible timer actions. */
   async _search() {
     const query = this._node("query").value.trim();
+    const sequence = this._searchSequence = (this._searchSequence || 0) + 1;
+    this._node("events").replaceChildren();
     if (!query) {
       this._node("epg-message").textContent = this._t("enterQuery");
       return;
     }
     const requestId = this._requestId;
-    const sequence = this._searchSequence = (this._searchSequence || 0) + 1;
     this._node("epg-message").textContent = this._t("searching");
-    this._node("events").replaceChildren();
     try {
       const result = await this._hass.callWS({
         type: "vuplus_manager/epg/search",
@@ -571,6 +397,7 @@ class VuPlusManagerCard extends HTMLElement {
       }
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._searchSequence) return;
+      this._node("events").replaceChildren();
       this._node("epg-message").textContent = this._t("epgError");
       console.error("EPG search failed", error);
     }
@@ -777,6 +604,11 @@ class VuPlusManagerCard extends HTMLElement {
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._browseSequence) return;
       this._browseLoaded = false;
+      this._browsePrograms = [];
+      this._node("browse-axis").replaceChildren();
+      this._node("browse-events").replaceChildren();
+      this._node("browse-service").disabled = true;
+      this._node("browse-filter").disabled = true;
       this._node("browse-message").textContent = this._t("browseError");
       console.error("Could not load bouquet EPG", error);
     }
@@ -952,6 +784,7 @@ class VuPlusManagerCard extends HTMLElement {
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._timerSequence) return;
       this._layout.setManualAvailable(false);
+      this._node("timers").replaceChildren();
       this._node("timers-message").textContent = this._t("timersError");
       console.error("Could not load timers", error);
     }
@@ -1009,10 +842,7 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Format an instant for a local-time input in the Home Assistant time zone. */
   _formatLocalInput(timestamp) {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone: this._hass.config.time_zone, year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    }).formatToParts(new Date(timestamp * 1000));
+    const parts = this._dateFormatter("input").formatToParts(new Date(timestamp * 1000));
     const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
     return `${value.year}-${value.month}-${value.day}T${value.hour}:${value.minute}`;
   }
@@ -1167,6 +997,8 @@ class VuPlusManagerCard extends HTMLElement {
       this._node("next").disabled = offset + result.recordings.length >= result.total;
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._recordingSequence) return;
+      this._node("recordings").replaceChildren();
+      this._recordingActionButtons = [];
       this._node("recordings-message").textContent = this._t("recordingsError");
       console.error("Could not load recordings", error);
     }
@@ -1272,20 +1104,31 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Display Unix seconds in the configured Home Assistant time zone. */
   _formatDate(timestamp) {
-    return new Intl.DateTimeFormat((this._hass.language || "en").replaceAll("_", "-"), {
-      dateStyle: "short",
-      timeStyle: "short",
-      timeZone: this._hass.config.time_zone,
-    }).format(new Date(timestamp * 1000));
+    return this._dateFormatter("date").format(new Date(timestamp * 1000));
+  }
+
+  /** Reuse formatters until the Home Assistant language or time zone changes. */
+  _dateFormatter(kind) {
+    const language = (this._hass.language || "en").replaceAll("_", "-");
+    const timeZone = this._hass.config.time_zone;
+    if (!this._dateFormatters || this._dateFormatters.language !== language || this._dateFormatters.timeZone !== timeZone) {
+      this._dateFormatters = { language, timeZone };
+    }
+    if (!this._dateFormatters[kind]) {
+      this._dateFormatters[kind] = kind === "date"
+        ? new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short", timeZone })
+        : new Intl.DateTimeFormat(kind === "input" ? "en-CA" : "en-GB", {
+          timeZone,
+          ...(kind === "tick" ? {} : { year: "numeric", month: "2-digit", day: "2-digit" }),
+          hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+        });
+    }
+    return this._dateFormatters[kind];
   }
 
   /** Format an EPG interval using local calendar dates and 24-hour times. */
   _formatEventInterval(begin, end) {
-    const formatter = new Intl.DateTimeFormat("en-GB", {
-      timeZone: this._hass.config.time_zone,
-      year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    });
+    const formatter = this._dateFormatter("interval");
     const first = Object.fromEntries(formatter.formatToParts(new Date(begin * 1000)).map((part) => [part.type, part.value]));
     const last = Object.fromEntries(formatter.formatToParts(new Date(end * 1000)).map((part) => [part.type, part.value]));
     const firstDate = `${first.day}.${first.month}.${first.year.slice(-2)}`;
@@ -1295,110 +1138,6 @@ class VuPlusManagerCard extends HTMLElement {
     return first.year === last.year && first.month === last.month && first.day === last.day
       ? `${firstDate}: ${firstTime} - ${lastTime}`
       : `${firstDate} ${firstTime} - ${lastDate} ${lastTime}`;
-  }
-}
-
-class VuPlusManagerCardEditor extends HTMLElement {
-  constructor() {
-    super();
-    this.attachShadow({ mode: "open" });
-    this._config = null;
-    this._hass = null;
-    this._entries = null;
-    this._loading = false;
-    this._error = false;
-  }
-
-  setConfig(config) {
-    this._config = { ...config };
-    this._selectOnlyEntry();
-    this._render();
-  }
-
-  set hass(hass) {
-    const languageChanged = this._hass?.language !== hass.language;
-    this._hass = hass;
-    if (languageChanged) this._render();
-    if (this._entries === null && !this._loading && !this._error) this._loadEntries();
-  }
-
-  _t(key) {
-    return this._hass?.language?.toLowerCase().startsWith("de") ? de[key] : english[key];
-  }
-
-  async _loadEntries() {
-    this._loading = true;
-    this._error = false;
-    this._render();
-    try {
-      const entries = await this._hass.callWS({ type: "config_entries/get", domain: "vuplus_manager" });
-      if (!Array.isArray(entries)) throw new Error("Invalid config entries response");
-      this._entries = entries.filter((entry) => typeof entry.entry_id === "string" && entry.entry_id.trim());
-      this._selectOnlyEntry();
-    } catch (error) {
-      console.error("Could not load Vu+ Manager integrations for the card editor", error);
-      this._error = true;
-    } finally {
-      this._loading = false;
-      this._render();
-    }
-  }
-
-  _selectOnlyEntry() {
-    if (this._config && !this._config.entry_id && this._entries?.length === 1) {
-      this._changeEntry(this._entries[0].entry_id);
-    }
-  }
-
-  _changeEntry(entryId) {
-    if (!entryId || entryId === this._config?.entry_id) return;
-    this._config = { ...this._config, entry_id: entryId };
-    this.dispatchEvent(new CustomEvent("config-changed", {
-      detail: { config: this._config }, bubbles: true, composed: true,
-    }));
-  }
-
-  _render() {
-    if (!this._hass || !this._config) return;
-    const style = document.createElement("style");
-    style.textContent = "label { display: flex; flex-direction: column; gap: 8px; } select, button { font: inherit; padding: 8px; color: var(--primary-text-color, #212121); background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #ddd); border-radius: 4px; }";
-    const label = document.createElement("label");
-    label.textContent = this._t("editorEntry");
-    const select = document.createElement("select");
-    select.disabled = this._loading || !this._entries?.length;
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = this._t("editorChoose");
-    select.append(placeholder);
-    if (this._config.entry_id && !this._entries?.some((entry) => entry.entry_id === this._config.entry_id)) {
-      const missing = document.createElement("option");
-      missing.value = this._config.entry_id;
-      missing.textContent = this._t("editorMissing");
-      select.append(missing);
-    }
-    for (const entry of this._entries || []) {
-      const option = document.createElement("option");
-      option.value = entry.entry_id;
-      option.textContent = typeof entry.title === "string" && entry.title.trim() ? entry.title : "Vu+ Manager";
-      select.append(option);
-    }
-    select.value = this._config.entry_id || "";
-    select.addEventListener("change", () => this._changeEntry(select.value));
-    label.append(select);
-    const status = document.createElement("p");
-    status.setAttribute("role", "status");
-    status.textContent = this._loading ? this._t("editorLoading")
-      : this._error ? this._t("editorError")
-        : this._entries?.length === 0 ? this._t("editorEmpty") : "";
-    const children = [style, label, status];
-    if (this._error) {
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.textContent = this._t("editorRetry");
-      retry.addEventListener("click", () => this._loadEntries());
-      children.push(retry);
-    }
-    this.shadowRoot.replaceChildren(...children);
   }
 }
 

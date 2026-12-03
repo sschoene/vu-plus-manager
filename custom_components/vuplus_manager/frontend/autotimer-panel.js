@@ -58,6 +58,9 @@ export class AutoTimerPanel {
       for (const rule of result.rules) this.appendRule(rule);
     } catch (error) {
       if (requestId !== card._requestId || sequence !== this.sequence) return;
+      card._node("auto-rules").replaceChildren();
+      card._node("auto-create").hidden = true;
+      card._node("auto-create-section").hidden = true;
       card._node("auto-message").textContent = card._t("autoUnavailable");
       console.error("Could not load AutoTimer rules", error);
     }

@@ -109,7 +109,7 @@ async def websocket_autotimer_manage(
         params = {}
         if action != "create":
             matches = [rule for rule in rules if hmac.compare_digest(
-                _token(coordinator, rule_fingerprint(rule)), msg.get("token", "")
+                _token(coordinator, before[rule.get("id")]), msg.get("token", "")
             )]
             if len(matches) != 1 or matches[0].get("enabled") != "no":
                 connection.send_error(msg["id"], "autotimer_changed", "The rule changed or is not disabled.")

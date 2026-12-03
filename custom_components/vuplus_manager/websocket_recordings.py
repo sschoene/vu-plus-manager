@@ -38,9 +38,11 @@ def recording_choices(
     filenames = Counter(item.get("filename") for item in items if isinstance(item.get("filename"), str))
     return [
         (item, action) for item in items
-        if (action := recording_action(item, timers)) is not None
-        and references[action["recording"]["reference"]] == 1
-        and filenames[action["recording"]["filename"]] == 1
+        if isinstance(reference := item.get("serviceref"), str)
+        and isinstance(filename := item.get("filename"), str)
+        and references[reference] == 1
+        and filenames[filename] == 1
+        and (action := recording_action(item, timers)) is not None
     ]
 
 

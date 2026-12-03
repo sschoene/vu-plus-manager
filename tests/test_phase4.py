@@ -264,6 +264,37 @@ async def test_autotimer_client_reports_authentication_and_missing_plugin(aiohtt
 
 
 @pytest.mark.asyncio
+async def test_autotimer_token_check_reuses_snapshot_fingerprints(hass, hass_ws_client):
+    """Check all rule tokens against the already fingerprinted fresh snapshot."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+        options={"enable_autotimer_management": True},
+    )
+    entry.add_to_hass(hass)
+    rules = (b'<autotimer version="7">'
+             b'<timer id="1" name="First" match="A" enabled="no"/>'
+             b'<timer id="2" name="Second" match="B" enabled="no"/>'
+             b'</autotimer>')
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_autotimer_request",
+              return_value=rules),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_write_autotimer") as write,
+        patch("custom_components.vuplus_manager.websocket_autotimer.rule_fingerprint",
+              wraps=rule_fingerprint) as fingerprint,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/autotimer/manage", "entry_id": entry.entry_id,
+                                    "action": "delete", "token": "0" * 64, "confirm": True})
+        assert (await ws.receive_json())["error"]["code"] == "autotimer_changed"
+        assert fingerprint.call_count == 2
+        write.assert_not_awaited()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_autotimer_unavailable_is_not_an_empty_rule_list(hass, hass_ws_client):
     """Return an explicit unavailable response without affecting the recording snapshot."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})

@@ -63,7 +63,7 @@ function descendants(node, predicate) {
 }
 
 /** Load the real card class into an isolated fake DOM. */
-function loadCard(window = { confirm() { return true; } }) {
+function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   const nodes = new Map();
   const registry = new Map();
   let Card;
@@ -98,16 +98,19 @@ function loadCard(window = { confirm() { return true; } }) {
     path.join(__dirname, "../../custom_components/vuplus_manager/frontend/translations/de.js"),
     "utf8",
   );
+  const english = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/translations/en.js"), "utf8");
+  const editor = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/card-editor.js"), "utf8");
   const panel = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/autotimer-panel.js"), "utf8");
   const layout = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/card-layout.js"), "utf8");
   const timeline = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/program-timeline.js"), "utf8");
-  const script = `${german.replace("export const de", "const de")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${source.replace('import { de } from "./translations/de.js";', "").replace('import { AutoTimerPanel } from "./autotimer-panel.js";', "").replace('import { CardLayout } from "./card-layout.js";', "").replace('import { ProgramTimeline } from "./program-timeline.js";', "")}`;
+  const withoutImports = (module) => module.replace(/^import .*;\n/gm, "");
+  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(source)}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(name, component) { registry.set(name, component); if (name === "vuplus-manager-card") Card = component; } },
     document: { createElement(tagName) { const Constructor = registry.get(tagName); return Constructor ? new Constructor() : new Element(tagName); } },
     CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
-    Intl,
+    Intl: intl,
     Date,
     window,
     console,
@@ -223,6 +226,32 @@ test("EPG intervals use the requested local dates and 24-hour times", () => {
   assert.equal(card._formatEventInterval(seconds("2026-12-31T22:30:00Z"), seconds("2026-12-31T23:30:00Z")), "31.12.26 23:30 - 01.01.27 00:30");
 });
 
+test("date formatters are reused and refreshed when language or time zone changes", () => {
+  const calls = [];
+  const intl = { DateTimeFormat: function(locale, options) {
+    calls.push({ locale, timeZone: options.timeZone });
+    return new Intl.DateTimeFormat(locale, options);
+  } };
+  const { card } = loadCard(undefined, intl);
+  card._hass = { language: "en", config: { time_zone: "UTC" } };
+  const instant = Date.parse("2026-12-03T11:05:00Z") / 1000;
+  for (let i = 0; i < 10; i++) {
+    card._formatDate(instant);
+    card._formatLocalInput(instant);
+    card._formatEventInterval(instant, instant + 3600);
+  }
+  assert.equal(calls.length, 3);
+  card._hass = { language: "en", config: { time_zone: "Europe/Berlin" } };
+  assert.equal(card._formatLocalInput(instant), "2026-12-03T12:05");
+  assert.equal(card._formatEventInterval(instant, instant + 3600), "03.12.26: 12:05 - 13:05");
+  card._formatDate(instant);
+  assert.equal(calls.length, 6);
+  card._hass = { language: "de", config: { time_zone: "Europe/Berlin" } };
+  card._formatDate(instant);
+  assert.equal(calls.length, 7);
+  assert.equal(calls.at(-1).locale, "de");
+});
+
 test("EPG reports missing bouquets and current-program load errors", async () => {
   for (const hasBouquet of [false, true]) {
     const { card, nodes } = loadCard();
@@ -318,6 +347,111 @@ test("timeline keeps a common time scale and makes missing and candidate data ex
   assert.equal(descendants(rows[0], (node) => /may be incomplete/.test(node.textContent)).length, 1);
   assert.equal(descendants(rows[1], (node) => /unavailable or incomplete/.test(node.textContent)).length, 1);
   assert.equal(descendants(rows[1], (node) => /ambiguous/.test(node.textContent)).length, 1);
+});
+
+test("timeline clips bars to the visible window while retaining later program cards", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { config: { time_zone: "UTC" } };
+  const current = { title: "Long", begin_timestamp: 0, end_timestamp: 9000, timer_status: "active" };
+  const next = { title: "Later", begin_timestamp: 9000, end_timestamp: 10000, timer_status: "active" };
+  card._timeline.render([{ service: { name: "Station" }, current, next, next_status: "candidate" }], 100, 7300, false, false);
+  const row = nodes.get("browse-events").children[0];
+  const bars = descendants(row, (node) => node.className === "program-bar");
+  assert.equal(bars.length, 1);
+  assert.equal(bars[0].style.left, "0px");
+  assert.equal(bars[0].style.width, "400px");
+  assert.equal(descendants(row, (node) => node.textContent === "Later").length, 1);
+});
+
+test("timeline reuses its clock formatter and updates it when the time zone changes", () => {
+  const calls = [];
+  const intl = { DateTimeFormat: function(locale, options) {
+    calls.push(options.timeZone);
+    return new Intl.DateTimeFormat(locale, options);
+  } };
+  const { card, nodes } = loadCard(undefined, intl);
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { config: { time_zone: "UTC" } };
+  const start = Date.parse("2026-12-03T11:00:00Z") / 1000;
+  card._timeline.render([], start, start + 8 * 3600, false, false);
+  card._timeline.render([], start, start + 8 * 3600, false, false);
+  assert.deepEqual(calls, ["UTC"]);
+  assert.equal(nodes.get("browse-axis").children[0].textContent, "11:00");
+  card._hass = { config: { time_zone: "Europe/Berlin" } };
+  card._timeline.render([], start, start + 8 * 3600, false, false);
+  assert.deepEqual(calls, ["UTC", "Europe/Berlin"]);
+  assert.equal(nodes.get("browse-axis").children[0].textContent, "12:00");
+});
+
+test("failed list rendering removes partial results and write controls", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  const event = { id: 1, sref: "s:", title: "Program", begin_timestamp: 100, end_timestamp: 200, timer_status: "none" };
+  card._hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/epg/search")) return {
+        timer_create_available: true, events: [event, { ...event, begin_timestamp: NaN }],
+      };
+      if (message.type.endsWith("/timers/list")) return {
+        management_available: true, total: 2, timers: [
+          { title: "Timer", begin: 100, end: 200, repeat: 0, enabled: true, action_token: "token" },
+          { title: "Invalid", begin: NaN, end: 200, repeat: 0 },
+        ],
+      };
+      if (message.type.endsWith("/recordings/list")) return {
+        total: 2, recordings: [
+          { title: "Recording", recording_time: 100, action: "delete", action_token: "token" },
+          { title: "Invalid", recording_time: NaN },
+        ],
+      };
+      if (message.type.endsWith("/autotimer/list")) return {
+        management_available: true, rules: [
+          { name: "Rule", match: "Test", criteria: {}, filters: [], token: "token" },
+          { name: "Invalid", criteria: null, filters: [] },
+        ],
+      };
+      throw new Error("Unexpected request");
+    },
+  };
+  card._node("query").value = "Program";
+  await card._search();
+  assert.equal(nodes.get("events").children.length, 0);
+  assert.match(nodes.get("epg-message").textContent, /failed/);
+  await card._loadTimers(0);
+  assert.equal(nodes.get("timers").children.length, 0);
+  assert.equal(nodes.get("manual-open").hidden, true);
+  await card._loadRecordings(0);
+  assert.equal(nodes.get("recordings").children.length, 0);
+  await card._autoTimer.load();
+  assert.equal(nodes.get("auto-rules").children.length, 0);
+  assert.equal(nodes.get("auto-create").hidden, true);
+  assert.equal(nodes.get("auto-create-section").hidden, true);
+});
+
+test("failed program rendering removes partial timeline and disables filters", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  const event = { title: "Program", begin_timestamp: 100, end_timestamp: 200, timer_status: "none" };
+  card._hass = {
+    config: { time_zone: "UTC" },
+    async callWS() {
+      return {
+        start: 100, end: 7300, timer_create_available: true, programs: [
+          { service: { ref: "one", name: "One" }, current: event, next: null },
+          { service: { ref: "two", name: "Two" }, current: { ...event, begin_timestamp: NaN }, next: null },
+        ],
+      };
+    },
+  };
+  nodes.get("browse-bouquet").value = "bouquet";
+  await card._browse();
+  assert.equal(nodes.get("browse-events").children.length, 0);
+  assert.equal(nodes.get("browse-axis").children.length, 0);
+  assert.equal(nodes.get("browse-filter").disabled, true);
+  assert.equal(nodes.get("browse-service").disabled, true);
+  assert.match(nodes.get("browse-message").textContent, /Could not load/);
 });
 
 test("switching bouquets ignores a late current-program response", async () => {
@@ -643,6 +777,35 @@ test("card rejects missing entry and distinguishes an empty EPG result", async (
   nodes.get("query").value = "News";
   await card._search();
   assert.equal(nodes.get("epg-message").textContent, "No programs found.");
+});
+
+test("clearing a search invalidates an in-flight response and removes old results", async () => {
+  const { card, nodes } = loadCard();
+  let resolveSearch;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/epg/search")) return new Promise((resolve) => { resolveSearch = resolve; });
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      return { folders: [], rules: [] };
+    },
+  };
+  nodes.get("query").value = "News";
+  const pending = card._search();
+  nodes.get("events").append(new Element());
+  nodes.get("query").value = " ";
+  await card._search();
+  assert.equal(nodes.get("events").children.length, 0);
+  resolveSearch({ timers_stale: false, timer_create_available: false, events: [{
+    id: 1, title: "Old result", sname: "Channel", begin_timestamp: 100, end_timestamp: 200, timer_status: "none",
+  }] });
+  await pending;
+  assert.equal(nodes.get("events").children.length, 0);
+  assert.equal(nodes.get("epg-message").textContent, "Enter a search term.");
 });
 
 test("card follows German language changes and defaults other languages to English", async () => {

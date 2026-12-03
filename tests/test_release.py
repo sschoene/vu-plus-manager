@@ -45,9 +45,12 @@ def test_manifest_mismatch(release_tree):
         validate_release(release_tree, "9.0.0")
 
 
-def test_missing_transitive_frontend_module(release_tree):
+@pytest.mark.parametrize(
+    "module", ["translations/de.js", "translations/en.js", "card-editor.js"]
+)
+def test_missing_transitive_frontend_module(release_tree, module):
     """Fail if a local module imported by the shipped card is absent."""
-    (release_tree / "custom_components/vuplus_manager/frontend/translations/de.js").unlink()
+    (release_tree / "custom_components/vuplus_manager/frontend" / module).unlink()
     with pytest.raises(ValueError, match="module"):
         validate_release(release_tree)
 

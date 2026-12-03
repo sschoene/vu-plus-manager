@@ -64,6 +64,26 @@ def test_recording_timer_association():
     assert recording_action(MOVIE, ({**TIMER, "filename": "/private/movie/other"},))["action"] == "delete"
 
 
+def test_recording_choices_skip_duplicate_or_incomplete_identities():
+    """Only evaluate actions for unique references and paths, including cross-field duplicates."""
+    from custom_components.vuplus_manager.websocket_recordings import recording_choices
+
+    unique = {**MOVIE, "filename": "/private/movie/unique.ts",
+              "serviceref": "1:0:0:0:0:0:0:0:0:0:/private/movie/unique.ts"}
+    items = (
+        MOVIE,
+        {**MOVIE, "filename": "/private/movie/other.ts"},
+        {**MOVIE, "serviceref": "different"},
+        {"eventname": "Incomplete"},
+        unique,
+    )
+    with patch("custom_components.vuplus_manager.websocket_recordings.recording_action",
+               wraps=recording_action) as identify:
+        choices = recording_choices(items, ())
+    assert choices == [(unique, recording_action(unique, ()))]
+    identify.assert_called_once_with(unique, ())
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("running", [False, True])
 @pytest.mark.parametrize("retained_success", [False, True])

@@ -13,14 +13,12 @@ export class ProgramTimeline {
     axis.replaceChildren();
     axis.style.width = `${width}px`;
     list.replaceChildren();
+    const formatter = this.card._dateFormatter("tick");
     for (let timestamp = start; timestamp < end; timestamp += 7200) {
       const tick = document.createElement("span");
       tick.className = "timeline-tick";
       tick.style.left = `${(timestamp - start) / (end - start) * width}px`;
-      tick.textContent = new Intl.DateTimeFormat("en-GB", {
-        hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-        timeZone: this.card._hass.config.time_zone,
-      }).format(new Date(timestamp * 1000));
+      tick.textContent = formatter.format(new Date(timestamp * 1000));
       axis.append(tick);
     }
     for (const row of rows) {
@@ -36,12 +34,14 @@ export class ProgramTimeline {
       track.className = "program-track";
       track.setAttribute("aria-hidden", "true");
       for (const event of [row.current, row.next].filter(Boolean)) {
-        const bar = document.createElement("span");
-        bar.className = "program-bar";
         const left = Math.max(start, event.begin_timestamp);
         const right = Math.min(end, event.end_timestamp);
-        bar.style.left = `${(left - start) / (end - start) * width}px`;
-        bar.style.width = `${Math.max(1, (right - left) / (end - start) * width)}px`;
+        if (right <= left) continue;
+        const bar = document.createElement("span");
+        bar.className = "program-bar";
+        const leftPx = (left - start) / (end - start) * width;
+        bar.style.left = `${leftPx}px`;
+        bar.style.width = `${Math.min(width - leftPx, Math.max(1, (right - left) / (end - start) * width))}px`;
         bar.textContent = event.title;
         bar.title = event.title;
         track.append(bar);

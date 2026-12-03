@@ -1259,6 +1259,93 @@ async def test_reported_success_without_state_change_is_uncertain(hass, hass_ws_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("existing_repeat", [0, False, "0"])
+@pytest.mark.parametrize("existing_count", [1, 2])
+async def test_manual_single_creation_preserves_requested_recurrence(hass, hass_ws_client, existing_repeat, existing_count):
+    """A non-overlapping existing timer must not replace the requested repeat mask."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    await hass.config.async_set_time_zone("UTC")
+    timers = [{**MANUAL, "begin": MANUAL["begin"] + day * 86400, "end": MANUAL["end"] + day * 86400,
+               "repeated": existing_repeat} for day in range(1, existing_count + 1)]
+
+    async def create(service, begin, end, name, repeated=0):
+        timers.append({**MANUAL, "serviceref": service, "begin": begin, "end": end,
+                       "name": name, "repeated": repeated})
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              side_effect=lambda: ReceiverData(tuple(timers), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers",
+              side_effect=lambda: tuple(timers)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_manual_timer",
+              side_effect=create) as write,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({
+            "type": f"{DOMAIN}/timer/manual_create", "entry_id": entry.entry_id,
+            "bouquet": "bouquet:", "sref": "service:", "name": "Manual",
+            "begin": "2100-01-01T00:00", "end": "2100-01-01T01:00", "confirm": True,
+        })
+        assert (await ws.receive_json())["result"]["outcome"] == "created_disabled"
+        write.assert_awaited_once_with("service:", MANUAL["begin"], MANUAL["end"], "Manual")
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        assert not coordinator.uncertain_timer_operations
+        assert not coordinator.uncertain_recurring_services
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_timer_page_only_calculates_visible_actions_but_checks_all_identities(hass, hass_ws_client):
+    """Paginate action calculation without overlooking an off-page duplicate."""
+    from custom_components.vuplus_manager.timers import actionable_timer, deletable_timer, editable_timer
+
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True, "enable_timer_edit": True})
+    entry.add_to_hass(hass)
+    timers = (
+        {**EDITABLE, "name": "First"},
+        {**EDITABLE, "name": "Visible", "begin": MANUAL["begin"] + 7200, "end": MANUAL["end"] + 7200},
+        {**EDITABLE, "name": "Off-page duplicate", "begin": MANUAL["begin"] + 7200, "end": MANUAL["end"] + 7200},
+    )
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              return_value=ReceiverData(timers, ())),
+        patch("custom_components.vuplus_manager.websocket_api.actionable_timer", wraps=actionable_timer) as action,
+        patch("custom_components.vuplus_manager.websocket_api.deletable_timer", wraps=deletable_timer) as delete,
+        patch("custom_components.vuplus_manager.websocket_api.editable_timer", wraps=editable_timer) as edit,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id,
+                                    "offset": 1, "limit": 1})
+        result = (await ws.receive_json())["result"]
+        assert result["total"] == 3 and result["timers"][0]["title"] == "Visible"
+        assert not ({"action_token", "delete_token", "edit_token"} & result["timers"][0].keys())
+        assert action.call_count == delete.call_count == edit.call_count == 1
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id,
+                                    "offset": 0, "limit": 1})
+        first = (await ws.receive_json())["result"]["timers"][0]
+        assert "delete_token" in first and "edit_token" in first
+        assert action.call_count == delete.call_count == edit.call_count == 2
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id,
+                                    "offset": 3, "limit": 1})
+        assert (await ws.receive_json())["result"]["timers"] == []
+        assert action.call_count == delete.call_count == edit.call_count == 2
+        timers[2]["begin"] = "invalid"
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id,
+                                    "offset": 0, "limit": 1})
+        assert (await ws.receive_json())["error"]["code"] == "timers_error"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("event_id", [0, 15142, None, -1])
 async def test_manual_create_validates_service_and_verifies_disabled_timer(hass, hass_ws_client, hass_read_only_access_token, event_id):
     """Create only for a current TV service and confirm the receiver's resulting state."""

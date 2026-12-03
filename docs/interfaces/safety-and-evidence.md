@@ -45,6 +45,9 @@ receiver client can change state between checks.
 - AutoTimer changes are restricted to disabled rules and compare rule state
   before and after the write; active rules and scans are outside scope.
 
+Local tests verify that duplicate recording paths or references suppress
+actions and that AutoTimer token checks use the freshly read rule fingerprints.
+
 On timeout, unexpected response or failed verification, inspect current
 receiver state before doing anything else; **never blindly retry**. Timer
 uncertainty is tracked in memory for affected identities or services;

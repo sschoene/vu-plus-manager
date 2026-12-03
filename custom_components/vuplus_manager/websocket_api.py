@@ -50,6 +50,8 @@ def websocket_timers_list(
     except InvalidResponse:
         connection.send_error(msg["id"], "timers_error", "The timer list is invalid.")
         return
+    offset = msg["offset"]
+    page = timers[offset : offset + msg["limit"]]
     can_manage = (
         coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is True
         and connection.user is not None and connection.user.is_admin
@@ -68,7 +70,7 @@ def websocket_timers_list(
             zone = ZoneInfo(hass.config.time_zone)
         except ZoneInfoNotFoundError:
             zone = None
-        for timer, item in zip(timers, coordinator.data.timers, strict=True):
+        for timer, item in zip(page, coordinator.data.timers[offset : offset + msg["limit"]], strict=True):
             if can_manage and (identity := actionable_timer(item, now)) is not None:
                 key = _timer_key(identity)
                 if (counts[key] == 1 and key not in coordinator.uncertain_timer_operations
@@ -96,9 +98,8 @@ def websocket_timers_list(
                             and not any(other[0] == key[0] for other in coordinator.uncertain_timer_operations)
                             and not any(service == key[0] for service, _ in coordinator.uncertain_timer_creations)):
                         timer["shift_minute_allowed"] = True
-    offset = msg["offset"]
     connection.send_result(msg["id"], {
-        "timers": timers[offset : offset + msg["limit"]],
+        "timers": page,
         "total": len(timers),
         "offset": offset,
         "stale": not coordinator.last_update_success,
@@ -804,8 +805,8 @@ async def websocket_manual_timer_create(
             if repeated:
                 connection.send_error(msg["id"], "timer_unknown", "A timer already exists for this service.")
                 return
-            repeated = item.get("repeated")
-            if not (repeated is False or parse_integer(repeated) == 0):
+            existing_repeated = item.get("repeated")
+            if not (existing_repeated is False or parse_integer(existing_repeated) == 0):
                 connection.send_error(msg["id"], "timer_unknown", "A repeating timer exists for this service.")
                 return
             if begin < other_key[2] and end > other_key[1]:
@@ -1083,7 +1084,7 @@ async def websocket_recordings_list(
             recording_views(coordinator, items, await coordinator.client.async_get_timers())
             if can_act else [parse_recording(item) for item in items]
         )
-        services = sorted({item["service"] for raw in items if (item := parse_recording(raw))["service"]})
+        services = sorted({service for item in views if (service := item["service"])})
         recordings = filter_recording_metadata(
             views,
             query=msg["query"],
