@@ -75,9 +75,29 @@ export class AutoTimerPanel {
     });
     const body = card._itemDetails(item);
     const criteria = document.createElement("p");
+    const timeRange = rule.time_range;
+    const timeSummary = timeRange?.status === "none" ? card._t("autoAnyTime")
+      : timeRange?.status === "known" && typeof timeRange.start === "string" && typeof timeRange.end === "string"
+        ? `${card._t("autoTimeRange")}: ${timeRange.start}–${timeRange.end}`
+        : card._t("autoTimeUnknown");
+    const channelFilters = rule.channel_filters;
+    const channelSummary = Array.isArray(channelFilters)
+      ? channelFilters.length
+        ? channelFilters.map((filter) => {
+          const label = filter.kind === "service" ? card._t("autoChannel") : card._t("autoBouquet");
+          const name = filter.status === "resolved" && typeof filter.name === "string" && filter.name
+            ? filter.name
+            : filter.status === "lookup_unavailable" ? card._t("autoChannelLookupUnavailable")
+              : filter.status === "missing_reference" ? card._t("autoChannelReferenceMissing")
+                : card._t("autoChannelUnknown");
+          return `${label}: ${name}`;
+        }).join(", ")
+        : card._t("autoNoChannelFilters")
+      : card._t("autoChannelsUnknown");
     criteria.textContent = [
       `${card._t("autoMatch")}: ${rule.match}`,
-      `${card._t("autoServices")}: ${rule.service_count} / ${rule.bouquet_count}`,
+      timeSummary,
+      `${card._t("autoServices")}: ${channelSummary}`,
       ...Object.entries(rule.criteria).map(([key, value]) => `${key}: ${value}`),
       ...rule.filters.map((filter) => `${filter.kind} (${filter.field}): ${filter.value}`),
       rule.has_other_settings ? card._t("autoOtherSettings") : "",

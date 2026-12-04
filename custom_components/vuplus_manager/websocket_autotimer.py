@@ -1,24 +1,124 @@
 """Authenticated AutoTimer discovery and guarded disabled-rule management."""
 
+import asyncio
 from copy import deepcopy
 import hashlib
 import hmac
 from typing import Any
+from xml.etree.ElementTree import Element
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .autotimer import parse_rules, parse_xml, public_rule, rule_fingerprint
+from .autotimer import parse_rules, parse_xml, public_rule, rule_channel_references, rule_fingerprint
 from .client import OpenWebifError
 from .const import CONF_ENABLE_AUTOTIMER_MANAGEMENT, DOMAIN
 from .coordinator import VuPlusCoordinator
+from .epg import NamedReference
 from .models import InvalidResponse
+
+_MAX_SERVICE_BOUQUETS = 32
+_SERVICE_LOOKUP_CONCURRENCY = 4
+_SERVICE_LOOKUP_TIMEOUT = 10
 
 
 def _token(coordinator: VuPlusCoordinator, fingerprint: str) -> str:
     """Bind the full rule state to this integration instance."""
     return hmac.new(coordinator.timer_action_secret, fingerprint.encode(), hashlib.sha256).hexdigest()
+
+
+async def _channel_names(
+    coordinator: VuPlusCoordinator, rules: list[Element]
+) -> tuple[dict[tuple[str, str], str], set[tuple[str, str]]]:
+    """Resolve only exact receiver references and keep lookup failures non-fatal."""
+    references = [
+        (kind, reference)
+        for rule in rules
+        for kind, reference, name in rule_channel_references(rule)
+        if reference and not name
+    ]
+    if not references:
+        return {}, set()
+
+    async def get_bouquets(kind: str) -> tuple[list[NamedReference], bool]:
+        try:
+            return await coordinator.client.async_get_bouquets(kind), True
+        except OpenWebifError:
+            return [], False
+
+    bouquets_by_kind = await asyncio.gather(
+        *(get_bouquets(kind) for kind in ("tv", "radio")),
+    )
+    names: dict[tuple[str, str], set[str]] = {}
+    bouquet_lists = [bouquets for bouquets, _ in bouquets_by_kind]
+    bouquet_lookup_incomplete = not all(available for _, available in bouquets_by_kind)
+    for bouquets in bouquet_lists:
+        for bouquet in bouquets:
+            if ("bouquet", bouquet["ref"]) in references:
+                names.setdefault(("bouquet", bouquet["ref"]), set()).add(bouquet["name"])
+
+    unavailable = {
+        reference
+        for reference in references
+        if reference[0] == "bouquet" and bouquet_lookup_incomplete and reference not in names
+    }
+
+    if any(kind == "service" for kind, _ in references):
+        bouquets = {
+            bouquet["ref"]: bouquet
+            for bouquet_list in bouquet_lists
+            for bouquet in bouquet_list
+        }
+        service_references = {reference for kind, reference in references if kind == "service"}
+        service_lists: list[tuple[dict[str, Any], ...] | None] = []
+        if bouquets and len(bouquets) <= _MAX_SERVICE_BOUQUETS:
+            semaphore = asyncio.Semaphore(_SERVICE_LOOKUP_CONCURRENCY)
+
+            async def get_services(reference: str) -> tuple[dict[str, Any], ...] | None:
+                async with semaphore:
+                    try:
+                        return await coordinator.client.async_get_services(reference)
+                    except OpenWebifError:
+                        return None
+
+            try:
+                service_lists = await asyncio.wait_for(
+                    asyncio.gather(*(get_services(reference) for reference in bouquets)),
+                    timeout=_SERVICE_LOOKUP_TIMEOUT,
+                )
+            except asyncio.TimeoutError:
+                service_lists = []
+            for services in service_lists:
+                if services is None:
+                    continue
+                for service in services:
+                    reference = service.get("servicereference")
+                    name = service.get("servicename")
+                    if isinstance(reference, str) and reference in service_references and isinstance(name, str) and name.strip():
+                        names.setdefault(("service", reference), set()).add(name.strip())
+        lookup_incomplete = (
+            not bouquets
+            or len(bouquets) > _MAX_SERVICE_BOUQUETS
+            or bouquet_lookup_incomplete
+            or len(service_lists) != len(bouquets)
+            or any(services is None for services in service_lists)
+        )
+        if lookup_incomplete:
+            unavailable.update(
+                ("service", reference)
+                for reference in service_references
+                if ("service", reference) not in names
+            )
+
+    return (
+        {
+            reference: next(iter(candidates))
+            for reference, candidates in names.items()
+            if len(candidates) == 1
+        },
+        unavailable,
+    )
 
 
 @websocket_api.websocket_command({
@@ -55,8 +155,9 @@ async def websocket_autotimer_list(
         and not coordinator.autotimer_uncertain
     )
     result = []
+    channel_names, unavailable_channels = await _channel_names(coordinator, rules)
     for rule in rules:
-        item = public_rule(rule)
+        item = public_rule(rule, channel_names, unavailable_channels)
         if can_manage and rule.get("enabled") == "no":
             item["token"] = _token(coordinator, rule_fingerprint(rule))
         result.append(item)

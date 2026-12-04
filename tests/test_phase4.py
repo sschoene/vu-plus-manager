@@ -242,13 +242,84 @@ def test_autotimer_metadata_omits_destinations_and_preserves_filters():
     """Expose useful criteria and flag settings that the limited editor cannot change."""
     _, rules = parse_rules(b'<autotimer version="7"><timer id="1" name="A" match="B" enabled="no" destination="/private" from="20:00"><include where="dayofweek">weekend</include><e2service>private-ref</e2service></timer></autotimer>')
     result = public_rule(rules[0])
-    assert result["criteria"] == {"from": "20:00"}
+    assert result["criteria"] == {}
+    assert result["time_range"] == {"status": "unknown"}
+    assert result["channel_filters"] == [{"kind": "service", "status": "unresolved", "name": None}]
     assert result["filters"] == [{"kind": "include", "field": "dayofweek", "value": "weekend"}]
     assert result["service_count"] == 1 and result["has_other_settings"]
     assert "/private" not in str(result) and "private-ref" not in str(result)
     original = rule_fingerprint(rules[0])
     rules[0].find("include").text = " weekend"
     assert rule_fingerprint(rules[0]) != original
+
+
+@pytest.mark.parametrize(("attributes", "expected"), [
+    ("", {"status": "none"}),
+    ('from="20:05" to="21:30"', {"status": "known", "start": "20:05", "end": "21:30"}),
+    ('from="20:05"', {"status": "unknown"}),
+    ('from="24:05" to="21:30"', {"status": "unknown"}),
+])
+def test_autotimer_time_range_states(attributes, expected):
+    """Distinguish no time criterion from valid and incomplete or invalid ranges."""
+    _, rules = parse_rules(
+        f'<autotimer version="7"><timer id="1" name="A" match="B" enabled="no" {attributes}/></autotimer>'.encode()
+    )
+    assert public_rule(rules[0])["time_range"] == expected
+
+
+@pytest.mark.asyncio
+async def test_autotimer_list_resolves_only_exact_channel_and_bouquet_names(hass, hass_ws_client, aiohttp_server):
+    """Resolve nested references to names without exposing references or guessing."""
+    async def listing(request):
+        return web.Response(
+            text=(
+                '<autotimer version="7"><timer id="1" name="A" match="B" enabled="yes" from="19:30" to="20:45">'
+                '<e2service><e2servicereference>channel-ref</e2servicereference><e2servicename/></e2service>'
+                '<e2service><e2servicereference>missing-ref</e2servicereference><e2servicename/></e2service>'
+                '<e2service><e2servicename/></e2service>'
+                '<bouquet><e2servicereference>bouquet-ref</e2servicereference><e2servicename/></bouquet>'
+                '</timer></autotimer>'
+            ),
+            content_type="application/xhtml+xml",
+        )
+
+    async def settings(request):
+        return web.Response(text="<e2settings/>", content_type="application/xhtml+xml")
+
+    async def bouquets(request):
+        if request.query["stype"] == "radio":
+            return web.Response(status=500)
+        return web.json_response({
+            "bouquets": [["bouquet-ref", "Favorites"]],
+        })
+
+    async def services(request):
+        assert request.query["sRef"] == "bouquet-ref"
+        return web.json_response({"services": [{"servicereference": "channel-ref", "servicename": "Example TV"}]})
+
+    app = web.Application()
+    app.router.add_get("/autotimer", listing)
+    app.router.add_get("/autotimer/get", settings)
+    app.router.add_get("/api/bouquets", bouquets)
+    app.router.add_get("/api/getservices", services)
+    server = await aiohttp_server(app)
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "127.0.0.1", CONF_SCHEME: "http", CONF_PORT: server.port})
+    entry.add_to_hass(hass)
+    with patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+               new_callable=AsyncMock, return_value=ReceiverData((), ())):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/autotimer/list", "entry_id": entry.entry_id})
+        result = (await ws.receive_json())["result"]["rules"][0]
+        assert result["time_range"] == {"status": "known", "start": "19:30", "end": "20:45"}
+        assert result["channel_filters"] == [
+            {"kind": "service", "status": "resolved", "name": "Example TV"},
+            {"kind": "service", "status": "lookup_unavailable", "name": None},
+            {"kind": "service", "status": "missing_reference", "name": None},
+            {"kind": "bouquet", "status": "resolved", "name": "Favorites"},
+        ]
+        assert "channel-ref" not in str(result) and "missing-ref" not in str(result) and "bouquet-ref" not in str(result)
+        assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.mark.asyncio

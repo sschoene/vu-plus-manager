@@ -40,7 +40,7 @@ integration, not a complete upstream schema.
 | `/api/movielist` | Optional `dirname` | `movies` array; directory reads validate returned `directory`. On the tested receiver, `bookmarks` are relative directory names and are resolved against the requested `dirname`; validated absolute bookmarks remain supported. | Read |
 | `/api/getlocations` | None | `locations` array of directory strings. | Read |
 | `/api/epgsearch` | `search` | `events` array with event identity, service, Unix begin and duration. | Read |
-| `/api/bouquets` | `stype` | `bouquets` array of `[reference, name]` pairs. WebSocket browsing requests `tv`. | Read |
+| `/api/bouquets` | `stype` | `bouquets` array of `[reference, name]` pairs. WebSocket browsing requests `tv`; AutoTimer resolution requests `tv` and `radio` when needed. | Read |
 | `/api/getservices` | `sRef` | `services` array with `servicereference` and `servicename`. | Read |
 | `/api/epgmulti` | `bRef`, `time`, `endTime=120` | `events` array for a requested two-hour window; coverage is not assumed complete. | Read |
 | `/api/timeraddbyeventid` | `sRef`, `eventid` | Explicit JSON success and message, followed by timer-list verification. | Create timer |
@@ -88,6 +88,16 @@ The response above is illustrative, not receiver evidence.
 Rule edits are restricted to disabled rules that the integration can safely
 round-trip. Rule creation is disabled by default and rejects existing names or
 match strings. These endpoints do not activate rules or trigger scans.
+
+For display, nested `e2service` and `bouquet` references are resolved against
+the receiver's bouquet and service lists using exact reference equality only.
+Service names are looked up across at most 32 bouquets, with no more than four
+service-list requests in flight, and the complete lookup is bounded to ten
+seconds. Missing references, completed lookups with no exact match, and
+unavailable lookups have distinct display states; raw references are never
+returned to the browser. A rule with no `from`/`to` values is shown as
+unrestricted in time. Both values must be valid `HH:MM` times to display a
+range; partial or invalid values are explicitly unknown.
 
 ## Evidence and tools
 

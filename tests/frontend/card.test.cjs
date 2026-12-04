@@ -1668,8 +1668,17 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   const { card, nodes } = loadCard({ confirm() { return confirmed; } });
   const calls = [];
   const rules = [
-    { id: "1", name: "<Active>", match: "<script>", enabled: true, service_count: 1, bouquet_count: 0, criteria: {}, filters: [], has_other_settings: true },
-    { id: "2", name: "Disabled", match: "Series", enabled: false, token: "rule-token", service_count: 0, bouquet_count: 0, criteria: { searchType: "partial" }, filters: [] },
+    {
+      id: "1", name: "<Active>", match: "<script>", enabled: true, criteria: {},
+      time_range: { status: "unknown" },
+      channel_filters: [
+        { kind: "service", status: "unresolved", name: null },
+        { kind: "service", status: "lookup_unavailable", name: null },
+        { kind: "service", status: "missing_reference", name: null },
+      ],
+      filters: [], has_other_settings: true,
+    },
+    { id: "2", name: "Disabled", match: "Series", enabled: false, token: "rule-token", criteria: { searchType: "partial" }, time_range: { status: "none" }, channel_filters: [], filters: [] },
   ];
   card.setConfig({ entry_id: "entry" });
   card.hass = {
@@ -1691,8 +1700,14 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   const active = nodes.get("auto-rules").children[0];
   assert.equal(active.children[0].textContent, "<Active>");
   assert.match(active.children[1].textContent, /automatic recordings/);
+  assert.match(active._detailsBody.children[0].textContent, /Time range unknown/);
+  assert.match(active._detailsBody.children[0].textContent, /Unknown or unresolved/);
+  assert.match(active._detailsBody.children[0].textContent, /Name lookup unavailable/);
+  assert.match(active._detailsBody.children[0].textContent, /Filter reference missing/);
   assert.equal(active.children.length, 3);
   const disabled = nodes.get("auto-rules").children[1];
+  assert.match(disabled._detailsBody.children[0].textContent, /Any time/);
+  assert.match(disabled._detailsBody.children[0].textContent, /No channel or bouquet filters/);
   assert.equal(disabled._detailsBody.children.length, 5);
   disabled._detailsBody.children[1].value = "Renamed";
   await disabled._detailsBody.children[3].listeners.click();
