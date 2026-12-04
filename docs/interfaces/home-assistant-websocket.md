@@ -145,8 +145,10 @@ when action tokens are calculated only for the requested page.
 explains that no general time editor is available.
 
 Toggle and delete are limited to future, idle, non-repeating recording timers.
-Toggle is limited to eligible manual timers; delete also supports eligible
-EPG-associated timers. Rename additionally supports the selected repeating
+Toggle and delete support eligible manual and EPG-associated timers in the
+local implementation; EPG toggle behavior on the target receiver and the
+Home Assistant-to-receiver workflow remain unaccepted. Rename additionally
+supports the selected repeating
 and disabled VPS profiles described in the README, with exactly 35 observed
 fields and at most 256 log entries. General rescheduling is unavailable for
 all profiles. The one-minute forward shift is available only for verified

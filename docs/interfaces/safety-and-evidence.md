@@ -10,7 +10,7 @@ option. Options are off by default:
 | Option key | Enables |
 |---|---|
 | `enable_epg_timer_create` | EPG-associated timer creation |
-| `enable_timer_management` | Manual creation and eligible toggle/delete |
+| `enable_timer_management` | Manual creation and eligible manual/EPG toggle/delete |
 | `enable_timer_edit` | Eligible timer rename |
 | `enable_timer_reschedule` | Time change when timer edit is also enabled |
 | `enable_autotimer_management` | Disabled AutoTimer rule create/edit/delete |
@@ -143,6 +143,8 @@ edits and disabled VPS edits have been observed. The integration supports
 renaming selected recurring and disabled VPS profiles and shifting them one
 minute later under additional guards. Other time changes for these profiles
 and general and running timer editing remain unsupported or unverified.
+EPG-associated one-time timer toggling is implemented and locally tested, but
+has not been verified on the receiver; its HA acceptance remains open.
 A bounded
 current/next EPG observation is not proof that the receiver returned every
 event. Trash behavior and conflict handling are not universal guarantees.

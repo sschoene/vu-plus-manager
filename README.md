@@ -28,13 +28,14 @@ from a Vu+ receiver through its local OpenWebif interface.
 - With separate administrator opt-in, create disabled manual timers, including
   optional weekday recurrence, enable or disable eligible manual or
   EPG-associated future, non-repeating recording timers, and delete eligible
-  manual or EPG-associated future, non-repeating recording timers. Repeating,
-  running, ambiguous and otherwise unverified profiles remain unavailable.
+  manual or EPG-associated future, non-repeating recording timers. Repeating
+  timers can be created, but recurring toggle/delete, running, ambiguous and
+  otherwise unverified profiles remain unavailable for these controls. EPG
+  toggling is locally tested but not receiver-accepted.
 - With a further separate opt-in, rename eligible idle timers matching the
   narrowly verified default profile or selected recurring and disabled VPS profiles.
-- With an additional default-off option, change the times of eligible
-  enabled or disabled default-profile timers, or shift selected recurring and
-  disabled VPS timers one minute later.
+- With an additional default-off option, shift eligible verified timer
+  profiles one minute later. Arbitrary time changes are unavailable.
 - Discover AutoTimer and display rule criteria and enabled status. With a
   separate administrator opt-in, create disabled rules, edit name/match text
   for supported disabled rules, and delete disabled rules.
@@ -53,7 +54,7 @@ For API contracts, receiver endpoints and safety limits, see the
 
 - Saved EPG searches (deferred to a later phase; no new persistence is enabled).
 - Radio EPG browsing and arbitrary EPG time windows outside the offered two-hour steps.
-- General timer editing, including other time changes for repeating timers.
+- Arbitrary timer time changes and edits to profiles not listed as supported.
 - Stopping recurring recordings or recordings without a verified timer
   association; deleting unsupported recording formats or ambiguous identities.
 - AutoTimer activation, editing active rules, advanced criteria editing and
@@ -78,6 +79,16 @@ been verified. Automated tests have run against Home
 Assistant 2025.4.4 with Python 3.13. The user reports successful read-only
 checks on Home Assistant 2026.11.3, which has not yet been verified by the
 automated test suite.
+
+Evidence labels in this documentation are distinct: **implemented** describes
+the local code contract; **locally tested** describes automated tests using
+simulated receiver responses; **receiver-observed** describes an isolated
+operation on the specific tested device/profile; and **HA acceptance** means
+the complete Home Assistant-to-receiver workflow was exercised. The C1–C4
+implementation has local tests and profile-specific receiver observations,
+but timer-management and timer-edit HA acceptance remains open; see
+[safety and evidence](docs/interfaces/safety-and-evidence.md) and
+[receiver acceptance](docs/device-acceptance.md).
 
 ## Installation
 
@@ -178,16 +189,19 @@ service; one-time creation is blocked for overlapping timers or an existing
 recurring timer on that service. Conflicts involving other services still
 depend on the receiver and are not verified. Check the recurring timer on the
 receiver before enabling it: the Home Assistant recurring-creation workflow
-has not yet been tested on the receiver, and existing recurring timers can
-only be enabled or deleted on the receiver. An uncertain recurring creation
+has not yet been tested on the receiver, and recurring toggle/delete controls
+are unavailable in the integration. Selected recurrence profiles have
+separate guarded rename and one-minute-shift support as described below. An
+uncertain recurring creation
 blocks further creations on that service until the integration is reloaded;
 check the receiver before retrying.
 
 Enable and disable are offered only for uniquely identified future,
-non-repeating manual recording timers with a known idle state. Deletion is
-also offered for uniquely identified EPG-associated timers meeting those
-conditions; their enable and disable actions remain unavailable. Every operation
-requires confirmation, checks fresh receiver state, and refreshes afterward. External
+non-repeating manual or EPG-associated recording timers with a known idle
+state. The EPG toggle is implemented and covered by local tests, but has not
+been tested on the receiver; its HA acceptance remains open. Deletion is also
+offered for eligible EPG-associated timers. Every operation requires
+confirmation, checks fresh receiver state, and refreshes afterward. External
 receiver clients can still race those checks. After an uncertain response,
 check the receiver before retrying; the in-memory retry block does not survive
 a reload or restart.

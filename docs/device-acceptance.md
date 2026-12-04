@@ -12,7 +12,7 @@ On 2026-12-03 the user accepted closing plan B with its documented timer
 profile restrictions and deferring real HA acceptance. This decision does not
 establish dashboard-to-receiver behavior or complete the all-timer editing goal.
 
-## Consolidated plan C4: AutoTimer dashboard check (2026-12-04)
+## Historical acceptance record: AutoTimer dashboard check (2026-12-04; earlier plan C4)
 
 - The real HA card listed four enabled rules and reported AutoTimer API 1.3.
   One separately approved, uniquely named disabled test rule was created and
@@ -398,8 +398,18 @@ this baseline.
 | EPG data | The parser requires `id`, `sref`, `title`, `begin_timestamp` and positive `duration_sec`; `sname`, `shortdesc` and `longdesc` are optional text. It derives `end_timestamp`. The browse result also supplies the service list, window bounds, timer freshness and timer-create availability. |
 | EPG actions | Matching produces `active`, `disabled`, `none` or `unknown`; stale timer data is unknown. Creation remains administrator-only and opt-in. |
 | Timer identity | Internal edit identity is `sref`, `begin`, `end`, `name`, `disabled`, `description` and `eit`; uniqueness uses service and original begin/end. The frontend receives display metadata and opaque tokens, not raw mutation identifiers. |
-| Timer edits | Rename is opt-in for future, idle, non-repeating default-profile timers, whether manual or EPG-associated; time changes additionally require a separate opt-in, disabled state and minute-aligned original times. Running, recurring and other profiles are not eligible. HA-to-receiver edit workflows remain unverified. |
+| Timer toggling | The local implementation supports eligible future, idle, non-repeating manual and EPG-associated timers. EPG toggle behavior on the receiver and the HA-to-receiver workflow remain unaccepted. |
+| Timer edits | Rename and exactly one-minute forward shifts are locally implemented for the observed default profiles, recurring masks `1` and `5` in the supported states, and the disabled VPS+overwrite profile. Only future, idle timers with the complete observed 35-field profile qualify. Arbitrary time changes, running timers, disabled EPG timers and other unverified profiles are unavailable. HA-to-receiver edit workflows remain pending D6. |
 | Deletion | Timer and recording deletion both have confirmation dialogs and server-side checks. Stop-and-delete has a distinct warning and additional guards. |
+
+### Local C4 regression evidence (2026-12-04)
+
+- `.venv/bin/python -m pytest -q tests/test_timer_create.py tests/test_epg_timers.py`:
+  180 passed, 0 failed.
+- `node --test tests/frontend/*.test.cjs`: 75 passed, 0 failed, 0 skipped.
+- These are local automated tests with simulated receiver responses. They do
+  not establish target-device behavior or Home Assistant-to-receiver
+  acceptance; see the profile matrix and D6–D7.
 
 The edit guard also checks `state`, `repeated`, `justplay`, `cancelled`,
 `tags`, `dirname`, `afterevent`, `vpsplugin_enabled`,
@@ -440,20 +450,27 @@ bouquet, service or program values.
 
 ### Isolated timer-edit evidence matrix
 
-Each cell requires its own before/after evidence for **rename** and **time
-change**; a pass in one cell or operation does not authorize another. Existing
-evidence is limited to the exact profiles and operations described in the
-historical sections below.
+This is the current summary of the isolated device probes recorded in the
+historical sections above. The three status columns are independent:
+`Implemented locally` describes guarded code and local tests; `Device probe`
+describes only the listed receiver operation/profile; `HA acceptance` means
+the complete dashboard-to-receiver workflow and remains separate. These
+isolated probes are not HA acceptance.
 
-| Disposable timer profile | Rename | Time change |
-|---|---|---|
-| Future manual, disabled, non-repeating, default fields | Previously observed narrowly; broader changes and HA workflow pending | One-minute shift observed with a simultaneous name change; independent time-only and HA workflow pending |
-| Future enabled but not running, non-repeating, default fields | One isolated active-timer rename observed; HA workflow pending | Pending |
-| EPG-associated, enabled and disabled | Pending profile-specific preservation evidence | Pending |
-| Recurring, enabled and disabled | Pending | Pending, including weekday mask and next occurrence |
-| Running recording timer | Pending, including state and recording integrity | Pending, including state and recording integrity |
-| Non-default VPS, description, tags, directory, after-event or other settings | Pending per field and combination | Pending per field and combination |
-| Unknown, missing or newly observed fields | Blocked until understood and preserved | Blocked until understood and preserved |
+| Timer profile | Device probe | Implemented locally | HA acceptance |
+|---|---|---|---|
+| Future idle manual, disabled, default profile | Rename and one-minute shifts observed; tested German letters and full returned-field comparisons | Rename and exactly +60 seconds | Pending D6 |
+| Future idle manual, enabled, default profile | Rename and one-minute shifts observed; tested German letters and full returned-field comparisons | Rename and exactly +60 seconds | Pending D6 |
+| Future idle EPG-associated, enabled, default profile | Rename and one-minute shift observed; tested German letters and full returned-field comparisons | Rename and exactly +60 seconds | Pending D6; EPG edit workflow not accepted |
+| Future idle EPG-associated, disabled, default profile | Unverified | Unavailable pending profile evidence | Not offered |
+| Future idle manual, Monday-only mask `1`, enabled or disabled | Rename and one-minute shift observed; all 35 fields compared | Rename and exactly +60 seconds | Pending D6 |
+| Future idle manual, Monday-and-Wednesday mask `5`, disabled | Rename and one-minute shift observed; all 35 fields compared | Rename and exactly +60 seconds | Pending D6 |
+| Other recurrence masks or states | Unverified | Unavailable | Not offered |
+| Running recording timer | Rename and one-minute end shift observed; media integrity remains unverified | Blocked; running timers are not editable | Not accepted; integrity evidence required |
+| Future idle manual, disabled VPS and overwrite enabled | Rename and one-minute shift observed with all 35 fields compared | Rename and exactly +60 seconds for this profile only | Pending D6 |
+| Other VPS states or enabled VPS timers | Preservation unverified; an earlier omitted-parameter rename changed VPS state | Unavailable | Not offered |
+| Non-default metadata/properties or unsupported names/descriptions | Unverified per property and combination | Unavailable until separately verified | Not offered |
+| Missing, unknown or newly observed fields | Blocked pending safe representation and preservation evidence | Blocked; exact observed profile required | Not offered |
 
 For each probe, select a new uniquely named disposable timer and
 receiver-provided service, with a bounded non-conflicting interval. Before
