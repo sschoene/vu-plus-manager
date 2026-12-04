@@ -109,10 +109,10 @@ action token before offering a mutation.
 
 | Command | Parameters | Result and restrictions |
 |---|---|---|
-| `timers/list` | Optional `offset`, `limit` | `timers`, `total`, `offset`, `stale`, `last_success`, `management_available`, `edit_available`, `reschedule_available`. |
+| `timers/list` | Optional `offset`, `limit` | `timers`, `total`, `offset`, `stale`, `last_success`, `management_available`, `edit_available`, `reschedule_available`. An eligible timer has an opaque `action_token`; unsupported profiles can have `toggle_unavailable_reason` (`recurring`, `uncertain` or `unsupported`). |
 | `timer/create` | **R** `query`, `sref`, `event_id`, `begin_timestamp`, `end_timestamp`, `confirm` | `{"outcome":"created","message":"..."}`. Event must still be uniquely found by the supplied search and not have an existing or uncertain timer. Requires EPG timer creation opt-in. |
 | `timer/manual_create` | **R** `bouquet`, `sref`, `name`, `begin`, `end`, `confirm`; optional `repeated` | `{"outcome":"created_disabled"}`. Requires timer management opt-in and a currently listed TV service. |
-| `timer/manage` | **R** `action`: `"toggle"` or `"delete"`; `token`, `confirm` | `{"outcome":"toggled"}` or `{"outcome":"deleted"}`. Requires timer management opt-in. |
+| `timer/manage` | **R** `action`: `"toggle"` or `"delete"`; `token`, `confirm` | `{"outcome":"toggled"}` or `{"outcome":"deleted"}`. Requires timer management opt-in. Toggle is limited to uniquely identified future, idle, non-repeating recording timers, including EPG-associated timers; the full timer snapshot and all non-status fields are rechecked before and after the write. |
 | `timer/rename` | **R** `token`, `name`, `confirm` | `{"outcome":"renamed"}`. Requires timer edit opt-in. |
 | `timer/reschedule` | **R** `token`, `begin`, `end`, `confirm` | `{"outcome":"rescheduled"}`. Requires both timer edit and timer reschedule opt-ins. |
 

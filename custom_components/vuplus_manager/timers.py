@@ -70,11 +70,9 @@ def _future_non_repeating_recording(item: dict[str, Any], now: int) -> TimerIden
     return TimerIdentity(sref=sref, begin=begin, end=end, name=name, disabled=disabled)
 
 
-def actionable_timer(item: dict[str, Any], now: int) -> TimerIdentity | None:
-    """Identify a future manual recording timer with a known idle state."""
-    if parse_integer(item.get("eit")) != 0:
-        return None
-    return _future_non_repeating_recording(item, now)
+def actionable_timer(item: dict[str, Any], now: int) -> TimerIdentity | EpgTimerIdentity | None:
+    """Identify a future manual or EPG-associated recording timer for toggling."""
+    return deletable_timer(item, now)
 
 
 def created_manual_timer(item: dict[str, Any], now: int, repeated: int = 0) -> TimerIdentity | None:
@@ -211,6 +209,7 @@ class TimerView(TypedDict):
     repeat: int | None
     action_token: NotRequired[str]
     delete_token: NotRequired[str]
+    toggle_unavailable_reason: NotRequired[Literal["recurring", "uncertain", "unsupported"]]
     edit_token: NotRequired[str]
     reschedule_allowed: NotRequired[bool]
     shift_minute_allowed: NotRequired[bool]

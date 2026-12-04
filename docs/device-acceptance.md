@@ -620,6 +620,12 @@ checks. The user-executed Bruno probes do not validate the Home Assistant
 workflow; test it separately with an explicitly approved, isolated timer and
 verify cleanup before production use.
 
+The local implementation also offers guarded toggling for eligible
+EPG-associated one-time timers. No receiver-side EPG toggle has been tested or
+reported; this profile remains unaccepted until a separately approved isolated
+Home Assistant-to-receiver test is completed. Recurring and other unsupported
+profiles remain unavailable.
+
 The manual form also supports creating disabled repeating timers with selected
 weekdays. Automated tests cover weekday masks, conflicting timers and
 uncertain results. The user's isolated receiver test established a Monday

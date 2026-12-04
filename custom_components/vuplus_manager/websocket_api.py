@@ -76,11 +76,20 @@ def websocket_timers_list(
         except ZoneInfoNotFoundError:
             zone = None
         for timer, item in zip(page, coordinator.data.timers[offset : offset + msg["limit"]], strict=True):
-            if can_manage and (identity := actionable_timer(item, now)) is not None:
-                key = _timer_key(identity)
-                if (counts[key] == 1 and key not in coordinator.uncertain_timer_operations
-                        and key[0] not in coordinator.uncertain_recurring_services):
-                    timer["action_token"] = _timer_action_token(coordinator, identity)
+            if can_manage:
+                identity = actionable_timer(item, now)
+                if identity is None:
+                    repeated = parse_integer(item.get("repeated"))
+                    timer["toggle_unavailable_reason"] = "recurring" if repeated else "unsupported"
+                else:
+                    key = _timer_key(identity)
+                    if (counts[key] != 1 or key in coordinator.uncertain_timer_operations
+                            or key[0] in coordinator.uncertain_recurring_services):
+                        timer["toggle_unavailable_reason"] = "uncertain"
+                    else:
+                        timer["action_token"] = _timer_action_token(
+                            coordinator, {**identity, "snapshot": _timer_snapshot(item)}
+                        )
             if can_manage and (delete_identity := deletable_timer(item, now)) is not None:
                 key = _timer_key(delete_identity)
                 if (counts[key] == 1 and key not in coordinator.uncertain_timer_operations
@@ -381,6 +390,22 @@ def _timer_key(identity: dict[str, Any]) -> tuple[str, int, int]:
 def _timer_action_token(coordinator: VuPlusCoordinator, identity: dict[str, Any]) -> str:
     payload = json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
     return hmac.new(coordinator.timer_action_secret, payload, hashlib.sha256).hexdigest()
+
+
+def _timer_snapshot(item: dict[str, Any]) -> str:
+    """Fingerprint every receiver field so toggle actions cannot use stale state."""
+    payload = json.dumps(item, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _timer_toggle_preserves_fields(before: dict[str, Any], after: dict[str, Any], disabled: int) -> bool:
+    """Allow only the expected status change and append-only receiver logs."""
+    if "state" not in before or "disabled" not in before:
+        return False
+    expected = before.copy()
+    expected["disabled"] = disabled
+    expected["state"] = 3 if disabled else 0
+    return _timer_preserves_fields(expected, after)
 
 
 def _edit_token_matches(
@@ -712,12 +737,21 @@ async def websocket_timer_manage(
             return
         now = int(dt_util.utcnow().timestamp())
         identify = deletable_timer if msg["action"] == "delete" else actionable_timer
-        identities = [identity for item in before if (identity := identify(item, now)) is not None
-                      and hmac.compare_digest(_timer_action_token(coordinator, identity), msg["token"])]
-        if len(identities) != 1:
+        matches = []
+        for item in before:
+            identity = identify(item, now)
+            if identity is None:
+                continue
+            token_identity = (
+                {**identity, "snapshot": _timer_snapshot(item)}
+                if msg["action"] == "toggle" else identity
+            )
+            if hmac.compare_digest(_timer_action_token(coordinator, token_identity), msg["token"]):
+                matches.append((item, identity))
+        if len(matches) != 1:
             connection.send_error(msg["id"], "timer_changed", "The timer changed or is not eligible.")
             return
-        identity = identities[0]
+        before_item, identity = matches[0]
         key = _timer_key(identity)
         if sum(_raw_timer_key(item) == key for item in before) != 1:
             connection.send_error(msg["id"], "timer_changed", "The timer identity is ambiguous.")
@@ -736,16 +770,27 @@ async def websocket_timer_manage(
             error = err
         await coordinator.async_refresh()
         after = [item for item in coordinator.data.timers if _raw_timer_key(item) == key] if coordinator.last_update_success else None
-        if isinstance(error, ApiError) and after is not None and len(after) == 1 and identify(after[0], int(dt_util.utcnow().timestamp())) == identity:
+        rejected_unchanged = (
+            after is not None and len(after) == 1
+            and identify(after[0], int(dt_util.utcnow().timestamp())) == identity
+            and (
+                msg["action"] == "delete"
+                or _timer_toggle_preserves_fields(before_item, after[0], identity["disabled"])
+            )
+        )
+        if isinstance(error, ApiError) and rejected_unchanged:
             coordinator.uncertain_timer_operations.discard(key)
             connection.send_error(msg["id"], "timer_rejected", str(error))
             return
         expected = {**identity, "disabled": 1 - identity["disabled"]}
-        verified = (
-            after is not None
-            and (not after if msg["action"] == "delete" else
-                 len(after) == 1 and actionable_timer(after[0], int(dt_util.utcnow().timestamp())) == expected)
-        )
+        if msg["action"] == "delete":
+            verified = after is not None and not after
+        else:
+            verified = (
+                after is not None and len(after) == 1
+                and actionable_timer(after[0], int(dt_util.utcnow().timestamp())) == expected
+                and _timer_toggle_preserves_fields(before_item, after[0], expected["disabled"])
+            )
         if error is not None or not verified:
             connection.send_error(msg["id"], "timer_uncertain", "Check the receiver before retrying.")
             return

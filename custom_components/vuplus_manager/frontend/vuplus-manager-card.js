@@ -748,6 +748,15 @@ class VuPlusManagerCard extends HTMLElement {
               this._itemDetails(item).append(button);
             }
           }
+          if (timer.toggle_unavailable_reason) {
+            const notice = document.createElement("p");
+            notice.className = "notice";
+            const reason = timer.toggle_unavailable_reason;
+            const message = reason === "recurring" ? "timerToggleRecurringUnavailable"
+              : reason === "uncertain" ? "timerToggleUncertainUnavailable" : "timerToggleUnsupportedUnavailable";
+            notice.textContent = this._t(message);
+            this._itemDetails(item).append(notice);
+          }
         }
         if (result.edit_available && !result.stale && timer.edit_token) {
           const label = document.createElement("label");

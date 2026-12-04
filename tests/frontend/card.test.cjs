@@ -1255,6 +1255,32 @@ test("card offers confirmed actions only for manageable fresh timers", async () 
   assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
 });
 
+test("card explains why a recurring timer cannot be toggled", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/timers/list")) return {
+        stale: false, management_available: true, total: 1,
+        timers: [{
+          title: "Recurring", service: "Station", begin: 100, end: 200, enabled: false, repeat: 1,
+          toggle_unavailable_reason: "recurring",
+        }],
+      };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
+  const row = nodes.get("timers").children[0];
+  assert.equal(row._detailsBody.children[0].textContent,
+    "Recurring timers cannot be enabled or disabled here.");
+});
+
 test("card offers guarded header deletion for an eligible EPG timer", async () => {
   let approved = false;
   const confirmations = [];

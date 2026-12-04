@@ -26,9 +26,10 @@ from a Vu+ receiver through its local OpenWebif interface.
 - Create EPG timers after an administrator explicitly enables the verified
   capability for this receiver. This is disabled by default.
 - With separate administrator opt-in, create disabled manual timers, including
-  optional weekday recurrence, enable
-  or disable eligible manual timers, and delete eligible manual or
-  EPG-associated future, non-repeating recording timers.
+  optional weekday recurrence, enable or disable eligible manual or
+  EPG-associated future, non-repeating recording timers, and delete eligible
+  manual or EPG-associated future, non-repeating recording timers. Repeating,
+  running, ambiguous and otherwise unverified profiles remain unavailable.
 - With a further separate opt-in, rename eligible idle timers matching the
   narrowly verified default profile or selected recurring and disabled VPS profiles.
 - With an additional default-off option, change the times of eligible
