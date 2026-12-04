@@ -758,6 +758,16 @@ class VuPlusManagerCard extends HTMLElement {
             this._itemDetails(item).append(notice);
           }
         }
+        if (result.edit_available && !result.stale && timer.edit_unavailable_reason) {
+          const notice = document.createElement("p");
+          notice.className = "notice";
+          const reason = timer.edit_unavailable_reason;
+          const message = reason === "running" ? "timerEditRunningUnavailable"
+            : reason === "recurrence" ? "timerEditRecurrenceUnavailable"
+              : reason === "uncertain" ? "timerEditUncertainUnavailable" : "timerEditProfileUnavailable";
+          notice.textContent = this._t(message);
+          this._itemDetails(item).append(notice);
+        }
         if (result.edit_available && !result.stale && timer.edit_token) {
           const label = document.createElement("label");
           label.textContent = this._t(timer.rename_ascii_only ? "timerRenameNameAscii" : "timerRenameName");
@@ -772,7 +782,13 @@ class VuPlusManagerCard extends HTMLElement {
           button.disabled = this._timerBusy;
           button.addEventListener("click", () => this._renameTimer(timer.edit_token, timer.title, input.value, timer.rename_ascii_only));
           this._itemDetails(item).append(label, button);
-          if (result.reschedule_available && timer.reschedule_allowed !== false && (timer.enabled === true || timer.enabled === false) && timer.begin % 60 === 0 && timer.end % 60 === 0) {
+          if (result.reschedule_available && timer.reschedule_unavailable_reason) {
+            const notice = document.createElement("p");
+            notice.className = "notice";
+            notice.textContent = this._t("timerRescheduleOneMinuteOnly");
+            this._itemDetails(item).append(notice);
+          }
+          if (result.reschedule_available && timer.reschedule_allowed === true && (timer.enabled === true || timer.enabled === false) && timer.begin % 60 === 0 && timer.end % 60 === 0) {
             const beginLabel = document.createElement("label");
             beginLabel.textContent = this._t("manualBegin");
             const begin = document.createElement("input");

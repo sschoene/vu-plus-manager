@@ -25,7 +25,7 @@ from .recordings import (
     recording_directory,
     resolve_recording_bookmark,
 )
-from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, valid_timer_edit_name, verified_minute_shift
+from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, timer_edit_unavailable_reason, valid_timer_edit_name, verified_minute_shift
 from .websocket_autotimer import websocket_autotimer_list, websocket_autotimer_manage
 from .websocket_recordings import action_enabled, load_recordings, recording_views, websocket_recording_manage
 
@@ -95,23 +95,30 @@ def websocket_timers_list(
                 if (counts[key] == 1 and key not in coordinator.uncertain_timer_operations
                         and key[0] not in coordinator.uncertain_recurring_services):
                     timer["delete_token"] = _timer_action_token(coordinator, delete_identity)
-            if can_edit and (edit_identity := editable_timer(item, now)) is not None:
-                key = _timer_key(edit_identity)
-                if (counts[key] == 1 and key not in coordinator.uncertain_timer_operations
-                        and key[0] not in coordinator.uncertain_recurring_services
-                        and (not edit_identity.get("repeated") or (
-                            not any(other[0] == key[0] for other in coordinator.uncertain_timer_operations)
-                            and not any(service == key[0] for service, _ in coordinator.uncertain_timer_creations)
-                        ))):
-                    timer["edit_token"] = _timer_action_token(coordinator, edit_identity)
-                    timer["reschedule_allowed"] = "repeated" not in edit_identity
-                    timer["rename_ascii_only"] = "repeated" in edit_identity
-                    if (zone is not None and verified_minute_shift(item, edit_identity, zone)
-                            and all(other is not None and other[2] > other[1]
-                                    and (other[0] != key[0] or other == key) for other in raw_keys)
-                            and not any(other[0] == key[0] for other in coordinator.uncertain_timer_operations)
-                            and not any(service == key[0] for service, _ in coordinator.uncertain_timer_creations)):
-                        timer["shift_minute_allowed"] = True
+            if can_edit:
+                edit_identity = editable_timer(item, now)
+                if edit_identity is None:
+                    timer["edit_unavailable_reason"] = timer_edit_unavailable_reason(item)
+                else:
+                    key = _timer_key(edit_identity)
+                    if (counts[key] == 1 and key not in coordinator.uncertain_timer_operations
+                            and key[0] not in coordinator.uncertain_recurring_services
+                            and (not edit_identity.get("repeated") or (
+                                not any(other[0] == key[0] for other in coordinator.uncertain_timer_operations)
+                                and not any(service == key[0] for service, _ in coordinator.uncertain_timer_creations)
+                            ))):
+                        timer["edit_token"] = _timer_action_token(coordinator, edit_identity)
+                        timer["reschedule_allowed"] = False
+                        timer["reschedule_unavailable_reason"] = "one_minute_only"
+                        timer["rename_ascii_only"] = "repeated" in edit_identity
+                        if (zone is not None and verified_minute_shift(item, edit_identity, zone)
+                                and all(other is not None and other[2] > other[1]
+                                        and (other[0] != key[0] or other == key) for other in raw_keys)
+                                and not any(other[0] == key[0] for other in coordinator.uncertain_timer_operations)
+                                and not any(service == key[0] for service, _ in coordinator.uncertain_timer_creations)):
+                            timer["shift_minute_allowed"] = True
+                    else:
+                        timer["edit_unavailable_reason"] = "uncertain"
     connection.send_result(msg["id"], {
         "timers": page,
         "total": len(timers),
@@ -635,11 +642,11 @@ async def websocket_timer_reschedule(
             connection.send_error(msg["id"], "timer_changed", "The timer identity is ambiguous.")
             return
         original = deepcopy(next(item for item in before if _raw_timer_key(item) == old_key))
-        if extended and (
+        if (
             begin != identity["begin"] + 60 or end != identity["end"] + 60
             or not verified_minute_shift(original, identity, zone)
         ):
-            connection.send_error(msg["id"], "timer_unavailable", "Only the verified one-minute shift is available for this timer profile.")
+            connection.send_error(msg["id"], "timer_unavailable", "Only the verified one-minute forward shift is available.")
             return
         if ("duration" in original
                 and (type(original["duration"]) is not int
@@ -696,7 +703,7 @@ async def websocket_timer_reschedule(
         if (error is not None or old_matches is None or old_matches or new_matches is None
                 or len(new_matches) != 1
                 or actual != expected
-                or (extended and not _minute_shift_preserves_derived(original, new_matches[0], begin, end, zone))
+                or not _minute_shift_preserves_derived(original, new_matches[0], begin, end, zone)
                 or not _timer_preserves_fields(original, new_matches[0], times=(begin, end))):
             connection.send_error(msg["id"], "timer_uncertain", "The timer may have changed. Check the receiver before retrying.")
             return

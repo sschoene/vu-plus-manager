@@ -1281,6 +1281,57 @@ test("card explains why a recurring timer cannot be toggled", async () => {
     "Recurring timers cannot be enabled or disabled here.");
 });
 
+test("card explains why an unverified edit profile is unavailable", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/timers/list")) return {
+        stale: false, edit_available: true, total: 1,
+        timers: [{
+          title: "Unknown profile", service: "Station", begin: 100, end: 200, enabled: false, repeat: 2,
+          edit_unavailable_reason: "recurrence",
+        }],
+      };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const row = nodes.get("timers").children[0];
+  assert.equal(descendants(row, (child) => child.textContent === "Rename").length, 0);
+  assert.equal(row._detailsBody.children[0].textContent,
+    "This recurrence pattern has not been verified for editing.");
+});
+
+test("card explains an ambiguous or unresolved timer edit", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/timers/list")) return {
+        stale: false, edit_available: true, total: 1,
+        timers: [{
+          title: "Ambiguous timer", service: "Station", begin: 100, end: 200, enabled: false, repeat: 0,
+          edit_unavailable_reason: "uncertain",
+        }],
+      };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const row = nodes.get("timers").children[0];
+  assert.equal(row._detailsBody.children[0].textContent,
+    "This timer is ambiguous or has an unresolved edit result. Check the receiver.");
+});
+
 test("card offers guarded header deletion for an eligible EPG timer", async () => {
   let approved = false;
   const confirmations = [];
@@ -1384,7 +1435,7 @@ test("card offers rename only for fresh eligible timers and requires confirmatio
   }
 });
 
-test("card changes disabled or enabled timer times in the Home Assistant time zone", async () => {
+test("card offers only the verified one-minute timer shift in the Home Assistant time zone", async () => {
   let confirmed = false;
   const { card, nodes } = loadCard({ confirm() { return confirmed; } });
   const calls = [];
@@ -1399,7 +1450,11 @@ test("card changes disabled or enabled timer times in the Home Assistant time zo
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/timers/list")) return {
         stale: false, edit_available: true, reschedule_available: true, total: 1,
-        timers: [{ title: "Test", service: "Station", begin: 4102444800, end: 4102448400, enabled, repeat: 0, edit_token: "edit-token" }],
+        timers: [{
+          title: "Test", service: "Station", begin: 4102444800, end: 4102448400, enabled, repeat: 0,
+          edit_token: "edit-token", reschedule_allowed: false,
+          reschedule_unavailable_reason: "one_minute_only", shift_minute_allowed: true,
+        }],
       };
       return {};
     },
@@ -1407,25 +1462,23 @@ test("card changes disabled or enabled timer times in the Home Assistant time zo
   await new Promise((resolve) => setImmediate(resolve));
   const item = nodes.get("timers").children[0];
   const inputs = descendants(item, (node) => node.type === "datetime-local");
-  assert.deepEqual(inputs.map((node) => node.value), ["2100-01-01T01:00", "2100-01-01T02:00"]);
-  const button = descendants(item, (child) => child.textContent === "Change times")[0];
-  inputs[0].value = "2100-01-01T01:01";
+  assert.equal(inputs.length, 0);
+  assert.equal(descendants(item, (child) => child.textContent === "Only a verified one-minute forward shift is available for this profile.").length, 1);
+  const button = descendants(item, (child) => child.textContent === "Shift one minute later")[0];
   await button.listeners.click();
   assert.equal(calls.some((call) => call.type.endsWith("/timer/reschedule")), false);
   confirmed = true;
   await button.listeners.click();
   const request = calls.find((call) => call.type.endsWith("/timer/reschedule"));
   assert.equal(request.begin, "2100-01-01T01:01");
-  assert.equal(request.end, "2100-01-01T02:00");
+  assert.equal(request.end, "2100-01-01T02:01");
   assert.equal(request.token, "edit-token");
   assert.equal(request.confirm, true);
   enabled = true;
   await card._loadTimers(0);
-  const activeInputs = descendants(nodes.get("timers"), (node) => node.type === "datetime-local");
-  activeInputs[0].value = "2100-01-01T01:02";
-  await descendants(nodes.get("timers"), (child) => child.textContent === "Change times")[0].listeners.click();
+  await descendants(nodes.get("timers"), (child) => child.textContent === "Shift one minute later")[0].listeners.click();
   const activeRequest = calls.filter((call) => call.type.endsWith("/timer/reschedule")).at(-1);
-  assert.equal(activeRequest.begin, "2100-01-01T01:02");
+  assert.equal(activeRequest.begin, "2100-01-01T01:01");
 });
 
 test("card limits extended profiles to ASCII rename without time controls", async () => {

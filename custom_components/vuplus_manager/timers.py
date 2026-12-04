@@ -102,7 +102,7 @@ def valid_timer_edit_name(name: str) -> bool:
 
 
 def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | None:
-    """Accept only the idle timer profiles observed in isolated edit probes."""
+    """Accept only complete timer profiles observed in isolated edit probes."""
     repeated = 0 if item.get("repeated") is False else parse_integer(item.get("repeated"))
     if repeated is None or repeated not in (0, 1, 5):
         return None
@@ -121,8 +121,8 @@ def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | No
         or (repeated == 5 and identity["disabled"] != 1)
         or (vps_verified and (identity["disabled"] != 1 or repeated != 0))
         or not (vps_default or vps_verified)
-        or (extended and item.keys() != _OBSERVED_TIMER_FIELDS)
-        or (extended and (
+        or item.keys() != _OBSERVED_TIMER_FIELDS
+        or (
             not isinstance(item.get("descriptionextended"), str)
             or type(item.get("duration")) is not int
             or item["duration"] != identity["end"] - identity["begin"]
@@ -133,13 +133,14 @@ def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | No
             or type(item.get("firsttryprepare")) is not bool
             or type(item.get("backoff")) is not int
             or not isinstance(item.get("logentries"), list)
-            or len(item["logentries"]) > 256
+            or (extended and len(item["logentries"]) > 256)
             or type(item.get("toggledisabled")) is not int
             or not isinstance(item.get("toggledisabledimg"), str)
-        ))
+        )
         or not isinstance(description, str) or len(description) > 2000
         or not description.isascii() or (description and not description.isprintable())
         or eit is None or eit < 0
+        or (eit != 0 and identity["disabled"] != 0)
         or item.get("tags") != "" or item.get("dirname") != "None"
         or parse_integer(item.get("afterevent")) != 3
         or parse_integer(item.get("vpsplugin_time")) != -1
@@ -163,6 +164,16 @@ def editable_timer(item: dict[str, Any], now: int) -> EditableTimerIdentity | No
     return result
 
 
+def timer_edit_unavailable_reason(item: dict[str, Any]) -> Literal["running", "recurrence", "unverified_profile"]:
+    """Classify why an unsupported timer must not expose edit controls."""
+    if parse_integer(item.get("state")) == 2:
+        return "running"
+    repeated = 0 if item.get("repeated") is False else parse_integer(item.get("repeated"))
+    if repeated not in (0, 1, 5):
+        return "recurrence"
+    return "unverified_profile"
+
+
 def local_timer_timestamp(value: str, zone: ZoneInfo) -> int:
     """Convert an unambiguous HA-local minute to Unix seconds."""
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", value):
@@ -179,8 +190,8 @@ def local_timer_timestamp(value: str, zone: ZoneInfo) -> int:
 
 
 def verified_minute_shift(item: dict[str, Any], identity: EditableTimerIdentity, zone: ZoneInfo) -> bool:
-    """Check that the observed one-minute shift is unambiguous in HA local time."""
-    if "repeated" not in identity or identity["begin"] % 60 or identity["end"] % 60:
+    """Check that the observed one-minute shift is safe in HA local time."""
+    if identity["begin"] % 60 or identity["end"] % 60:
         return False
     try:
         for field, timestamp in (("realbegin", identity["begin"]), ("realend", identity["end"])):
@@ -192,7 +203,7 @@ def verified_minute_shift(item: dict[str, Any], identity: EditableTimerIdentity,
                     or local_timer_timestamp(before.strftime("%Y-%m-%dT%H:%M"), zone) != timestamp
                     or local_timer_timestamp(after.strftime("%Y-%m-%dT%H:%M"), zone) != timestamp + 60):
                 return False
-        repeated = identity["repeated"]
+        repeated = identity.get("repeated", 0)
         return not repeated or bool(repeated & (1 << datetime.fromtimestamp(identity["begin"], zone).weekday()))
     except (ValueError, OverflowError, OSError):
         return False
@@ -211,7 +222,11 @@ class TimerView(TypedDict):
     delete_token: NotRequired[str]
     toggle_unavailable_reason: NotRequired[Literal["recurring", "uncertain", "unsupported"]]
     edit_token: NotRequired[str]
+    edit_unavailable_reason: NotRequired[
+        Literal["running", "recurrence", "uncertain", "unverified_profile"]
+    ]
     reschedule_allowed: NotRequired[bool]
+    reschedule_unavailable_reason: NotRequired[Literal["one_minute_only"]]
     shift_minute_allowed: NotRequired[bool]
     rename_ascii_only: NotRequired[bool]
 

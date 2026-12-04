@@ -109,7 +109,7 @@ action token before offering a mutation.
 
 | Command | Parameters | Result and restrictions |
 |---|---|---|
-| `timers/list` | Optional `offset`, `limit` | `timers`, `total`, `offset`, `stale`, `last_success`, `management_available`, `edit_available`, `reschedule_available`. An eligible timer has an opaque `action_token`; unsupported profiles can have `toggle_unavailable_reason` (`recurring`, `uncertain` or `unsupported`). |
+| `timers/list` | Optional `offset`, `limit` | `timers`, `total`, `offset`, `stale`, `last_success`, `management_available`, `edit_available`, `reschedule_available`. Per-timer edit fields include `edit_token` or `edit_unavailable_reason`; one-minute shifts use `shift_minute_allowed` and `reschedule_unavailable_reason`. |
 | `timer/create` | **R** `query`, `sref`, `event_id`, `begin_timestamp`, `end_timestamp`, `confirm` | `{"outcome":"created","message":"..."}`. Event must still be uniquely found by the supplied search and not have an existing or uncertain timer. Requires EPG timer creation opt-in. |
 | `timer/manual_create` | **R** `bouquet`, `sref`, `name`, `begin`, `end`, `confirm`; optional `repeated` | `{"outcome":"created_disabled"}`. Requires timer management opt-in and a currently listed TV service. |
 | `timer/manage` | **R** `action`: `"toggle"` or `"delete"`; `token`, `confirm` | `{"outcome":"toggled"}` or `{"outcome":"deleted"}`. Requires timer management opt-in. Toggle is limited to uniquely identified future, idle, non-repeating recording timers, including EPG-associated timers; the full timer snapshot and all non-status fields are rechecked before and after the write. |
@@ -133,22 +133,24 @@ options, freshness and eligibility it may also contain `action_token`,
 `delete_token` and/or `edit_token`. Use the token corresponding to the
 requested action; availability flags alone do not guarantee that any given
 timer is eligible. `action_token` is for toggle, `delete_token` for delete,
-and `edit_token` for rename. `reschedule_allowed` indicates whether that timer
-can also be rescheduled, subject to the global flag and minute alignment.
-The entire snapshot is validated and checked for duplicate identities even
+and `edit_token` for rename. `reschedule_allowed` is false: arbitrary time
+changes are unavailable. Eligible profiles may instead have
+`shift_minute_allowed: true`, which permits shifting both timestamps forward
+by exactly 60 seconds under the separate global option and fresh pre-write
+checks. The entire snapshot is validated and checked for duplicate identities even
 when action tokens are calculated only for the requested page.
-For selected extended profiles, `shift_minute_allowed` instead permits only
-shifting both timestamps forward by exactly 60 seconds, subject to the global
-flag and a fresh pre-write check.
 `rename_ascii_only` indicates the stricter naming rule for extended profiles.
+`edit_unavailable_reason` is `running`, `recurrence`, `uncertain` or
+`unverified_profile`. `reschedule_unavailable_reason: "one_minute_only"`
+explains that no general time editor is available.
 
 Toggle and delete are limited to future, idle, non-repeating recording timers.
 Toggle is limited to eligible manual timers; delete also supports eligible
 EPG-associated timers. Rename additionally supports the selected repeating
 and disabled VPS profiles described in the README, with exactly 35 observed
-fields and at most 256 log entries. General rescheduling remains limited to the
-non-repeating default profile. A one-minute forward shift is available for
-those selected extended profiles only with minute-aligned times, no other
+fields and at most 256 log entries. General rescheduling is unavailable for
+all profiles. The one-minute forward shift is available only for verified
+eligible profiles, with minute-aligned times, no other
 timer on the service, matching receiver and HA display times, an eligible
 weekday for recurrence and unambiguous local times without date or offset
 transitions at the endpoints. These conditions are rechecked before writing.
@@ -159,10 +161,9 @@ must match it except for up to 256 appended log entries. Request a new list
 and review it before retrying if the snapshot changed.
 For renames, the post-write check compares all returned fields against the
 fresh pre-write object, except the requested name and append-only logs.
-For time changes, it also compares the other returned fields and verifies
-duration if supplied. For extended one-minute shifts, it additionally checks
-display times, preparation time and the observed next-activation behavior.
-For general time changes, exact derived values are not all verified.
+For time changes, it also compares the other returned fields, verifies
+duration if supplied, and checks the observed display, preparation and
+next-activation changes. Only the exact one-minute shift is implemented.
 
 ## Recordings
 

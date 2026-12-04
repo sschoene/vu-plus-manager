@@ -25,17 +25,17 @@ MANUAL = {
     "state": 3, "repeated": 0, "cancelled": False, "eit": 0, "justplay": 0,
 }
 EDITABLE = {
-    **MANUAL, "eit": 15142, "description": "Test description", "tags": "",
+    **MANUAL, "eit": 0, "description": "Test description", "tags": "",
     "dirname": "None", "afterevent": 3, "vpsplugin_enabled": False,
     "vpsplugin_overwrite": False, "vpsplugin_time": -1, "autoadjust": 0,
     "always_zap": -1, "dontsave": 0, "allow_duplicate": 1, "asrefs": "",
-    "filename": None,
-}
-FULL_EDITABLE = {
-    **EDITABLE, "descriptionextended": "", "duration": 3600,
+    "filename": None, "descriptionextended": "", "duration": 3600,
     "realbegin": "01.01.2100 00:00", "realend": "01.01.2100 01:00",
     "startprepare": 4102444770, "nextactivation": None, "firsttryprepare": False,
     "backoff": 0, "logentries": [], "toggledisabled": 0, "toggledisabledimg": "",
+}
+FULL_EDITABLE = {
+    **EDITABLE,
 }
 TIMER = {
     "serviceref": "service:", "eit": 42, "disabled": 0,
@@ -381,13 +381,17 @@ async def test_default_edit_rechecks_complete_snapshot(hass, hass_ws_client, ope
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
                             options={"enable_timer_edit": True, "enable_timer_reschedule": True})
     entry.add_to_hass(hass)
-    timer = {**FULL_EDITABLE, "receiver_field": {"value": 1}, "logentries": [["original"]]}
+    timer = {**FULL_EDITABLE, "logentries": [["original"]]}
 
     async def rename(_identity, name):
         timer["name"] = name
 
     async def reschedule(_identity, begin, end):
-        timer.update(begin=begin, end=end, duration=end - begin)
+        timer.update(
+            begin=begin, end=end, duration=end - begin,
+            realbegin="01.01.2100 00:01", realend="01.01.2100 01:01",
+            startprepare=4102444830,
+        )
 
     with (
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
@@ -405,9 +409,9 @@ async def test_default_edit_rechecks_complete_snapshot(hass, hass_ws_client, ope
         elif change == "added":
             timer["new_field"] = True
         elif change == "removed":
-            del timer["receiver_field"]
+            del timer["descriptionextended"]
         elif change == "nested":
-            timer["receiver_field"]["value"] = True
+            timer["logentries"][0][0] = "changed"
         elif change == "log_replaced":
             timer["logentries"] = [["changed"]]
         else:
@@ -531,6 +535,7 @@ async def test_recurring_rename_uncertainty_blocks_service_writes(hass, hass_ws_
         await ws.send_json_auto_id(listing.copy())
         items = (await ws.receive_json())["result"]["timers"]
         assert "edit_token" not in items[0]
+        assert items[0]["edit_unavailable_reason"] == "uncertain"
         assert "action_token" not in items[1]
         write.assert_awaited_once()
         manage.assert_not_awaited()
@@ -645,7 +650,10 @@ async def test_reschedule_timer_checks_and_verifies_times(hass, hass_ws_client, 
         assert identity["description"] == "Test description"
         assert identity["disabled"] == disabled
         assert identity["name"] == name
-        timers[0].update(begin=begin, end=end)
+        timers[0].update(
+            begin=begin, end=end, realbegin="01.01.2100 00:01",
+            realend="01.01.2100 01:01", startprepare=identity["begin"] - 30 + 60,
+        )
         return "OK"
 
     with (
@@ -672,6 +680,8 @@ async def test_reschedule_timer_checks_and_verifies_times(hass, hass_ws_client, 
         await ws.send_json_auto_id(request.copy())
         assert (await ws.receive_json())["error"]["code"] == "timer_changed"
         timers[0]["description"] = "Test description"
+        await ws.send_json_auto_id({**request, "begin": "2100-01-01T00:02", "end": "2100-01-01T01:02"})
+        assert (await ws.receive_json())["error"]["code"] == "timer_unavailable"
         timers.append({**MANUAL, "begin": EDITABLE["begin"] + 60, "end": EDITABLE["end"] + 60})
         await ws.send_json_auto_id(request.copy())
         assert (await ws.receive_json())["error"]["code"] == "timer_exists"
@@ -695,7 +705,11 @@ async def test_reschedule_unexpected_preserved_field_blocks_retry(hass, hass_ws_
     timers = [{**EDITABLE, "disabled": disabled, "state": state, "name": "Großer Preis"}]
 
     async def reschedule(identity, begin, end):
-        timers[0].update(begin=begin, end=end, description="Unexpected")
+        timers[0].update(
+            begin=begin, end=end, realbegin="01.01.2100 00:01",
+            realend="01.01.2100 01:01", startprepare=identity["begin"] + 30,
+            description="Unexpected",
+        )
 
     with (
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
@@ -721,6 +735,55 @@ async def test_reschedule_unexpected_preserved_field_blocks_retry(hass, hass_ws_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("timer", "editable"), [
+    ({**FULL_EDITABLE, "eit": 42, "disabled": 0, "state": 0}, True),
+    ({**FULL_EDITABLE, "eit": 42}, False),
+])
+async def test_epg_edit_requires_observed_enabled_profile(hass, hass_ws_client, timer, editable):
+    """Keep disabled EPG edits unavailable until that profile is verified."""
+    await hass.config.async_set_time_zone("UTC")
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_edit": True, "enable_timer_reschedule": True})
+    entry.add_to_hass(hass)
+    with patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+               return_value=ReceiverData((timer,), ())):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        view = (await ws.receive_json())["result"]["timers"][0]
+        assert ("edit_token" in view) is editable
+        if editable:
+            assert view["reschedule_allowed"] is False
+            assert view["reschedule_unavailable_reason"] == "one_minute_only"
+            assert view["shift_minute_allowed"] is True
+        else:
+            assert view["edit_unavailable_reason"] == "unverified_profile"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("change", "reason"), [
+    ({"state": 2, "disabled": 0}, "running"),
+    ({"repeated": 2}, "recurrence"),
+    ({"tags": "non-default"}, "unverified_profile"),
+])
+async def test_unverified_edit_profiles_explain_unavailability(hass, hass_ws_client, change, reason):
+    """Expose a concise explanation instead of silently hiding unsupported edits."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_edit": True})
+    entry.add_to_hass(hass)
+    with patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+               return_value=ReceiverData(({**FULL_EDITABLE, **change},), ())):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        view = (await ws.receive_json())["result"]["timers"][0]
+        assert "edit_token" not in view
+        assert view["edit_unavailable_reason"] == reason
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("change", [
     "extended", "nested", "removed", "added", "log_truncated",
     "bad_duration", "bad_derived_type", "derived",
@@ -731,19 +794,18 @@ async def test_reschedule_reconciles_non_timing_fields(hass, hass_ws_client, cha
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
                             options={"enable_timer_edit": True, "enable_timer_reschedule": True})
     entry.add_to_hass(hass)
-    timers = [{**EDITABLE, "descriptionextended": "Original", "receiver_field": {"value": 1},
-               "logentries": [["old"]], "realbegin": "before", "realend": "before",
-               "startprepare": 4102444770, "nextactivation": None, "duration": 3600}]
+    timers = [{**EDITABLE, "logentries": [["old"]]}]
 
     async def reschedule(_identity, begin, end):
-        timers[0].update(begin=begin, end=end, realbegin="after", realend="after",
-                         startprepare=4102444830, duration=end - begin)
+        timers[0].update(begin=begin, end=end, realbegin="01.01.2100 00:01",
+                         realend="01.01.2100 01:01", startprepare=4102444830,
+                         duration=end - begin)
         if change == "extended":
             timers[0]["descriptionextended"] = "Unexpected"
         elif change == "nested":
-            timers[0]["receiver_field"]["value"] = 2
+            timers[0]["logentries"][0][0] = "changed"
         elif change == "removed":
-            del timers[0]["receiver_field"]
+            del timers[0]["descriptionextended"]
         elif change == "added":
             timers[0]["new_field"] = True
         elif change == "log_truncated":
@@ -788,7 +850,7 @@ async def test_reschedule_reconciles_non_timing_fields(hass, hass_ws_client, cha
     ({}, "2100-01-01T00:00", "2100-01-01T01:00", "invalid_time"),
     ({}, "2100-01-01T01:00", "2100-01-01T00:00", "invalid_time"),
     ({"begin": 4102444801}, "2100-01-01T00:01", "2100-01-01T01:01", "timer_changed"),
-    ({"duration": 12}, "2100-01-01T00:01", "2100-01-01T01:01", "timer_check_failed"),
+    ({"duration": 12}, "2100-01-01T00:01", "2100-01-01T01:01", "timer_changed"),
 ])
 async def test_reschedule_rejects_unverified_or_invalid_changes(hass, hass_ws_client, timer_change, begin, end, expected):
     """Reject no-op, invalid and sub-minute original intervals."""
@@ -808,7 +870,13 @@ async def test_reschedule_rejects_unverified_or_invalid_changes(hass, hass_ws_cl
         assert await hass.config_entries.async_setup(entry.entry_id)
         ws = await hass_ws_client()
         await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
-        token = (await ws.receive_json())["result"]["timers"][0]["edit_token"]
+        timer_view = (await ws.receive_json())["result"]["timers"][0]
+        token = timer_view.get("edit_token")
+        if token is None:
+            assert expected == "timer_changed"
+            write.assert_not_awaited()
+            assert await hass.config_entries.async_unload(entry.entry_id)
+            return
         await ws.send_json_auto_id({"type": f"{DOMAIN}/timer/reschedule", "entry_id": entry.entry_id,
                                     "token": token, "begin": begin, "end": end, "confirm": True})
         assert (await ws.receive_json())["error"]["code"] == expected
@@ -953,19 +1021,18 @@ async def test_rename_reconciles_all_returned_fields(hass, hass_ws_client, chang
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
                             options={"enable_timer_edit": True})
     entry.add_to_hass(hass)
-    timers = [{**EDITABLE, "descriptionextended": "Original", "receiver_field": {"value": 1},
-               "logentries": [["old"]]}]
+    timers = [{**EDITABLE, "logentries": [["old"]]}]
 
     async def rename(_identity, name):
         timers[0]["name"] = name
         if change == "extended":
             timers[0]["descriptionextended"] = "Unexpected"
         elif change == "nested":
-            timers[0]["receiver_field"]["value"] = 2
+            timers[0]["logentries"][0][0] = "changed"
         elif change == "type_changed":
-            timers[0]["receiver_field"]["value"] = True
+            timers[0]["descriptionextended"] = True
         elif change == "removed":
-            del timers[0]["receiver_field"]
+            del timers[0]["descriptionextended"]
         elif change == "added":
             timers[0]["new_field"] = True
         elif change == "log_truncated":
@@ -1000,7 +1067,7 @@ async def test_rename_reconciles_all_returned_fields(hass, hass_ws_client, chang
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("change", [
-    {"disabled": 0, "state": 2}, {"disabled": 1, "state": 0}, {"repeated": 1}, {"tags": "tag"}, {"dirname": "/custom"},
+    {"disabled": 0, "state": 2}, {"disabled": 1, "state": 0}, {"tags": "tag"}, {"dirname": "/custom"},
     {"vpsplugin_enabled": True}, {"vpsplugin_overwrite": True},
     {"description": "Umlaut \N{LATIN SMALL LETTER A WITH DIAERESIS}"}, {"autoadjust": 1},
     {"name": "Unverified \N{LATIN SMALL LETTER E WITH ACUTE}"},

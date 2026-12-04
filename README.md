@@ -221,29 +221,24 @@ not yet been tested on the receiver.
 ### Enable timer time changes
 
 Time changes require both the timer editing option and the separate,
-default-off time-change option. Enable them only after testing an isolated
-timer on this receiver. General time changes are limited to enabled or disabled,
-future, non-repeating default-profile timers whose existing timestamps are on whole
-minutes. For the selected recurring and disabled VPS profiles above, only a
-one-minute forward shift of both start and end is available. That shift
-requires no other timer on the same service, matching receiver and Home
-Assistant display times, an eligible weekday for recurring timers, and no
-local date or daylight-saving transition at either endpoint. Inputs use the
-Home Assistant time zone; ambiguous and nonexistent
-local times are rejected. The integration checks the current timer list and
-same-channel conflicts, preserves the observed fields, and verifies the new
-identity. After the write it also compares the other returned fields and
-verifies duration when supplied; for the one-minute shift it also checks the
-observed derived display and scheduling changes. For general time changes,
-derived timing fields can change and their
-exact values are not all verified. Other-channel conflicts remain dependent
-on the receiver. Future recurring occurrences around daylight-saving
-transitions are not verified. On any write error or unexpected result, check the receiver
-before retrying; the
-in-memory retry block does not survive a reload or restart. Isolated receiver
-probes demonstrated one-minute shifts for disabled manual, enabled manual and
-enabled EPG timers; the Home Assistant workflow and other profiles still
-require device acceptance.
+default-off time-change option. Only an exact one-minute forward shift of
+both start and end is implemented; arbitrary time changes are unavailable.
+The shift is offered only for the eligible profiles listed above when the
+receiver and Home Assistant display times match, both timestamps are
+minute-aligned, no other timer exists on that service, a recurring timer's
+start date is an enabled weekday, and neither endpoint crosses a local date
+or daylight-saving transition. Inputs use the Home Assistant time zone;
+ambiguous and nonexistent local times are rejected. The integration checks
+the current timer list, same-service conflicts, the full observed profile and
+the new identity. It compares all other returned fields, verifies duration
+when supplied, and checks the observed derived display and scheduling
+changes. Other-service tuner conflicts remain receiver-dependent, and future
+recurring occurrences around daylight-saving transitions are not verified.
+Isolated receiver probes demonstrated one-minute shifts for disabled manual,
+enabled manual and enabled EPG timers; the Home Assistant workflow and other
+profiles still require device acceptance. On any write error or unexpected
+result, check the receiver before retrying; the in-memory retry block does
+not survive a reload or restart.
 
 ### AutoTimer rules
 
