@@ -116,7 +116,7 @@ export class AutoTimerPanel {
       save.textContent = card._t("autoSave");
       save.addEventListener("click", () => this.manage({ action: "edit", token: rule.token, name: name.value.trim(), match: match.value.trim() }));
       const remove = document.createElement("button");
-      remove.textContent = card._t("timerManageDelete");
+      card._layout.appendDeleteIcon(remove, card._t("timerManageDelete"));
       remove.addEventListener("click", () => this.manage({ action: "delete", token: rule.token }, rule.name));
       remove.className = "danger";
       if (!rule.has_other_settings) body.append(name, match, save);

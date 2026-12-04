@@ -737,10 +737,12 @@ class VuPlusManagerCard extends HTMLElement {
             if (!token) continue;
             const button = document.createElement("button");
             button.type = "button";
-            button.textContent = action === "delete" ? this._t("timerManageDelete")
+            const label = action === "delete" ? this._t("timerManageDelete")
               : timer.enabled ? this._t("timerManageDisable") : this._t("timerManageEnable");
+            if (action === "delete") this._layout.appendDeleteIcon(button, label);
+            else button.textContent = label;
             button.disabled = this._timerBusy;
-            button.addEventListener("click", () => this._manageTimer(action, token, timer.title, button.textContent));
+            button.addEventListener("click", () => this._manageTimer(action, token, timer.title, label));
             if (action === "delete") {
               button.className = "danger";
               this._itemHeaderActions(item).append(button);
@@ -1026,7 +1028,10 @@ class VuPlusManagerCard extends HTMLElement {
         if (!result.stale && recording.action_token && ["delete", "stop_delete"].includes(recording.action)) {
           const button = document.createElement("button");
           button.type = "button";
-          button.textContent = this._t(recording.action === "delete" ? "recordingDelete" : "recordingStopDelete");
+          this._layout.appendDeleteIcon(
+            button,
+            this._t(recording.action === "delete" ? "recordingDelete" : "recordingStopDelete"),
+          );
           button.disabled = Boolean(this._recordingActionBusy);
           button.className = "danger";
           const folderId = this._node("recording-folder").value;

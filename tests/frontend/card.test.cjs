@@ -62,6 +62,19 @@ function descendants(node, predicate) {
   ]);
 }
 
+/** Read visible text from fake DOM nodes, including nested button labels. */
+function visibleText(node) {
+  return node.children.length ? node.children.map(visibleText).join("") : node.textContent;
+}
+
+/** Verify a delete control has a decorative SVG trash icon. */
+function assertDeleteIcon(button) {
+  const icon = button.children.find((child) => child.tagName === "svg");
+  assert.ok(icon);
+  assert.equal(icon["aria-hidden"], "true");
+  assert.equal(icon.children[0].tagName, "path");
+}
+
 /** Load the real card class into an isolated fake DOM. */
 function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   const nodes = new Map();
@@ -108,7 +121,10 @@ function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(name, component) { registry.set(name, component); if (name === "vuplus-manager-card") Card = component; } },
-    document: { createElement(tagName) { const Constructor = registry.get(tagName); return Constructor ? new Constructor() : new Element(tagName); } },
+    document: {
+      createElement(tagName) { const Constructor = registry.get(tagName); return Constructor ? new Constructor() : new Element(tagName); },
+      createElementNS(_namespace, tagName) { return new Element(tagName); },
+    },
     CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     Intl: intl,
     Date,
@@ -673,7 +689,8 @@ test("recording actions confirm destructive scope and never send receiver paths"
   assert.ok(header);
   const button = header.children[0];
   assert.equal(row._detailsBody, undefined);
-  assert.equal(button.textContent, "Stop and delete");
+  assert.equal(visibleText(button), "Stop and delete");
+  assertDeleteIcon(button);
   await button.listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/recordings/manage")).length, 0);
   approved = true;
@@ -742,7 +759,8 @@ test("finished recording deletion stays in the header and retains its distinct c
   const row = nodes.get("recordings").children[0];
   const header = row.children.find((child) => child.className === "item-header-actions");
   const button = header.children[0];
-  assert.equal(button.textContent, "Delete recording");
+  assert.equal(visibleText(button), "Delete recording");
+  assertDeleteIcon(button);
   assert.equal(row._detailsBody.children[0].textContent, "Description");
   assert.equal(descendants(row._detailsBody, (child) => child.type === "button").length, 0);
   await button.listeners.click();
@@ -1238,10 +1256,11 @@ test("card offers confirmed actions only for manageable fresh timers", async () 
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes.get("manual-form").hidden, false);
   const actions = descendants(nodes.get("timers"), (child) => child.type === "button");
-  assert.deepEqual(actions.map((button) => button.textContent).sort(), ["Delete", "Enable"]);
+  assert.deepEqual(actions.map(visibleText).sort(), ["Delete", "Enable"]);
   const row = nodes.get("timers").children[0];
   const header = row.children.find((child) => child.className === "item-header-actions");
-  assert.deepEqual(header.children.map((child) => child.textContent), ["Timer disabled", "Delete"]);
+  assert.deepEqual(header.children.map(visibleText), ["Timer disabled", "Delete"]);
+  assertDeleteIcon(header.children[1]);
   assert.equal(row._detailsBody.children[0].textContent, "Enable");
   await actions.find((button) => button.textContent === "Enable").listeners.click();
   const request = calls.find((call) => call.type.endsWith("/timer/manage"));
@@ -1356,10 +1375,11 @@ test("card offers guarded header deletion for an eligible EPG timer", async () =
   };
   await new Promise((resolve) => setImmediate(resolve));
   const actions = descendants(nodes.get("timers"), (child) => child.type === "button");
-  assert.deepEqual(actions.map((button) => button.textContent), ["Delete"]);
+  assert.deepEqual(actions.map(visibleText), ["Delete"]);
   const row = nodes.get("timers").children[0];
   const header = row.children.find((child) => child.className === "item-header-actions");
-  assert.deepEqual(header.children.map((child) => child.textContent), ["Timer enabled", "Delete"]);
+  assert.deepEqual(header.children.map(visibleText), ["Timer enabled", "Delete"]);
+  assertDeleteIcon(header.children[1]);
   assert.equal(row._detailsBody, undefined);
   await actions[0].listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/timer/manage")).length, 0);
@@ -1788,6 +1808,8 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   assert.match(disabled._detailsBody.children[0].textContent, /Any time/);
   assert.match(disabled._detailsBody.children[0].textContent, /No channel or bouquet filters/);
   assert.equal(disabled._detailsBody.children.length, 5);
+  assert.equal(visibleText(disabled._detailsBody.children[4]), "Delete");
+  assertDeleteIcon(disabled._detailsBody.children[4]);
   disabled._detailsBody.children[1].value = "Renamed";
   await disabled._detailsBody.children[3].listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/autotimer/manage")).length, 0);

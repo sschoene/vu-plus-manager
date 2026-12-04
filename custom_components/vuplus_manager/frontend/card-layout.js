@@ -137,6 +137,31 @@ export class CardLayout {
     return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shapes[name]}</svg>`;
   }
 
+  /** Append a decorative trash icon and a visible label to a delete button. */
+  appendDeleteIcon(button, label) {
+    const namespace = "http://www.w3.org/2000/svg";
+    const icon = document.createElementNS(namespace, "svg");
+    for (const [name, value] of Object.entries({
+      class: "icon",
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.8",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+      focusable: "false",
+    })) {
+      icon.setAttribute(name, value);
+    }
+    const path = document.createElementNS(namespace, "path");
+    path.setAttribute("d", "M3 6h18M8 6V4h8v2m-11 0 1 14h10l1-14M10 10v6m4-6v6");
+    icon.append(path);
+    const text = document.createElement("span");
+    text.textContent = label;
+    button.append(icon, text);
+  }
+
   /** Render the four primary sections with linked ARIA tabs and panels. */
   navigation() {
     return `<div class="tabs" role="tablist" aria-label="${this.card._t("navigation")}">
