@@ -14,6 +14,8 @@ option. Options are off by default:
 | `enable_timer_edit` | Eligible timer rename |
 | `enable_timer_reschedule` | Time change when timer edit is also enabled |
 | `enable_autotimer_management` | Disabled AutoTimer rule create/edit/delete |
+| `enable_autotimer_activation` | Active rule creation and editing; rule status changes |
+| `accept_autotimer_vps_risk` | Additional prerequisite for every AutoTimer write; accepts possible loss of hidden VPS override settings in any rule |
 | `enable_recording_delete` | Eligible completed recording deletion |
 | `enable_recording_stop_delete` | Eligible running recording stop and deletion |
 
@@ -42,8 +44,12 @@ receiver client can change state between checks.
   timer, verifies the stop, rechecks the recording, and only then requests
   deletion. A partial failure can leave a stopped but undeleted recording.
   Deletion may be permanent and does not guarantee trash or recovery.
-- AutoTimer changes are restricted to disabled rules and compare rule state
-  before and after the write; active rules and scans are outside scope.
+- AutoTimer changes compare visible rule state before and after the write.
+  The receiver may omit a VPS override value when VPS is disabled, so this
+  comparison cannot detect its loss, including in other rules. The separately
+  acknowledged risk applies even to disabled-rule creation and deletion.
+  Unknown visible configuration profiles block all writes; scans remain
+  outside scope. API version alone does not establish receiver compatibility.
 
 Local tests verify that duplicate recording paths or references suppress
 actions and that AutoTimer token checks use the freshly read rule fingerprints.
@@ -134,6 +140,13 @@ previously user-reported OpenWebif version was 1.2.0; the reason for the
 difference is unknown. AutoTimer discovery reported API 1.3 and configuration
 format 7, not a verified plugin package release. Compatibility beyond the
 tested receiver remains unverified.
+
+The target receiver's AutoTimer source and current rule XML were inspected
+read-only for the VU-6 implementation. The API reports VPS unavailable and the
+saved configuration contained no active VPS rules or disabled-VPS overwrite
+combination at that time; this does not prove all in-memory settings or other
+receivers are safe. The new active operations and expanded rule profiles have
+local automated coverage only and have not received receiver/HA acceptance.
 
 Read-only TV bouquet/EPG windows and isolated EPG, manual and recurring timer,
 disabled AutoTimer and recording operations have device evidence, with the

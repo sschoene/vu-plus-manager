@@ -44,6 +44,8 @@
           "enable_timer_edit": "I verified renaming idle default-profile timers",
           "enable_timer_reschedule": "I verified time changes for enabled or disabled default-profile timers (also requires timer editing)",
           "enable_autotimer_management": "Enable creating, editing and deleting disabled AutoTimer rules",
+          "enable_autotimer_activation": "Enable active AutoTimer creation, status changes and active-rule editing (verify this receiver first)",
+          "accept_autotimer_vps_risk": "Allow AutoTimer writes despite possible loss of hidden VPS override settings in any rule when VPS is disabled",
           "enable_recording_delete": "I verified completed TS recording deletion and companion-file handling",
           "enable_recording_stop_delete": "I verified stopping and deleting non-repeating running TS recordings"
         }

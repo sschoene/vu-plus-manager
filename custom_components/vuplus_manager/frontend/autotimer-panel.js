@@ -1,4 +1,4 @@
-/** Render and manage disabled AutoTimer rules through the authenticated card. */
+/** Render and manage eligible AutoTimer rules through the authenticated card. */
 export class AutoTimerPanel {
   /** Retain the host card for localization, nodes and authenticated requests. */
   constructor(card) {
@@ -20,12 +20,13 @@ export class AutoTimerPanel {
       <form id="auto-create" hidden>
         <input id="auto-name" aria-label="${t("autoName")}" placeholder="${t("autoName")}" maxlength="200" required>
         <input id="auto-match" aria-label="${t("autoMatch")}" placeholder="${t("autoMatch")}" maxlength="200" required>
+        <label id="auto-active-option" hidden><input id="auto-active" type="checkbox">${t("autoCreateActive")}</label>
         <button type="submit">${t("autoCreate")}</button>
       </form></details>
       <ul id="auto-rules"></ul>`;
   }
 
-  /** Bind the shell's refresh and disabled-rule creation controls. */
+  /** Bind the shell's refresh and rule creation controls. */
   bind() {
     this.card._node("auto-refresh").addEventListener("click", () => this.load());
     this.card._node("auto-create").addEventListener("submit", (event) => {
@@ -34,6 +35,7 @@ export class AutoTimerPanel {
         action: "create",
         name: this.card._node("auto-name").value.trim(),
         match: this.card._node("auto-match").value.trim(),
+        enabled: this.card._node("auto-active").checked,
       });
     });
   }
@@ -52,9 +54,15 @@ export class AutoTimerPanel {
       if (requestId !== card._requestId || sequence !== this.sequence) return;
       if (!Array.isArray(result.rules)) throw new Error("Invalid AutoTimer response");
       card._node("auto-message").textContent = result.uncertain ? card._t("autoUncertain")
-        : `${card._t("autoCount").replace("{count}", result.rules.length)} · API ${result.api_version || "?"}`;
-      card._node("auto-create").hidden = !result.management_available || this.busy;
-      card._node("auto-create-section").hidden = !result.management_available || this.busy;
+        : `${card._t("autoCount").replace("{count}", result.rules.length)} · API ${result.api_version || "?"}${
+          result.compatible === false ? ` · ${card._t("autoUnsupported")}`
+            : result.risk_acknowledged === false ? ` · ${card._t("autoRiskNotAccepted")}` : ""}`;
+      const createAvailable = result.management_available || result.active_create_available;
+      card._node("auto-create").hidden = !createAvailable || this.busy;
+      card._node("auto-create-section").hidden = !createAvailable || this.busy;
+      card._node("auto-active-option").hidden = !result.active_create_available;
+      card._node("auto-active").checked = !result.management_available && !!result.active_create_available;
+      card._node("auto-active").disabled = !result.management_available;
       for (const rule of result.rules) this.appendRule(rule);
     } catch (error) {
       if (requestId !== card._requestId || sequence !== this.sequence) return;
@@ -66,7 +74,7 @@ export class AutoTimerPanel {
     }
   }
 
-  /** Insert path-free rule metadata and actions only for eligible disabled rules. */
+  /** Insert path-free rule metadata and server-authorized actions. */
   appendRule(rule) {
     const card = this.card;
     const item = card._appendItem("auto-rules", rule.name, [], {
@@ -104,30 +112,48 @@ export class AutoTimerPanel {
     ].filter(Boolean).join(" · ");
     body.append(criteria);
     if (rule.token && !this.busy) {
-      const name = document.createElement("input");
-      name.value = rule.name;
-      name.maxLength = 200;
-      name.setAttribute("aria-label", card._t("autoName"));
-      const match = document.createElement("input");
-      match.value = rule.match;
-      match.maxLength = 200;
-      match.setAttribute("aria-label", card._t("autoMatch"));
-      const save = document.createElement("button");
-      save.textContent = card._t("autoSave");
-      save.addEventListener("click", () => this.manage({ action: "edit", token: rule.token, name: name.value.trim(), match: match.value.trim() }));
-      const remove = document.createElement("button");
-      card._layout.appendDeleteIcon(remove, card._t("timerManageDelete"));
-      remove.addEventListener("click", () => this.manage({ action: "delete", token: rule.token }, rule.name));
-      remove.className = "danger";
-      if (!rule.has_other_settings) body.append(name, match, save);
-      body.append(remove);
+      if (rule.edit_available) {
+        const name = document.createElement("input");
+        name.value = rule.name;
+        name.maxLength = 200;
+        name.setAttribute("aria-label", card._t("autoName"));
+        const match = document.createElement("input");
+        match.value = rule.match;
+        match.maxLength = 200;
+        match.setAttribute("aria-label", card._t("autoMatch"));
+        const save = document.createElement("button");
+        save.textContent = card._t("autoSave");
+        save.addEventListener("click", () => this.manage({ action: "edit", token: rule.token, name: name.value.trim(), match: match.value.trim() }));
+        body.append(name, match, save);
+      }
+      if (rule.toggle_available) {
+        const toggle = document.createElement("button");
+        toggle.textContent = card._t(rule.enabled ? "timerManageDisable" : "timerManageEnable");
+        toggle.addEventListener("click", () => this.manage(
+          { action: "toggle", token: rule.token }, rule.name,
+          rule.enabled ? "autoActiondisable" : "autoActionenable",
+        ));
+        body.append(toggle);
+      }
+      if (rule.delete_available) {
+        const remove = document.createElement("button");
+        card._layout.appendDeleteIcon(remove, card._t("timerManageDelete"));
+        remove.addEventListener("click", () => this.manage({ action: "delete", token: rule.token }, rule.name));
+        remove.className = "danger";
+        body.append(remove);
+      }
+    }
+    if (!rule.edit_available && rule.has_other_settings) {
+      const note = document.createElement("p");
+      note.textContent = card._t("autoEditUnavailable");
+      body.append(note);
     }
   }
 
-  /** Confirm one disabled-rule mutation and reload the authoritative rule list. */
-  async manage(request, title = request.name) {
+  /** Confirm one mutation and reload the authoritative rule list. */
+  async manage(request, title = request.name, actionKey = request.enabled ? "autoActioncreateActive" : `autoAction${request.action}`) {
     const card = this.card;
-    if (this.busy || !window.confirm(card._t("autoConfirm").replace("{action}", card._t(`autoAction${request.action}`)).replace("{title}", title))) return;
+    if (this.busy || !window.confirm(card._t("autoConfirm").replace("{action}", card._t(actionKey)).replace("{title}", title))) return;
     const requestId = card._requestId;
     this.busy = true;
     card._node("auto-action-message").textContent = card._t("timerActionBusy");

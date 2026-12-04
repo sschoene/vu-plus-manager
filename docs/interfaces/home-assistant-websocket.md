@@ -203,24 +203,29 @@ must have a unique eligible non-repeating timer association.
 
 | Command | Parameters | Result |
 |---|---|---|
-| `autotimer/list` | None | `rules`, `config_version`, `api_version`, `plugin_version`, `management_available`, `uncertain`, `activation_available` (always `false`). Versions may be `null` where not reported. |
-| `autotimer/manage` | **R** `action`: `"create"`, `"edit"` or `"delete"`; **R** `confirm`; `name`, `match`, `token` as described below | `{"outcome":"create"}`, `"edit"` or `"delete"`. Requires AutoTimer management opt-in. |
+| `autotimer/list` | None | `rules`, `config_version`, `api_version`, `plugin_version`, `management_available`, `activation_available`, `active_create_available`, `risk_acknowledged`, `compatible`, `uncertain`. Versions may be `null`. |
+| `autotimer/manage` | **R** `action`: `"create"`, `"edit"`, `"delete"` or `"toggle"`; **R** `confirm`; `name`, `match`, `enabled`, `token` as described below | `{"outcome": action}`. Requires administrator authorization, risk acceptance and the applicable capability option. |
 
 Each public rule includes `id`, `name`, `match`, `enabled`, `criteria`,
 `filters`, `service_count`, `bouquet_count`, and `has_other_settings`.
 `criteria` is a subset of rule attributes; filters contain `kind`, `field`
 and `value`. Destinations and raw service references are not exposed. An
-eligible disabled rule may include an opaque `token`.
+eligible rule may include an opaque `token` and has `edit_available`,
+`toggle_available` and `delete_available` capability booleans.
 AutoTimer channel-name discovery skips Radio bouquet lookups when
 `include_radio` is disabled. This option only controls this integration's
 Radio EPG feature; it does not disable or modify rules already configured in
 the receiver's AutoTimer plugin.
 
-Create requires `name` and `match`; edit requires both plus the rule token;
-delete requires the rule token. Name and match are trimmed printable ASCII
-strings of 1–200 characters without `%`. Only disabled rules can be changed;
-editing is rejected for rules with unrecognized additional settings.
-Activation, active-rule editing and rule scans are not provided.
+Create requires `name` and `match`; `enabled` is an optional boolean defaulting
+to `false`. Edit requires both strings and the rule token; delete and toggle
+require the token. Name and match are trimmed printable ASCII strings of
+1–200 characters without `%`. Delete applies only to disabled rules. Toggle
+is unavailable when the existing name or match contains `%`. All writes are
+blocked for unrecognized API/configuration profiles, including unknown
+settings in other rules. Visible state is rechecked, but the
+[hidden VPS limitation](openwebif-autotimer.md#autotimer-xml-endpoints-used)
+cannot be verified by the list. Rule scans are not provided.
 
 ## Common failures
 

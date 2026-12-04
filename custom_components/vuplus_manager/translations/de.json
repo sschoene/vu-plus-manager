@@ -44,6 +44,8 @@
           "enable_timer_edit": "Ich habe das Umbenennen noch nicht laufender Timer mit Standardeinstellungen geprüft",
           "enable_timer_reschedule": "Ich habe Zeitänderungen aktivierter oder deaktivierter Timer mit Standardeinstellungen geprüft (benötigt auch Timerbearbeitung)",
           "enable_autotimer_management": "Deaktivierte AutoTimer-Regeln erstellen, bearbeiten und löschen",
+          "enable_autotimer_activation": "Aktive AutoTimer erstellen, umschalten und bearbeiten (Receiver zuvor prüfen)",
+          "accept_autotimer_vps_risk": "AutoTimer-Änderungen trotz möglichen Verlusts verborgener VPS-Steuerungswerte bei deaktiviertem VPS beliebiger Regeln erlauben",
           "enable_recording_delete": "Ich habe das Löschen abgeschlossener TS-Aufnahmen samt Begleitdateien geprüft",
           "enable_recording_stop_delete": "Ich habe Stoppen und Löschen laufender TS-Aufnahmen ohne Wiederholung geprüft"
         }

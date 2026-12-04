@@ -171,6 +171,12 @@ async def test_disabled_autotimer_management_http_flow(hass, hass_ws_client, aio
         await ws.send_json_auto_id(request.copy())
         assert (await ws.receive_json())["error"]["code"] == "autotimer_unavailable"
         hass.config_entries.async_update_entry(entry, options={"enable_autotimer_management": True})
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "autotimer_unavailable"
+        assert writes == []
+        hass.config_entries.async_update_entry(entry, options={
+            "enable_autotimer_management": True, "accept_autotimer_vps_risk": True,
+        })
         await readonly.send_json_auto_id(request.copy())
         assert not (await readonly.receive_json())["success"]
         await ws.send_json_auto_id({**request, "confirm": False})
@@ -202,7 +208,7 @@ async def test_disabled_autotimer_management_http_flow(hass, hass_ws_client, aio
         rules[1].set("always_zap", "1")
         unsafe_token = _token(hass.data[DOMAIN][entry.entry_id], rule_fingerprint(rules[1]))
         await ws.send_json_auto_id({**edit, "token": unsafe_token})
-        assert (await ws.receive_json())["error"]["code"] == "autotimer_changed"
+        assert (await ws.receive_json())["error"]["code"] == "autotimer_unavailable"
         del rules[1].attrib["always_zap"]
         await ws.send_json_auto_id(edit.copy())
         assert (await ws.receive_json())["success"]
@@ -223,6 +229,126 @@ async def test_disabled_autotimer_management_http_flow(hass, hass_ws_client, aio
         await ws.send_json_auto_id(request.copy())
         assert (await ws.receive_json())["error"]["code"] == "autotimer_uncertain"
         assert len(writes) == count
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_active_autotimer_actions_and_extended_settings(hass, hass_ws_client, aiohttp_server, hass_read_only_access_token):
+    """Require independent opt-ins and preserve visible criteria on edit and toggle."""
+    rules = [Element("timer", id="1", name="Original", match="Series", enabled="yes",
+                     location="/private", offset="2,3", overrideAlternatives="1")]
+    SubElement(rules[0], "include", where="title").text = "Filter"
+    writes = []
+    corrupt_next = False
+    default_offset = "1,1"
+
+    async def listing(_request):
+        root = Element("autotimer", version="7")
+        root.append(Element("defaults", id="-1", offset=default_offset))
+        root.extend(deepcopy(rules))
+        return web.Response(body=tostring(root))
+
+    async def settings(_request):
+        return web.Response(text="<e2settings><e2setting><e2settingname>api_version</e2settingname><e2settingvalue>1.3</e2settingvalue></e2setting></e2settings>")
+
+    async def write(request):
+        nonlocal corrupt_next, default_offset
+        params = dict(request.query)
+        writes.append(params)
+        if "id" not in params:
+            rules.append(Element("timer", id="2", name=params["name"], match=params["match"],
+                                 enabled="yes" if params["enabled"] == "1" else "no"))
+        else:
+            rule = next(rule for rule in rules if rule.get("id") == params["id"])
+            for key in ("name", "match"):
+                if key in params:
+                    rule.set(key, params[key])
+            if "enabled" in params:
+                rule.set("enabled", "yes" if params["enabled"] == "1" else "no")
+            if corrupt_next:
+                default_offset = "9,9"
+        return web.Response(text="<e2simplexmlresult><e2state>True</e2state></e2simplexmlresult>")
+
+    app = web.Application()
+    app.router.add_get("/autotimer", listing)
+    app.router.add_get("/autotimer/get", settings)
+    app.router.add_get("/autotimer/edit", write)
+    server = await aiohttp_server(app)
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "127.0.0.1", CONF_SCHEME: "http", CONF_PORT: server.port},
+                            options={"enable_autotimer_management": True, "accept_autotimer_vps_risk": True})
+    entry.add_to_hass(hass)
+    with patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+               new_callable=AsyncMock, return_value=ReceiverData((), ())):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        readonly = await hass_ws_client(access_token=hass_read_only_access_token)
+        list_request = {"type": f"{DOMAIN}/autotimer/list", "entry_id": entry.entry_id}
+        base = {"type": f"{DOMAIN}/autotimer/manage", "entry_id": entry.entry_id, "confirm": True}
+        active_token = _token(hass.data[DOMAIN][entry.entry_id], rule_fingerprint(rules[0]))
+        edit = {**base, "action": "edit", "token": active_token, "name": "Renamed", "match": "New match"}
+        await ws.send_json_auto_id(edit.copy())
+        assert (await ws.receive_json())["error"]["code"] == "autotimer_unavailable"
+        assert not writes
+        hass.config_entries.async_update_entry(entry, options={
+            "enable_autotimer_management": True, "enable_autotimer_activation": True,
+            "accept_autotimer_vps_risk": True,
+        })
+        await readonly.send_json_auto_id(edit.copy())
+        assert not (await readonly.receive_json())["success"]
+        await ws.send_json_auto_id({**edit, "confirm": False})
+        assert not (await ws.receive_json())["success"]
+        await ws.send_json_auto_id(list_request.copy())
+        item = (await ws.receive_json())["result"]["rules"][0]
+        assert item["edit_available"] and item["toggle_available"] and not item["delete_available"]
+        assert "/private" not in str(item)
+        await ws.send_json_auto_id(edit.copy())
+        assert (await ws.receive_json())["success"]
+        assert writes[-1] == {"id": "1", "name": "Renamed", "match": "New match"}
+        assert rules[0].get("enabled") == "yes" and rules[0].get("location") == "/private"
+        assert rules[0].findtext("include") == "Filter" and rules[0].get("offset") == "2,3"
+        await ws.send_json_auto_id({**base, "action": "toggle", "token": active_token})
+        assert (await ws.receive_json())["error"]["code"] == "autotimer_changed"
+        await ws.send_json_auto_id(list_request.copy())
+        token = (await ws.receive_json())["result"]["rules"][0]["token"]
+        await ws.send_json_auto_id({**base, "action": "toggle", "token": token})
+        assert (await ws.receive_json())["success"] and rules[0].get("enabled") == "no"
+        assert writes[-1] == {"id": "1", "enabled": "0"}
+        await ws.send_json_auto_id(list_request.copy())
+        token = (await ws.receive_json())["result"]["rules"][0]["token"]
+        await ws.send_json_auto_id({**base, "action": "toggle", "token": token})
+        assert (await ws.receive_json())["success"] and rules[0].get("enabled") == "yes"
+        assert writes[-1] == {"id": "1", "enabled": "1"}
+        await ws.send_json_auto_id({**base, "action": "create", "name": "New", "match": "New series", "enabled": True})
+        assert (await ws.receive_json())["success"] and rules[1].get("enabled") == "yes"
+        hass.config_entries.async_update_entry(entry, options={
+            "enable_autotimer_activation": True, "accept_autotimer_vps_risk": True,
+        })
+        await ws.send_json_auto_id({**base, "action": "create", "name": "Disabled", "match": "Other"})
+        assert (await ws.receive_json())["error"]["code"] == "autotimer_unavailable"
+        await ws.send_json_auto_id(list_request.copy())
+        assert not (await ws.receive_json())["result"]["management_available"]
+        hass.config_entries.async_update_entry(entry, options={
+            "enable_autotimer_management": True, "enable_autotimer_activation": True,
+            "accept_autotimer_vps_risk": True,
+        })
+        rules[0].set("always_zap", "1")
+        await ws.send_json_auto_id(list_request.copy())
+        result = (await ws.receive_json())["result"]
+        assert not result["rules"][0]["edit_available"] and not result["rules"][0]["toggle_available"]
+        assert "token" not in result["rules"][0] and not result["compatible"]
+        token = _token(hass.data[DOMAIN][entry.entry_id], rule_fingerprint(rules[0]))
+        count = len(writes)
+        await ws.send_json_auto_id({**base, "action": "toggle", "token": token})
+        assert (await ws.receive_json())["error"]["code"] == "autotimer_unavailable"
+        assert len(writes) == count
+        del rules[0].attrib["always_zap"]
+        await ws.send_json_auto_id(list_request.copy())
+        token = (await ws.receive_json())["result"]["rules"][0]["token"]
+        corrupt_next = True
+        await ws.send_json_auto_id({**base, "action": "toggle", "token": token})
+        assert (await ws.receive_json())["error"]["code"] == "autotimer_uncertain"
+        await ws.send_json_auto_id(list_request.copy())
+        assert (await ws.receive_json())["result"]["uncertain"]
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -352,10 +478,11 @@ async def test_autotimer_token_check_reuses_snapshot_fingerprints(hass, hass_ws_
     """Check all rule tokens against the already fingerprinted fresh snapshot."""
     entry = MockConfigEntry(
         domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
-        options={"enable_autotimer_management": True},
+        options={"enable_autotimer_management": True, "accept_autotimer_vps_risk": True},
     )
     entry.add_to_hass(hass)
     rules = (b'<autotimer version="7">'
+             b'<defaults id="-1"/>'
              b'<timer id="1" name="First" match="A" enabled="no"/>'
              b'<timer id="2" name="Second" match="B" enabled="no"/>'
              b'</autotimer>')
@@ -363,7 +490,7 @@ async def test_autotimer_token_check_reuses_snapshot_fingerprints(hass, hass_ws_
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
               return_value=ReceiverData((), ())),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_autotimer_request",
-              return_value=rules),
+              side_effect=lambda path="": b"<e2settings><e2setting><e2settingname>api_version</e2settingname><e2settingvalue>1.3</e2settingvalue></e2setting></e2settings>" if path else rules),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_write_autotimer") as write,
         patch("custom_components.vuplus_manager.websocket_autotimer.rule_fingerprint",
               wraps=rule_fingerprint) as fingerprint,
@@ -373,7 +500,7 @@ async def test_autotimer_token_check_reuses_snapshot_fingerprints(hass, hass_ws_
         await ws.send_json_auto_id({"type": f"{DOMAIN}/autotimer/manage", "entry_id": entry.entry_id,
                                     "action": "delete", "token": "0" * 64, "confirm": True})
         assert (await ws.receive_json())["error"]["code"] == "autotimer_changed"
-        assert fingerprint.call_count == 2
+        assert fingerprint.call_count == 3  # Two rules and the configuration defaults.
         write.assert_not_awaited()
         assert await hass.config_entries.async_unload(entry.entry_id)
 

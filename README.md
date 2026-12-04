@@ -36,9 +36,10 @@ from a Vu+ receiver through its local OpenWebif interface.
   narrowly verified default profile or selected recurring and disabled VPS profiles.
 - With an additional default-off option, shift eligible verified timer
   profiles one minute later. Arbitrary time changes are unavailable.
-- Discover AutoTimer and display rule criteria and enabled status. With a
-  separate administrator opt-in, create disabled rules, edit name/match text
-  for supported disabled rules, and delete disabled rules.
+- Discover AutoTimer and display rule criteria and enabled status. Separate
+  administrator opt-ins allow disabled-rule management and active creation,
+  name/match editing and status changes for supported profiles, subject to
+  explicit acceptance of the hidden VPS settings risk.
 - With separate default-off administrator options, delete completed TS
   recordings, or stop and delete uniquely associated non-repeating running
   TS recordings. Both require explicit destructive confirmation.
@@ -57,8 +58,7 @@ For API contracts, receiver endpoints and safety limits, see the
 - Arbitrary timer time changes and edits to profiles not listed as supported.
 - Stopping recurring recordings or recordings without a verified timer
   association; deleting unsupported recording formats or ambiguous identities.
-- AutoTimer activation, editing active rules, advanced criteria editing and
-  manually triggering automatic rule scans.
+- AutoTimer advanced criteria editing and manually triggering rule scans.
 
 Live TV, playback, streaming, and receiver channel switching are outside the
 project scope. Receiver-specific limitations are documented below.
@@ -262,20 +262,30 @@ can create future recording timers automatically through the receiver plugin.
 The integration does not run scans or provide an independent duplicate or
 conflict guarantee; those behaviors belong to the plugin and its settings.
 
-Enable the separate **disabled AutoTimer rule management** option to allow
-administrator-only creation, name/match editing and deletion. Every write
-requires confirmation, checks fresh rule state and verifies the result.
-New rules are always disabled and inherit receiver defaults. Rules with
-additional, unsupported settings cannot be edited here; disabled rules can
-still be deleted. Name and match inputs use printable ASCII without percent
-signs because the receiver API additionally URL-decodes these fields.
+All AutoTimer writes require explicit acceptance of the **hidden VPS settings
+risk**, in addition to the applicable disabled-rule management or active-rule
+option. Each option defaults to off. A receiver may lose a hidden VPS
+override value when VPS is disabled, including in other rules; comparing the
+visible rule list cannot detect or prevent this. Enable these options only
+after verifying the particular receiver and accepting that risk.
 
-Isolated disabled-rule creation, editing and cleanup were checked on the
-receiver. The actual Home Assistant-to-receiver workflow remains to be
-accepted. On any write error or unexpected rule state, further rule writes
+Administrators can create disabled rules, edit name/match and delete disabled
+rules with the disabled-rule option. The separate active-rule option enables
+active creation, active-rule editing and status changes; enabled rules may
+generate future recording timers. Each write requires confirmation and
+checks fresh visible state. Creation inherits receiver defaults. Unknown
+visible settings anywhere in the configuration block writes. Only API 1.3
+and configuration format 7 are supported, but version numbers do not prove
+fork compatibility. Name and match use printable ASCII without `%` because
+the receiver additionally URL-decodes these fields.
+
+Isolated disabled-rule creation, editing and cleanup were checked previously
+on the receiver. The new active and expanded editing workflows have only
+local test coverage; receiver and Home Assistant acceptance remain open.
+On any write error or unexpected rule state, further rule writes
 are blocked until integration reload. Check the receiver before reloading;
 the block is in memory only. Other receiver clients can race the checks.
-Activation, changes to active rules and rule scans remain unavailable.
+Rule scans remain unavailable.
 
 ### Enable recording deletion
 
@@ -420,7 +430,7 @@ Lists show compact title/channel/time/status summaries. Eligible timer and
 recording deletion controls appear in the row header; their confirmations
 remain mandatory. Expand **Details and actions** for recording descriptions,
 timer editing and AutoTimer criteria/editing. EPG descriptions expand under
-**Details**. Capability help and disabled-rule creation are also collapsed
+**Details**. Capability help and rule creation are also collapsed
 until requested.
 
 Eligible administrators open **Create manual timer** in the Timers tab to use
@@ -578,10 +588,10 @@ availability. Missing or invalid plugin APIs produce an explicit unavailable
 error, not an empty rule list.
 
 The admin-only `vuplus_manager/autotimer/manage` requires `entry_id`, `action`
-(`create`, `edit`, `delete`) and `confirm: true`. Create and edit require `name`
-and `match`; edit and delete additionally require the current rule `token`
-returned by the list. Only disabled rules are writable; the server does not
-accept an enabled-state parameter. Management is default-off.
+(`create`, `edit`, `delete`, `toggle`) and `confirm: true`. Create and edit
+require `name` and `match`; edit, delete and toggle require the current
+rule `token`. Creation accepts an optional boolean `enabled`, defaulting to
+false. Both capability options and the VPS-risk acceptance are default-off.
 
 ### Timer list
 

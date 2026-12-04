@@ -99,12 +99,28 @@ The response above is illustrative, not receiver evidence.
 |---|---|---|---|
 | `/autotimer` | None | `<autotimer version="...">` containing `<timer>` rules with unique numeric IDs, `name`, `match`, and `enabled="yes"` or `"no"`. | Read |
 | `/autotimer/get` | None | `<e2settings>` entries; `version` and `api_version` are extracted when present. | Read |
-| `/autotimer/edit` | Create: `name`, `match`, `enabled=0`; edit also sends `id`. | Explicit XML success; reload and verify rule changes and unaffected rule fingerprints. | Create/edit disabled rule |
+| `/autotimer/edit` | Create: `name`, `match`, `enabled`; edit: `id`, `name`, `match`; toggle: `id`, `enabled`. | Explicit XML success; reload and compare visible rule fingerprints. | Create, edit or toggle rule |
 | `/autotimer/remove` | `id` | Explicit XML success; reload and verify removal and unaffected rule fingerprints. | Delete disabled rule |
 
-Rule edits are restricted to disabled rules that the integration can safely
-round-trip. Rule creation is disabled by default and rejects existing names or
-match strings. These endpoints do not activate rules or trigger scans.
+All writes require administrator confirmation and an explicit, default-off
+acceptance of the hidden VPS risk below. Separate default-off options control
+disabled-rule management and active-rule creation, editing and toggling.
+Only configuration format 7 and API 1.3 with recognized visible attributes and
+children throughout the document are eligible. Matching version numbers are
+not proof that a receiver fork behaves identically; verify the receiver first.
+New rules inherit receiver defaults and duplicate names or match strings are
+rejected. No endpoint here triggers a scan.
+
+The visible rule fingerprint does not establish preservation of every receiver
+setting. In the inspected receiver's AutoTimer API 1.3, the rule XML omits
+`vps_overwrite` when VPS is disabled, even though its configuration parser can
+read that combination. The edit handler clears that value for the edited rule,
+and mutations write the entire configuration through a serializer that also
+omits it in that combination. A list comparison cannot detect this potential
+loss, including on other rules. This limitation also applies to the existing
+disabled-rule operations; no receiver write was performed to test it. Do not
+rely on these operations to preserve such hidden settings. Risk acceptance
+does not make the hidden values visible or prevent their loss.
 
 For display, nested `e2service` and `bouquet` references are resolved against
 the receiver's bouquet and service lists using exact reference equality only.

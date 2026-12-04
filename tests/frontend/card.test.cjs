@@ -1922,7 +1922,7 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
       ],
       filters: [], has_other_settings: true,
     },
-    { id: "2", name: "Disabled", match: "Series", enabled: false, token: "rule-token", criteria: { searchType: "partial" }, time_range: { status: "none" }, channel_filters: [], filters: [] },
+    { id: "2", name: "Disabled", match: "Series", enabled: false, token: "rule-token", edit_available: true, delete_available: true, criteria: { searchType: "partial" }, time_range: { status: "none" }, channel_filters: [], filters: [] },
   ];
   card.setConfig({ entry_id: "entry" });
   card.hass = {
@@ -1993,4 +1993,53 @@ test("AutoTimer uncertainty hides write controls rather than showing success", a
   assert.equal(nodes.get("auto-create").hidden, true);
   assert.match(nodes.get("auto-action-message").textContent, /uncertain/);
   assert.doesNotMatch(nodes.get("auto-action-message").textContent, /verified/);
+});
+
+test("AutoTimer confirms active creation and status changes using server capabilities", async () => {
+  const confirmations = [];
+  let confirmed = false;
+  const { card, nodes } = loadCard({ confirm(text) { confirmations.push(text); return confirmed; } });
+  const calls = [];
+  const rule = {
+    name: "Enabled", match: "Series", enabled: true, token: "token",
+    edit_available: true, toggle_available: true, delete_available: false,
+    criteria: {}, filters: [], channel_filters: [], time_range: { status: "none" },
+  };
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      if (message.type.endsWith("/recordings/folders")) return { folders: [] };
+      if (message.type.endsWith("/autotimer/list")) return {
+        rules: [rule], management_available: false, active_create_available: true,
+        activation_available: true, risk_acknowledged: true, compatible: true,
+      };
+      if (message.type.endsWith("/autotimer/manage")) return { outcome: message.action };
+      throw new Error("Unexpected request");
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("auto-active").checked, true);
+  assert.equal(nodes.get("auto-active").disabled, true);
+  const body = nodes.get("auto-rules").children[0]._detailsBody;
+  assert.equal(body.children[4].textContent, "Disable");
+  await body.children[4].listeners.click();
+  assert.equal(calls.filter((call) => call.type.endsWith("/autotimer/manage")).length, 0);
+  assert.match(confirmations.at(-1), /Disable rule/);
+  confirmed = true;
+  await body.children[4].listeners.click();
+  assert.equal(calls.find((call) => call.type.endsWith("/autotimer/manage")).action, "toggle");
+  card._node("auto-name").value = "New";
+  card._node("auto-match").value = "Match";
+  nodes.get("auto-create").listeners.submit({ preventDefault() {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  const create = calls.filter((call) => call.type.endsWith("/autotimer/manage")).at(-1);
+  assert.equal(create.action, "create");
+  assert.equal(create.enabled, true);
+  assert.match(confirmations.at(-1), /Create enabled/);
 });

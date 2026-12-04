@@ -10,6 +10,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .client import AuthenticationError, OpenWebifClient, OpenWebifError
 from .const import (
+    CONF_ACCEPT_AUTOTIMER_VPS_RISK,
+    CONF_ENABLE_AUTOTIMER_ACTIVATION,
     CONF_ENABLE_AUTOTIMER_MANAGEMENT,
     CONF_ENABLE_EPG_TIMER_CREATE,
     CONF_ENABLE_TIMER_EDIT,
@@ -161,6 +163,14 @@ class VuPlusOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(
                     CONF_ENABLE_AUTOTIMER_MANAGEMENT,
                     default=self.config_entry.options.get(CONF_ENABLE_AUTOTIMER_MANAGEMENT, False),
+                ): bool,
+                vol.Required(
+                    CONF_ENABLE_AUTOTIMER_ACTIVATION,
+                    default=self.config_entry.options.get(CONF_ENABLE_AUTOTIMER_ACTIVATION, False),
+                ): bool,
+                vol.Required(
+                    CONF_ACCEPT_AUTOTIMER_VPS_RISK,
+                    default=self.config_entry.options.get(CONF_ACCEPT_AUTOTIMER_VPS_RISK, False),
                 ): bool,
                 vol.Required(
                     CONF_ENABLE_RECORDING_DELETE,

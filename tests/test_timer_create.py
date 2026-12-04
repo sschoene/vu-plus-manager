@@ -1816,14 +1816,16 @@ async def test_options_default_off_and_enable(hass):
         assert await hass.config_entries.async_setup(entry.entry_id)
         flow = await hass.config_entries.options.async_init(entry.entry_id)
         assert flow["type"] == FlowResultType.FORM
-        assert flow["data_schema"]({}) == {"include_radio": True, "enable_epg_timer_create": False, "enable_timer_management": False, "enable_timer_edit": False, "enable_timer_reschedule": False, "enable_autotimer_management": False, "enable_recording_delete": False, "enable_recording_stop_delete": False}
-        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"include_radio": False, "enable_epg_timer_create": True, "enable_timer_management": False, "enable_timer_edit": True, "enable_timer_reschedule": True, "enable_autotimer_management": True, "enable_recording_delete": True, "enable_recording_stop_delete": True})
+        assert flow["data_schema"]({}) == {"include_radio": True, "enable_epg_timer_create": False, "enable_timer_management": False, "enable_timer_edit": False, "enable_timer_reschedule": False, "enable_autotimer_management": False, "enable_autotimer_activation": False, "accept_autotimer_vps_risk": False, "enable_recording_delete": False, "enable_recording_stop_delete": False}
+        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"include_radio": False, "enable_epg_timer_create": True, "enable_timer_management": False, "enable_timer_edit": True, "enable_timer_reschedule": True, "enable_autotimer_management": True, "enable_autotimer_activation": True, "accept_autotimer_vps_risk": True, "enable_recording_delete": True, "enable_recording_stop_delete": True})
         assert result["type"] == FlowResultType.CREATE_ENTRY
         assert entry.options["include_radio"] is False
         assert entry.options["enable_epg_timer_create"] is True
         assert entry.options["enable_timer_edit"] is True
         assert entry.options["enable_timer_reschedule"] is True
         assert entry.options["enable_autotimer_management"] is True
+        assert entry.options["enable_autotimer_activation"] is True
+        assert entry.options["accept_autotimer_vps_risk"] is True
         assert entry.options["enable_recording_delete"] is True
         assert entry.options["enable_recording_stop_delete"] is True
         flow = await hass.config_entries.options.async_init(entry.entry_id)

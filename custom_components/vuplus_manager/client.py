@@ -137,7 +137,7 @@ class OpenWebifClient:
         return bytes(chunks)
 
     async def async_write_autotimer(self, action: str, params: dict[str, str]) -> None:
-        """Require an explicit XML success result for a disabled-rule mutation."""
+        """Require an explicit XML success result for an AutoTimer mutation."""
         if action not in ("edit", "remove"):
             raise ValueError("Invalid AutoTimer action")
         try:
