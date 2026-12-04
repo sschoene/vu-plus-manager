@@ -11,7 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.vuplus_manager.autotimer import parse_rules, public_rule, rule_fingerprint
 from custom_components.vuplus_manager.client import AuthenticationError, OpenWebifClient, ResponseError
-from custom_components.vuplus_manager.const import CONF_SCHEME, DOMAIN
+from custom_components.vuplus_manager.const import CONF_INCLUDE_RADIO, CONF_SCHEME, DOMAIN
 from custom_components.vuplus_manager.models import InvalidResponse, ReceiverData
 from custom_components.vuplus_manager.websocket_autotimer import _token
 
@@ -270,6 +270,8 @@ def test_autotimer_time_range_states(attributes, expected):
 @pytest.mark.asyncio
 async def test_autotimer_list_resolves_only_exact_channel_and_bouquet_names(hass, hass_ws_client, aiohttp_server):
     """Resolve nested references to names without exposing references or guessing."""
+    bouquet_kinds = []
+
     async def listing(request):
         return web.Response(
             text=(
@@ -287,7 +289,9 @@ async def test_autotimer_list_resolves_only_exact_channel_and_bouquet_names(hass
         return web.Response(text="<e2settings/>", content_type="application/xhtml+xml")
 
     async def bouquets(request):
-        if request.query["stype"] == "radio":
+        kind = request.query["stype"]
+        bouquet_kinds.append(kind)
+        if kind == "radio":
             return web.Response(status=500)
         return web.json_response({
             "bouquets": [["bouquet-ref", "Favorites"]],
@@ -303,7 +307,11 @@ async def test_autotimer_list_resolves_only_exact_channel_and_bouquet_names(hass
     app.router.add_get("/api/bouquets", bouquets)
     app.router.add_get("/api/getservices", services)
     server = await aiohttp_server(app)
-    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "127.0.0.1", CONF_SCHEME: "http", CONF_PORT: server.port})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "127.0.0.1", CONF_SCHEME: "http", CONF_PORT: server.port},
+        options={CONF_INCLUDE_RADIO: False},
+    )
     entry.add_to_hass(hass)
     with patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
                new_callable=AsyncMock, return_value=ReceiverData((), ())):
@@ -314,10 +322,11 @@ async def test_autotimer_list_resolves_only_exact_channel_and_bouquet_names(hass
         assert result["time_range"] == {"status": "known", "start": "19:30", "end": "20:45"}
         assert result["channel_filters"] == [
             {"kind": "service", "status": "resolved", "name": "Example TV"},
-            {"kind": "service", "status": "lookup_unavailable", "name": None},
+            {"kind": "service", "status": "unresolved", "name": None},
             {"kind": "service", "status": "missing_reference", "name": None},
             {"kind": "bouquet", "status": "resolved", "name": "Favorites"},
         ]
+        assert bouquet_kinds == ["tv"]
         assert "channel-ref" not in str(result) and "missing-ref" not in str(result) and "bouquet-ref" not in str(result)
         assert await hass.config_entries.async_unload(entry.entry_id)
 

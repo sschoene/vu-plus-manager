@@ -138,6 +138,11 @@ tested receiver remains unverified.
 Read-only TV bouquet/EPG windows and isolated EPG, manual and recurring timer,
 disabled AutoTimer and recording operations have device evidence, with the
 limitations described in [receiver acceptance](../device-acceptance.md).
+Radio bouquet/EPG selection is an optional read-only path; observed radio EPG
+data was empty. When the option is disabled, EPG search only returns services
+verified through TV bouquets; both search-result eligibility and the timer
+write endpoint enforce TV-only EPG timer creation. Radio browsing does not
+offer timer creation, and manual timer services remain TV-only.
 Specific enabled/disabled one-off default-profile edits, selected recurring
 edits and disabled VPS edits have been observed. The integration supports
 renaming selected recurring and disabled VPS profiles and shifting them one

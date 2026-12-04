@@ -13,7 +13,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.vuplus_manager.client import AuthenticationError, ConnectionError, OpenWebifError
-from custom_components.vuplus_manager.const import CONF_SCHEME, DOMAIN
+from custom_components.vuplus_manager.const import CONF_INCLUDE_RADIO, CONF_SCHEME, DOMAIN
 from custom_components.vuplus_manager.models import ReceiverData
 
 pytest_plugins = "pytest_homeassistant_custom_component"
@@ -38,6 +38,9 @@ async def test_config_translations_and_english_fallback(hass):
     translations = await async_get_translations(hass, "de", "options", {DOMAIN})
     assert "manuelle Timererstellung" in translations[
         f"component.{DOMAIN}.options.step.init.data.enable_timer_management"
+    ]
+    assert "Radio" in translations[
+        f"component.{DOMAIN}.options.step.init.data.{CONF_INCLUDE_RADIO}"
     ]
 
 
@@ -395,6 +398,124 @@ async def test_epg_search_reports_empty_and_invalid_responses(hass, hass_ws_clie
 
 
 @pytest.mark.asyncio
+async def test_epg_search_radio_switch_filters_results_and_timer_actions(hass, hass_ws_client):
+    """Hide Radio results when disabled and never offer Radio timer creation."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+        options={CONF_INCLUDE_RADIO: False, "enable_epg_timer_create": True},
+    )
+    entry.add_to_hass(hass)
+    tv_event = {
+        "id": 42, "sref": "tv-service:", "title": "TV", "begin_timestamp": 4102444800,
+        "duration_sec": 3600,
+    }
+    radio_event = {
+        "id": 43, "sref": "radio-service:", "title": "Radio", "begin_timestamp": 4102444800,
+        "duration_sec": 3600,
+    }
+    with (
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+            new_callable=AsyncMock,
+            return_value=ReceiverData(timers=(), recordings=()),
+        ),
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg",
+            new_callable=AsyncMock,
+            return_value=(tv_event, radio_event),
+        ),
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+            new_callable=AsyncMock,
+            return_value=({"ref": "tv-bouquet:", "name": "TV"},),
+        ) as bouquets,
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+            new_callable=AsyncMock,
+            return_value=({"servicereference": "tv-service:", "servicename": "TV"},),
+        ),
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_create_epg_timer",
+            new_callable=AsyncMock,
+        ) as create,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        websocket = await hass_ws_client()
+        search_request = {
+            "type": f"{DOMAIN}/epg/search", "entry_id": entry.entry_id, "query": "news",
+        }
+        await websocket.send_json_auto_id(search_request)
+        result = (await websocket.receive_json())["result"]
+        assert [event["title"] for event in result["events"]] == ["TV"]
+        assert result["events"][0]["timer_create_available"] is True
+        assert result["timer_create_available"] is True
+        hass.config_entries.async_update_entry(
+            entry, options={CONF_INCLUDE_RADIO: True, "enable_epg_timer_create": True}
+        )
+        await websocket.send_json_auto_id(search_request.copy())
+        result = (await websocket.receive_json())["result"]
+        assert [event["title"] for event in result["events"]] == ["TV", "Radio"]
+        assert result["events"][1]["timer_create_available"] is False
+
+        hass.config_entries.async_update_entry(
+            entry, options={CONF_INCLUDE_RADIO: False, "enable_epg_timer_create": True}
+        )
+        await websocket.send_json_auto_id({
+            "type": f"{DOMAIN}/timer/create",
+            "entry_id": entry.entry_id,
+            "query": "news",
+            "sref": "radio-service:",
+            "event_id": 43,
+            "begin_timestamp": 4102444800,
+            "end_timestamp": 4102448400,
+            "confirm": True,
+        })
+        rejection = await websocket.receive_json()
+        assert rejection["error"]["code"] == "service_not_tv"
+        assert all(call.args == ("tv",) for call in bouquets.await_args_list)
+        create.assert_not_awaited()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_epg_search_fails_closed_when_tv_services_cannot_be_verified(hass, hass_ws_client):
+    """Do not return unclassified EPG results when Radio is disabled."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+        options={CONF_INCLUDE_RADIO: False},
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+            new_callable=AsyncMock,
+            return_value=ReceiverData(timers=(), recordings=()),
+        ),
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg",
+            new_callable=AsyncMock,
+            return_value=({"id": 1, "sref": "unknown:", "title": "Unknown", "begin_timestamp": 1, "duration_sec": 60},),
+        ),
+        patch(
+            "custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+            new_callable=AsyncMock,
+            side_effect=ConnectionError("offline"),
+        ),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        websocket = await hass_ws_client()
+        await websocket.send_json_auto_id({
+            "type": f"{DOMAIN}/epg/search", "entry_id": entry.entry_id, "query": "unknown",
+        })
+        result = await websocket.receive_json()
+        assert not result["success"]
+        assert result["error"]["code"] == "epg_filter_failed"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_recordings_list_pagination_and_staleness(hass, hass_ws_client):
     """Return bounded filtered data and mark a failed refresh as stale."""
     entry = MockConfigEntry(
@@ -575,6 +696,87 @@ async def test_manual_channel_list_validates_bouquet_without_loading_epg(hass, h
 
 
 @pytest.mark.asyncio
+async def test_radio_epg_browsing_is_read_only_and_enabled_by_default(hass, hass_ws_client):
+    """Allow radio EPG reads by default but never expose radio timer creation."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+        options={"enable_epg_timer_create": True},
+    )
+    entry.add_to_hass(hass)
+    now = 4102444800
+    event = {"id": 42, "sref": "radio-service:", "title": "Radio", "begin_timestamp": now, "duration_sec": 120}
+
+    async def epg_window(_bouquet, start):
+        return (event,) if start <= now < start + 7200 else ()
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock, side_effect=lambda kind: [{"ref": f"{kind}:", "name": kind}]) as bouquets,
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock, return_value=({"servicereference": "radio-service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", new_callable=AsyncMock, side_effect=epg_window),
+        patch("custom_components.vuplus_manager.websocket_api.dt_util") as clock,
+    ):
+        clock.utcnow.return_value.timestamp.return_value = now
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/status", "entry_id": entry.entry_id})
+        assert (await ws.receive_json())["result"]["radio_enabled"] is True
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/epg/bouquets", "entry_id": entry.entry_id, "kind": "radio"})
+        assert (await ws.receive_json())["result"]["bouquets"] == [{"ref": "radio:", "name": "radio"}]
+        request = {
+            "type": f"{DOMAIN}/epg/browse", "entry_id": entry.entry_id,
+            "kind": "radio", "bouquet": "radio:", "day_offset": 0,
+        }
+        await ws.send_json_auto_id(request)
+        browse = (await ws.receive_json())["result"]
+        assert [item["id"] for item in browse["events"]] == [42]
+        assert browse["timer_create_available"] is False
+        current_request = {**request, "type": f"{DOMAIN}/epg/current"}
+        await ws.send_json_auto_id(current_request)
+        current = (await ws.receive_json())["result"]
+        assert current["programs"][0]["current"]["id"] == 42
+        assert current["timer_create_available"] is False
+        assert [awaited.args[0] for awaited in bouquets.await_args_list] == ["radio", "radio", "radio"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_radio_epg_requests_are_rejected_when_option_is_off(hass, hass_ws_client):
+    """Enforce the per-entry radio preference on every EPG route."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+        options={CONF_INCLUDE_RADIO: False},
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock, return_value=[{"ref": "tv:", "name": "TV"}]) as bouquets,
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock) as services,
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", new_callable=AsyncMock) as epg,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/status", "entry_id": entry.entry_id})
+        assert (await ws.receive_json())["result"]["radio_enabled"] is False
+        requests = (
+            {"type": f"{DOMAIN}/epg/bouquets", "entry_id": entry.entry_id, "kind": "radio"},
+            {"type": f"{DOMAIN}/epg/browse", "entry_id": entry.entry_id, "kind": "radio", "bouquet": "radio:", "day_offset": 0},
+            {"type": f"{DOMAIN}/epg/current", "entry_id": entry.entry_id, "kind": "radio", "bouquet": "radio:", "day_offset": 0},
+        )
+        for request in requests:
+            await ws.send_json_auto_id(request)
+            assert (await ws.receive_json())["error"]["code"] == "radio_disabled"
+        bouquets.assert_not_awaited()
+        services.assert_not_awaited()
+        epg.assert_not_awaited()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/epg/bouquets", "entry_id": entry.entry_id, "kind": "tv"})
+        assert (await ws.receive_json())["result"]["bouquets"] == [{"ref": "tv:", "name": "TV"}]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_epg_browsing_validates_bouquet_and_filters_window(hass, hass_ws_client):
     """Use receiver-provided bouquets, identify services and filter overlapping events."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
@@ -629,7 +831,7 @@ async def test_epg_browsing_validates_bouquet_and_filters_window(hass, hass_ws_c
                         {"hour_offset": 1}, {"hour_offset": 24}, {"hour_offset": False}):
             await ws.send_json_auto_id({**request, **invalid})
             assert not (await ws.receive_json())["success"]
-        await ws.send_json_auto_id({**request, "kind": "radio"})
+        await ws.send_json_auto_id({**request, "kind": "satellite"})
         assert not (await ws.receive_json())["success"]
         await ws.send_json_auto_id({"type": f"{DOMAIN}/status", "entry_id": entry.entry_id})
         capabilities = (await ws.receive_json())["result"]["capabilities"]

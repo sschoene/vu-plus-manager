@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 
 from .autotimer import parse_rules, parse_xml, public_rule, rule_channel_references, rule_fingerprint
 from .client import OpenWebifError
-from .const import CONF_ENABLE_AUTOTIMER_MANAGEMENT, DOMAIN
+from .const import CONF_ENABLE_AUTOTIMER_MANAGEMENT, CONF_INCLUDE_RADIO, DOMAIN
 from .coordinator import VuPlusCoordinator
 from .epg import NamedReference
 from .models import InvalidResponse
@@ -47,9 +47,9 @@ async def _channel_names(
         except OpenWebifError:
             return [], False
 
-    bouquets_by_kind = await asyncio.gather(
-        *(get_bouquets(kind) for kind in ("tv", "radio")),
-    )
+    include_radio = coordinator.config_entry.options.get(CONF_INCLUDE_RADIO, True) is True
+    kinds = ("tv", "radio") if include_radio else ("tv",)
+    bouquets_by_kind = await asyncio.gather(*(get_bouquets(kind) for kind in kinds))
     names: dict[tuple[str, str], set[str]] = {}
     bouquet_lists = [bouquets for bouquets, _ in bouquets_by_kind]
     bouquet_lookup_incomplete = not all(available for _, available in bouquets_by_kind)

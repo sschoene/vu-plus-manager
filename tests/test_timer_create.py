@@ -1745,6 +1745,10 @@ async def test_create_requires_opt_in_and_confirms_fresh_timer(hass, hass_ws_cli
               new_callable=AsyncMock, return_value=()) as timers,
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg",
               new_callable=AsyncMock, return_value=(EVENT,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=({"ref": "tv-bouquet:", "name": "TV"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_epg_timer",
               new_callable=AsyncMock, return_value="Created") as create,
     ):
@@ -1789,6 +1793,10 @@ async def test_rejects_unverified_event_and_duplicates(hass, hass_ws_client, eve
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", new_callable=AsyncMock, return_value=timers),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg", new_callable=AsyncMock, return_value=events),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=({"ref": "tv-bouquet:", "name": "TV"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_epg_timer", new_callable=AsyncMock) as create,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1808,15 +1816,18 @@ async def test_options_default_off_and_enable(hass):
         assert await hass.config_entries.async_setup(entry.entry_id)
         flow = await hass.config_entries.options.async_init(entry.entry_id)
         assert flow["type"] == FlowResultType.FORM
-        assert flow["data_schema"]({}) == {"enable_epg_timer_create": False, "enable_timer_management": False, "enable_timer_edit": False, "enable_timer_reschedule": False, "enable_autotimer_management": False, "enable_recording_delete": False, "enable_recording_stop_delete": False}
-        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"enable_epg_timer_create": True, "enable_timer_management": False, "enable_timer_edit": True, "enable_timer_reschedule": True, "enable_autotimer_management": True, "enable_recording_delete": True, "enable_recording_stop_delete": True})
+        assert flow["data_schema"]({}) == {"include_radio": True, "enable_epg_timer_create": False, "enable_timer_management": False, "enable_timer_edit": False, "enable_timer_reschedule": False, "enable_autotimer_management": False, "enable_recording_delete": False, "enable_recording_stop_delete": False}
+        result = await hass.config_entries.options.async_configure(flow["flow_id"], {"include_radio": False, "enable_epg_timer_create": True, "enable_timer_management": False, "enable_timer_edit": True, "enable_timer_reschedule": True, "enable_autotimer_management": True, "enable_recording_delete": True, "enable_recording_stop_delete": True})
         assert result["type"] == FlowResultType.CREATE_ENTRY
+        assert entry.options["include_radio"] is False
         assert entry.options["enable_epg_timer_create"] is True
         assert entry.options["enable_timer_edit"] is True
         assert entry.options["enable_timer_reschedule"] is True
         assert entry.options["enable_autotimer_management"] is True
         assert entry.options["enable_recording_delete"] is True
         assert entry.options["enable_recording_stop_delete"] is True
+        flow = await hass.config_entries.options.async_init(entry.entry_id)
+        assert flow["data_schema"]({})["include_radio"] is False
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -1864,6 +1875,10 @@ async def test_concurrent_requests_are_serialized(hass, hass_ws_client):
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", side_effect=snapshot),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", side_effect=timers),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg", new_callable=AsyncMock, return_value=(EVENT,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=({"ref": "tv-bouquet:", "name": "TV"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_epg_timer", new_callable=AsyncMock, side_effect=create_timer) as create,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1890,6 +1905,10 @@ async def test_write_failures_do_not_claim_success(hass, hass_ws_client, failure
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())) as snapshot,
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", new_callable=AsyncMock, return_value=()),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg", new_callable=AsyncMock, return_value=(EVENT,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=({"ref": "tv-bouquet:", "name": "TV"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_epg_timer", new_callable=AsyncMock, side_effect=failure) as create,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1917,6 +1936,10 @@ async def test_timeout_reconciles_matching_timer_without_claiming_success(hass, 
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, side_effect=[ReceiverData((), ()), ReceiverData((TIMER,), ())]),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", new_callable=AsyncMock, return_value=()),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg", new_callable=AsyncMock, return_value=(EVENT,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=({"ref": "tv-bouquet:", "name": "TV"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_epg_timer", new_callable=AsyncMock, side_effect=ConnectionError("timeout")) as create,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1940,6 +1963,10 @@ async def test_failed_checks_and_unconfirmed_writes(hass, hass_ws_client, failur
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_timers", new_callable=AsyncMock, side_effect=ConnectionError("offline") if failure_point == "timer_read" else None, return_value=()),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg", new_callable=AsyncMock, return_value=(EVENT,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=({"ref": "tv-bouquet:", "name": "TV"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_epg_timer", new_callable=AsyncMock, return_value="Created") as create,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1969,6 +1996,16 @@ async def test_timer_create_through_local_receiver_stub(hass, hass_ws_client, ai
         assert request.query["search"] == "Test"
         return web.json_response({"events": [EVENT]})
 
+    async def bouquets(request):
+        assert request.query["stype"] == "tv"
+        return web.json_response({"bouquets": [["tv-bouquet:", "TV"]]})
+
+    async def services(request):
+        assert request.query["sRef"] == "tv-bouquet:"
+        return web.json_response({
+            "services": [{"servicereference": "service:", "servicename": "Station"}],
+        })
+
     async def create(request):
         assert request.query["sRef"] == "service:"
         assert request.query["eventid"] == "42"
@@ -1979,6 +2016,8 @@ async def test_timer_create_through_local_receiver_stub(hass, hass_ws_client, ai
     app.router.add_get("/api/timerlist", timer_list)
     app.router.add_get("/api/movielist", movies)
     app.router.add_get("/api/epgsearch", search)
+    app.router.add_get("/api/bouquets", bouquets)
+    app.router.add_get("/api/getservices", services)
     app.router.add_get("/api/timeraddbyeventid", create)
     server = await aiohttp_server(app)
     entry = MockConfigEntry(

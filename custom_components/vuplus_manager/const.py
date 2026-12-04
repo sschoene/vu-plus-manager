@@ -4,6 +4,7 @@ from datetime import timedelta
 
 DOMAIN = "vuplus_manager"
 CONF_SCHEME = "scheme"
+CONF_INCLUDE_RADIO = "include_radio"
 CONF_ENABLE_EPG_TIMER_CREATE = "enable_epg_timer_create"
 CONF_ENABLE_TIMER_MANAGEMENT = "enable_timer_management"
 CONF_ENABLE_TIMER_EDIT = "enable_timer_edit"

@@ -36,8 +36,9 @@
     "step": {
       "init": {
         "title": "Receiver-Funktionen",
-        "description": "Schreibaktionen nur nach isolierten Tests und bestätigter Bereinigung auf diesem Receiver aktivieren. Nur Administratoren können sie nutzen. Das Löschen von Aufnahmen kann endgültig sein und folgt den Papierkorbeinstellungen des Receivers.",
+        "description": "Radio-Browsing ist schreibgeschützt. Schreibaktionen nur nach isolierten Tests und bestätigter Bereinigung auf diesem Receiver aktivieren. Nur Administratoren können sie nutzen. Das Löschen von Aufnahmen kann endgültig sein und folgt den Papierkorbeinstellungen des Receivers.",
         "data": {
+          "include_radio": "Radio in die schreibgeschützte Programmauswahl aufnehmen",
           "enable_epg_timer_create": "Ich habe die EPG-Timererstellung geprüft",
           "enable_timer_management": "Ich habe manuelle Timererstellung, Umschalten und Timerlöschen geprüft",
           "enable_timer_edit": "Ich habe das Umbenennen noch nicht laufender Timer mit Standardeinstellungen geprüft",

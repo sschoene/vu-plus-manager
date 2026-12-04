@@ -1,5 +1,6 @@
 """Authenticated receiver status and guarded timer API."""
 
+import asyncio
 from collections import Counter
 from copy import deepcopy
 from datetime import datetime
@@ -14,7 +15,15 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
-from .const import CAPABILITIES, CONF_ENABLE_EPG_TIMER_CREATE, CONF_ENABLE_TIMER_EDIT, CONF_ENABLE_TIMER_MANAGEMENT, CONF_ENABLE_TIMER_RESCHEDULE, DOMAIN
+from .const import (
+    CAPABILITIES,
+    CONF_ENABLE_EPG_TIMER_CREATE,
+    CONF_ENABLE_TIMER_EDIT,
+    CONF_ENABLE_TIMER_MANAGEMENT,
+    CONF_ENABLE_TIMER_RESCHEDULE,
+    CONF_INCLUDE_RADIO,
+    DOMAIN,
+)
 from .client import ApiError, OpenWebifError
 from .coordinator import VuPlusCoordinator
 from .epg import Event, parse_event, parse_integer, parse_named_reference, program_rows
@@ -31,6 +40,45 @@ from .websocket_recordings import action_enabled, load_recordings, recording_vie
 
 
 _MAX_EDIT_LOG_APPEND = 256
+_MAX_EPG_SERVICE_BOUQUETS = 32
+_EPG_SERVICE_LOOKUP_CONCURRENCY = 4
+_EPG_SERVICE_LOOKUP_TIMEOUT = 10
+
+
+def _radio_enabled(coordinator: VuPlusCoordinator) -> bool:
+    """Return whether this entry permits read-only radio browsing."""
+    return coordinator.config_entry.options.get(CONF_INCLUDE_RADIO, True) is True
+
+
+def _service_identity(reference: str) -> str:
+    """Normalize only trailing separators used inconsistently by receiver responses."""
+    return reference.rstrip(":")
+
+
+async def _tv_service_references(coordinator: VuPlusCoordinator) -> set[str]:
+    """Read bounded TV bouquet membership for safe EPG filtering and timer writes."""
+    bouquets = await coordinator.client.async_get_bouquets("tv")
+    if len(bouquets) > _MAX_EPG_SERVICE_BOUQUETS:
+        raise InvalidResponse("Too many TV bouquets to verify service kind")
+    semaphore = asyncio.Semaphore(_EPG_SERVICE_LOOKUP_CONCURRENCY)
+
+    async def get_service_references(bouquet: str) -> set[str]:
+        async with semaphore:
+            raw_services = await coordinator.client.async_get_services(bouquet)
+        services = [
+            parse_named_reference(item.get("servicereference"), item.get("servicename"))
+            for item in raw_services
+        ]
+        references = {_service_identity(service["ref"]) for service in services}
+        if "" in references:
+            raise InvalidResponse("Invalid TV service reference")
+        return references
+
+    service_lists = await asyncio.wait_for(
+        asyncio.gather(*(get_service_references(item["ref"]) for item in bouquets)),
+        timeout=_EPG_SERVICE_LOOKUP_TIMEOUT,
+    )
+    return set().union(*service_lists)
 
 
 @websocket_api.websocket_command(
@@ -155,7 +203,7 @@ async def websocket_refresh(
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/epg/bouquets",
     vol.Required("entry_id"): str,
-    vol.Required("kind"): vol.In(("tv",)),
+    vol.Required("kind"): vol.In(("tv", "radio")),
 })
 @websocket_api.async_response
 async def websocket_epg_bouquets(
@@ -165,6 +213,9 @@ async def websocket_epg_bouquets(
     coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if coordinator is None:
         connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    if msg["kind"] == "radio" and not _radio_enabled(coordinator):
+        connection.send_error(msg["id"], "radio_disabled", "Radio browsing is disabled.")
         return
     try:
         bouquets = await coordinator.client.async_get_bouquets(msg["kind"])
@@ -208,7 +259,7 @@ async def websocket_epg_services(
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/epg/browse",
     vol.Required("entry_id"): str,
-    vol.Required("kind"): vol.In(("tv",)),
+    vol.Required("kind"): vol.In(("tv", "radio")),
     vol.Required("bouquet"): vol.All(str, vol.Length(min=1, max=512)),
     vol.Required("day_offset"): vol.In(range(7)),
     vol.Optional("hour_offset", default=0): vol.In(range(0, 24, 2)),
@@ -221,6 +272,9 @@ async def websocket_epg_browse(
     coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if coordinator is None:
         connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    if msg["kind"] == "radio" and not _radio_enabled(coordinator):
+        connection.send_error(msg["id"], "radio_disabled", "Radio browsing is disabled.")
         return
     if type(msg["day_offset"]) is not int or type(msg["hour_offset"]) is not int:
         connection.send_error(msg["id"], "invalid_window", "Invalid EPG window.")
@@ -255,7 +309,8 @@ async def websocket_epg_browse(
         "end": end,
         "timers_stale": stale,
         "timer_create_available": (
-            coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
+            msg["kind"] == "tv"
+            and coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
             and connection.user is not None
             and connection.user.is_admin
         ),
@@ -265,7 +320,7 @@ async def websocket_epg_browse(
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/epg/current",
     vol.Required("entry_id"): str,
-    vol.Required("kind"): vol.In(("tv",)),
+    vol.Required("kind"): vol.In(("tv", "radio")),
     vol.Required("bouquet"): vol.All(str, vol.Length(min=1, max=512)),
     vol.Required("day_offset"): vol.In(range(7)),
     vol.Optional("hour_offset", default=0): vol.In(range(0, 24, 2)),
@@ -274,10 +329,13 @@ async def websocket_epg_browse(
 async def websocket_epg_current(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Return bounded current-program observations for each TV service."""
+    """Return bounded current-program observations for each selected service kind."""
     coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
     if coordinator is None:
         connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    if msg["kind"] == "radio" and not _radio_enabled(coordinator):
+        connection.send_error(msg["id"], "radio_disabled", "Radio browsing is disabled.")
         return
     if type(msg["day_offset"]) is not int or type(msg["hour_offset"]) is not int:
         connection.send_error(msg["id"], "invalid_window", "Invalid EPG window.")
@@ -335,7 +393,8 @@ async def websocket_epg_current(
         "coverage": "bounded",
         "timers_stale": stale,
         "timer_create_available": (
-            coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
+            msg["kind"] == "tv"
+            and coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
             and connection.user is not None
             and connection.user.is_admin
         ),
@@ -377,6 +436,7 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         msg["id"],
         {
             "available": coordinator.last_update_success,
+            "radio_enabled": _radio_enabled(coordinator),
             "last_success": coordinator.last_success.isoformat() if coordinator.last_success else None,
             "stale": not coordinator.last_update_success,
             "capabilities": {
@@ -943,8 +1003,35 @@ async def websocket_epg_search(
     except (OpenWebifError, InvalidResponse):
         connection.send_error(msg["id"], "epg_error", "The EPG search failed.")
         return
+    radio_enabled = _radio_enabled(coordinator)
+    timer_creation_configured = (
+        coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
+        and connection.user is not None
+        and connection.user.is_admin
+    )
+    tv_service_references: set[str] | None = None
+    service_kind_verification_failed = False
+    if not radio_enabled or timer_creation_configured:
+        try:
+            tv_service_references = await _tv_service_references(coordinator)
+        except (OpenWebifError, InvalidResponse, asyncio.TimeoutError):
+            if not radio_enabled:
+                connection.send_error(
+                    msg["id"],
+                    "epg_filter_failed",
+                    "Could not verify TV services while Radio is disabled.",
+                )
+                return
+            service_kind_verification_failed = timer_creation_configured
+    if not radio_enabled:
+        events = [
+            event for event in events
+            if tv_service_references is not None
+            and _service_identity(event["sref"]) in tv_service_references
+        ]
     coordinator.epg_search_supported = True
     stale = not coordinator.last_update_success
+    timer_create_available = timer_creation_configured and tv_service_references is not None
     connection.send_result(
         msg["id"],
         {
@@ -954,15 +1041,17 @@ async def websocket_epg_search(
                     "timer_status": "unknown"
                     if stale
                     else match_timer_status(event, coordinator.data.timers),
+                    "timer_create_available": (
+                        timer_create_available
+                        and tv_service_references is not None
+                        and _service_identity(event["sref"]) in tv_service_references
+                    ),
                 }
                 for event in events
             ],
             "timers_stale": stale,
-            "timer_create_available": (
-                coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
-                and connection.user is not None
-                and connection.user.is_admin
-            ),
+            "timer_create_available": timer_create_available,
+            "service_kind_verification_failed": service_kind_verification_failed,
             "timers_last_success": (
                 coordinator.last_success.isoformat() if coordinator.last_success else None
             ),
@@ -1025,8 +1114,16 @@ async def websocket_timer_create(
                 connection.send_error(msg["id"], "event_changed", "The EPG event is no longer uniquely available.")
                 return
             event = candidates[0]
+            tv_service_references = await _tv_service_references(coordinator)
+            if _service_identity(event["sref"]) not in tv_service_references:
+                connection.send_error(
+                    msg["id"],
+                    "service_not_tv",
+                    "EPG timer creation is available only for verified TV services.",
+                )
+                return
             timers = await coordinator.client.async_get_timers()
-        except (OpenWebifError, InvalidResponse):
+        except (OpenWebifError, InvalidResponse, asyncio.TimeoutError):
             connection.send_error(msg["id"], "timer_check_failed", "Could not verify the current EPG and timers.")
             return
         status = match_timer_status(event, timers)

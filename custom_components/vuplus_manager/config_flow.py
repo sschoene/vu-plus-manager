@@ -9,8 +9,19 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .client import AuthenticationError, OpenWebifClient, OpenWebifError
-from .const import CONF_ENABLE_AUTOTIMER_MANAGEMENT, CONF_ENABLE_EPG_TIMER_CREATE, CONF_ENABLE_TIMER_EDIT, CONF_ENABLE_TIMER_MANAGEMENT, CONF_ENABLE_TIMER_RESCHEDULE, CONF_SCHEME, DEFAULT_PORT, DOMAIN
-from .const import CONF_ENABLE_RECORDING_DELETE, CONF_ENABLE_RECORDING_STOP_DELETE
+from .const import (
+    CONF_ENABLE_AUTOTIMER_MANAGEMENT,
+    CONF_ENABLE_EPG_TIMER_CREATE,
+    CONF_ENABLE_TIMER_EDIT,
+    CONF_ENABLE_TIMER_MANAGEMENT,
+    CONF_ENABLE_TIMER_RESCHEDULE,
+    CONF_ENABLE_RECORDING_DELETE,
+    CONF_ENABLE_RECORDING_STOP_DELETE,
+    CONF_INCLUDE_RADIO,
+    CONF_SCHEME,
+    DEFAULT_PORT,
+    DOMAIN,
+)
 
 SCHEMA = vol.Schema(
     {
@@ -127,6 +138,10 @@ class VuPlusOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema({
+                vol.Required(
+                    CONF_INCLUDE_RADIO,
+                    default=self.config_entry.options.get(CONF_INCLUDE_RADIO, True),
+                ): bool,
                 vol.Required(
                     CONF_ENABLE_EPG_TIMER_CREATE,
                     default=self.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE, False),

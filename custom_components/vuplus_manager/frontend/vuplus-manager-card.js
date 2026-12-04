@@ -39,6 +39,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._timeline = new ProgramTimeline(this);
     this._selectedBrowseBouquet = "";
     this._selectedBrowseService = "";
+    this._radioEnabled = false;
   }
 
   /** Validate and apply the Home Assistant card configuration. */
@@ -65,6 +66,7 @@ class VuPlusManagerCard extends HTMLElement {
     if (this._config && oldLanguage !== hass.language) {
       const query = this._node("query").value;
       const browseFilter = this._node("browse-filter").value;
+      const browseKind = this._node("browse-kind").value;
       const browseWindow = this._node("browse-window").value;
       const browseHours = this._node("browse-hours").value;
       this._selectedBrowseBouquet = this._node("browse-bouquet").value || this._selectedBrowseBouquet;
@@ -78,6 +80,7 @@ class VuPlusManagerCard extends HTMLElement {
       this._renderShell();
       this._node("query").value = query;
       this._node("browse-filter").value = browseFilter;
+      this._node("browse-kind").value = browseKind === "radio" && this._radioEnabled ? "radio" : "tv";
       this._node("browse-window").value = browseWindow;
       this._node("browse-hours").value = browseHours;
       this._node("recording-folder").append(...folderOptions);
@@ -145,9 +148,9 @@ class VuPlusManagerCard extends HTMLElement {
           </section>
           <section id="epg-panel-program" role="tabpanel" aria-labelledby="epg-tab-program" tabindex="0" hidden>
           <form id="browse-form">
-            <label>${this._t("browseKind")}<select id="browse-kind" aria-label="${this._t("browseKind")}">
+            <label id="browse-kind-control" ${this._radioEnabled ? "" : "hidden"}>${this._t("browseKind")}<select id="browse-kind" aria-label="${this._t("browseKind")}">
               <option value="tv">${this._t("browseTv")}</option>
-              <option value="radio" disabled>${this._t("browseRadio")}</option>
+              <option value="radio">${this._t("browseRadio")}</option>
             </select></label>
             <label>${this._t("browseBouquet")}<select id="browse-bouquet" aria-label="${this._t("browseBouquet")}" disabled></select></label>
             <label>${this._t("browseWindow")}<select id="browse-window" aria-label="${this._t("browseWindow")}">
@@ -369,6 +372,7 @@ class VuPlusManagerCard extends HTMLElement {
         entry_id: this._config.entry_id,
       });
       if (requestId !== this._requestId) return;
+      this._applyRadioEnabled(result.radio_enabled === true);
       this._node("status").setAttribute("data-loading", "false");
       this._node("status").setAttribute("data-stale", String(Boolean(result.stale)));
       this._node("status").textContent = result.stale
@@ -379,10 +383,27 @@ class VuPlusManagerCard extends HTMLElement {
       }
     } catch (error) {
       if (requestId !== this._requestId) return;
+      this._applyRadioEnabled(false);
       this._node("status").setAttribute("data-loading", "false");
       this._node("status").textContent = this._t("statusError");
       this._node("status").setAttribute("data-stale", "true");
       console.error("Could not load receiver status", error);
+    }
+  }
+
+  /** Apply the server-authoritative read-only radio-browsing option. */
+  _applyRadioEnabled(enabled) {
+    const wasEnabled = this._radioEnabled;
+    this._radioEnabled = enabled === true;
+    this._node("browse-kind-control").hidden = !this._radioEnabled;
+    if (wasEnabled && !this._radioEnabled && this._node("browse-kind").value === "radio") {
+      this._node("browse-kind").value = "tv";
+      this._node("browse-bouquet").value = "";
+      this._node("browse-service").value = "";
+      this._selectedBrowseBouquet = "";
+      this._selectedBrowseService = "";
+      this._clearBrowse();
+      this._loadBouquets();
     }
   }
 
@@ -404,13 +425,25 @@ class VuPlusManagerCard extends HTMLElement {
         query,
       });
       if (requestId !== this._requestId || sequence !== this._searchSequence) return;
+      let timerNotice = "";
+      if (result.service_kind_verification_failed) {
+        timerNotice = this._t("timerServiceUnverified");
+      } else if (!result.timer_create_available) {
+        timerNotice = this._t("timerUnavailable");
+      }
       this._node("epg-message").textContent = [
         result.timers_stale ? this._t("staleTimers") : "",
-        !result.timer_create_available ? this._t("timerUnavailable") : "",
+        timerNotice,
         result.events.length ? "" : this._t("noEvents"),
       ].filter(Boolean).join(" ");
       for (const event of result.events) {
-        this._appendEvent("events", event, result.timer_create_available && !result.timers_stale, query, result.timers_stale);
+        this._appendEvent(
+          "events",
+          event,
+          result.timer_create_available && event.timer_create_available === true && !result.timers_stale,
+          query,
+          result.timers_stale,
+        );
       }
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._searchSequence) return;
@@ -480,6 +513,7 @@ class VuPlusManagerCard extends HTMLElement {
   async _loadBouquets() {
     const previousBouquet = this._node("browse-bouquet").value || this._selectedBrowseBouquet;
     const previousManualBouquet = this._node("manual-bouquet").value || this._selectedManualBouquet;
+    const kind = this._node("browse-kind").value;
     this._clearBrowse();
     const requestId = this._requestId;
     const sequence = this._bouquetSequence = (this._bouquetSequence || 0) + 1;
@@ -496,37 +530,44 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("browse-submit").disabled = true;
     this._node("browse-message").textContent = this._t("bouquetsLoading");
     try {
-      const result = await this._hass.callWS({
+      const browseResult = await this._hass.callWS({
         type: "vuplus_manager/epg/bouquets",
         entry_id: this._config.entry_id,
-        kind: this._node("browse-kind").value,
+        kind,
+      });
+      const manualResult = kind === "tv" ? browseResult : await this._hass.callWS({
+        type: "vuplus_manager/epg/bouquets",
+        entry_id: this._config.entry_id,
+        kind: "tv",
       });
       if (requestId !== this._requestId || sequence !== this._bouquetSequence) return;
-      for (const bouquet of result.bouquets) {
+      for (const bouquet of browseResult.bouquets) {
         const option = document.createElement("option");
         option.value = bouquet.ref;
         option.textContent = bouquet.name;
         select.append(option);
+      }
+      for (const bouquet of manualResult.bouquets) {
         const manualOption = document.createElement("option");
         manualOption.value = bouquet.ref;
         manualOption.textContent = bouquet.name;
         manual.append(manualOption);
       }
-      if (result.bouquets.length) {
-        select.value = result.bouquets.some((bouquet) => bouquet.ref === previousBouquet) ? previousBouquet : result.bouquets[0].ref;
-        manual.value = result.bouquets.some((bouquet) => bouquet.ref === previousManualBouquet) ? previousManualBouquet : result.bouquets[0].ref;
+      if (browseResult.bouquets.length) {
+        select.value = browseResult.bouquets.some((bouquet) => bouquet.ref === previousBouquet) ? previousBouquet : browseResult.bouquets[0].ref;
         this._selectedBrowseBouquet = select.value;
+      }
+      if (manualResult.bouquets.length) {
+        manual.value = manualResult.bouquets.some((bouquet) => bouquet.ref === previousManualBouquet) ? previousManualBouquet : manualResult.bouquets[0].ref;
         this._selectedManualBouquet = manual.value;
       }
-      select.disabled = !result.bouquets.length;
-      manual.disabled = !result.bouquets.length;
-      this._node("browse-submit").disabled = !result.bouquets.length;
-      this._node("browse-message").textContent = result.bouquets.length ? this._t("browseChoose") : this._t("noBouquets");
-      if (result.bouquets.length) {
-        this._loadManualServices();
-        this._browse();
-      }
+      select.disabled = !browseResult.bouquets.length;
+      manual.disabled = !manualResult.bouquets.length;
+      this._node("browse-submit").disabled = !browseResult.bouquets.length;
+      this._node("browse-message").textContent = browseResult.bouquets.length ? this._t("browseChoose") : this._t("noBouquets");
+      if (manualResult.bouquets.length) this._loadManualServices();
       else this._node("manual-services-message").textContent = this._t("noBouquets");
+      if (browseResult.bouquets.length) this._browse();
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._bouquetSequence) return;
       this._node("browse-message").textContent = this._t("bouquetsError");
@@ -643,6 +684,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("browse-message").textContent = [
       `${this._formatDate(this._browseStart)} – ${this._formatDate(this._browseEnd)}`,
       this._t("programBounded"),
+      this._node("browse-kind").value === "radio" ? this._t("radioEpgUnverified") : "",
       this._browseTimersStale ? this._t("staleTimers") : "",
       !this._browseTimerAvailable && !this._browseTimersStale ? this._t("timerUnavailable") : "",
       rows.length ? "" : this._t(filter && this._browsePrograms.length ? "noMatchingEvents" : "noEvents"),

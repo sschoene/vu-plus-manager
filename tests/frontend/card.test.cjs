@@ -293,6 +293,73 @@ test("EPG reports missing bouquets and current-program load errors", async () =>
   }
 });
 
+test("radio EPG browsing follows the server option, stays read-only and discards stale results", async () => {
+  const { card, nodes } = loadCard();
+  const requests = [];
+  let radioEnabled = true;
+  let radioBrowseCount = 0;
+  let resolveRadio;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      requests.push(message);
+      if (message.type.endsWith("/status")) return { stale: false, radio_enabled: radioEnabled };
+      if (message.type.endsWith("/epg/bouquets")) {
+        return { bouquets: message.kind === "radio" ? [{ ref: "radio:", name: "Radio" }] : [{ ref: "tv:", name: "TV" }] };
+      }
+      if (message.type.endsWith("/epg/services")) return { services: [{ ref: "tv-service:", name: "TV station" }] };
+      if (message.type.endsWith("/epg/current")) {
+        if (message.kind === "radio") {
+          radioBrowseCount += 1;
+          if (radioBrowseCount > 1) return new Promise((resolve) => { resolveRadio = resolve; });
+          return {
+            start: 100, end: 7300, timers_stale: false, timer_create_available: true,
+            programs: [],
+          };
+        }
+        return {
+          start: 100, end: 7300, timers_stale: false, timer_create_available: false,
+          programs: [{ service: { ref: "tv-service:", name: "TV station" }, current: null, current_status: "incomplete", next: null, next_status: "incomplete" }],
+        };
+      }
+      if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+      if (message.type.endsWith("/recordings/list")) return { recordings: [], total: 0 };
+      return {};
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("browse-kind-control").hidden, false);
+  assert.equal(nodes.get("manual-bouquet").value, "tv:");
+  assert.equal(nodes.get("manual-service").children[1].textContent, "TV station");
+
+  nodes.get("browse-kind").value = "radio";
+  await nodes.get("browse-kind").listeners.change();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(requests.filter((item) => item.type.endsWith("/epg/current")).at(-1).kind, "radio");
+  assert.equal(nodes.get("browse-message").textContent.includes("Radio EPG data is not verified"), true);
+  assert.equal(nodes.get("manual-bouquet").value, "tv:");
+  assert.equal(requests.filter((item) => item.type.endsWith("/epg/bouquets") && item.kind === "radio").length, 1);
+  const pendingRadioBrowse = card._browse();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(typeof resolveRadio, "function");
+
+  radioEnabled = false;
+  await card._loadStatus();
+  await new Promise((resolve) => setImmediate(resolve));
+  resolveRadio({
+    start: 100, end: 7300, timers_stale: false, timer_create_available: true,
+    programs: [{ service: { ref: "old-radio:", name: "Old radio" }, current: null, current_status: "incomplete", next: null, next_status: "incomplete" }],
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("browse-kind-control").hidden, true);
+  assert.equal(nodes.get("browse-kind").value, "tv");
+  assert.equal(nodes.get("browse-bouquet").value, "tv:");
+  assert.equal(card._browsePrograms.some((row) => row.service.ref === "old-radio:"), false);
+  assert.equal(requests.filter((item) => item.type.endsWith("/epg/current")).at(-1).kind, "tv");
+  await pendingRadioBrowse;
+});
+
 test("EPG loads the first bouquet and retains selections across refresh and language changes", async () => {
   const { card, nodes } = loadCard();
   const requests = [];
@@ -574,7 +641,7 @@ test("EPG timer creation remains busy until refreshed results are loaded", async
       }
       if (message.type.endsWith("/epg/search")) return {
         timers_stale: false, timer_create_available: true,
-        events: [{ id: 1, sref: "s:", title: "Test", begin_timestamp: 100, end_timestamp: 200, timer_status: created ? "active" : "none" }],
+        events: [{ id: 1, sref: "s:", title: "Test", begin_timestamp: 100, end_timestamp: 200, timer_status: created ? "active" : "none", timer_create_available: true }],
       };
       return { folders: [], rules: [] };
     },
@@ -904,7 +971,7 @@ test("card creates only an eligible timer and refreshes the search", async () =>
         created = true;
         return { outcome: "created" };
       }
-      return { timers_stale: false, timer_create_available: true, events: [{ ...event, timer_status: created ? "active" : "none" }] };
+      return { timers_stale: false, timer_create_available: true, events: [{ ...event, timer_status: created ? "active" : "none", timer_create_available: true }] };
     },
   };
   nodes.get("query").value = "Test";
@@ -930,13 +997,38 @@ test("card does not offer actions when unavailable, stale or already timed", asy
         if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
         if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
         if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
-        return { timers_stale: stale, timer_create_available: available, events: [{ id: 1, title: "Test", begin_timestamp: 1, end_timestamp: 2, timer_status: status }] };
+        return { timers_stale: stale, timer_create_available: available, events: [{ id: 1, title: "Test", begin_timestamp: 1, end_timestamp: 2, timer_status: status, timer_create_available: true }] };
       },
     };
     nodes.get("query").value = "Test";
     await card._search();
     assert.ok(nodes.get("events").children[0].children.every((child) => child.type !== "button"));
   }
+});
+
+test("card requires per-event TV verification before offering timer creation", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
+      return {
+        timers_stale: false,
+        timer_create_available: true,
+        events: [{
+          id: 1, title: "Radio program", begin_timestamp: 1, end_timestamp: 2,
+          timer_status: "none", timer_create_available: false,
+        }],
+      };
+    },
+  };
+  nodes.get("query").value = "Radio";
+  await card._search();
+  assert.ok(nodes.get("events").children[0].children.every((child) => child.type !== "button"));
 });
 
 test("card reports an uncertain timer outcome rather than success", async () => {
@@ -950,7 +1042,7 @@ test("card reports an uncertain timer outcome rather than success", async () => 
       if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
       if (message.type.endsWith("/recordings/list")) return { stale: false, total: 0, recordings: [] };
       if (message.type.endsWith("/timer/create")) throw { code: "timer_uncertain_found", message: "uncertain" };
-      return { timers_stale: false, timer_create_available: true, events: [{ id: 1, sref: "service:", title: "Test", begin_timestamp: 1, end_timestamp: 2, timer_status: "none" }] };
+      return { timers_stale: false, timer_create_available: true, events: [{ id: 1, sref: "service:", title: "Test", begin_timestamp: 1, end_timestamp: 2, timer_status: "none", timer_create_available: true }] };
     },
   };
   nodes.get("query").value = "Test";

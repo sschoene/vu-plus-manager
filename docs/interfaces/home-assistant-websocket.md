@@ -29,10 +29,12 @@ For example, an EPG search request and a synthetic successful response are:
       "longdesc": null,
       "begin_timestamp": 1900000000,
       "end_timestamp": 1900003600,
-      "timer_status": "none"
+      "timer_status": "none",
+      "timer_create_available": false
     }],
     "timers_stale": false,
     "timer_create_available": false,
+    "service_kind_verification_failed": false,
     "timers_last_success": "2030-03-17T17:00:00+00:00"
   }
 }
@@ -71,18 +73,29 @@ of a displayed item or automatically retry an uncertain write.
 
 | Command | Parameters | Result |
 |---|---|---|
-| `status` | None | `available`, `stale`, `last_success` (ISO timestamp or `null`), and `capabilities`, keyed by capability name with `available` and `reason`. |
-| `epg/search` | **R** `query`: trimmed nonempty string, max 200 | `events`, `timers_stale`, `timers_last_success`, `timer_create_available`. |
-| `epg/bouquets` | **R** `kind`: `"tv"` | `bouquets`: named references. Radio is not supported by this WebSocket API. |
-| `epg/services` | **R** `bouquet`: receiver-provided TV bouquet reference, 1–512 characters | `services`: named references. The bouquet is revalidated against the receiver. |
-| `epg/browse` | **R** `kind`, `bouquet`, `day_offset`; optional `hour_offset` | `services`, `events`, `start`, `end`, `timers_stale`, `timer_create_available`. |
-| `epg/current` | Same as `epg/browse` | `programs`, `start`, `end`, `coverage`, `timers_stale`, `timer_create_available`. |
+| `status` | None | `available`, `radio_enabled`, `stale`, `last_success` (ISO timestamp or `null`), and `capabilities`, keyed by capability name with `available` and `reason`. |
+| `epg/search` | **R** `query`: trimmed nonempty string, max 200 | `events` (each has `timer_create_available`), `timers_stale`, `timers_last_success`, `timer_create_available`, `service_kind_verification_failed`. |
+| `epg/bouquets` | **R** `kind`: `"tv"` or `"radio"` | `bouquets`: named references. Radio requires the `include_radio` option. |
+| `epg/services` | **R** `bouquet`: receiver-provided TV bouquet reference, 1–512 characters | `services`: named references. The bouquet is revalidated against TV bouquets; this remains the manual-timer service list. |
+| `epg/browse` | **R** `kind`, `bouquet`, `day_offset`; optional `hour_offset` | `services`, `events`, `start`, `end`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
+| `epg/current` | Same as `epg/browse` | `programs`, `start`, `end`, `coverage`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
 
-For both window commands, `kind` is `"tv"`, `day_offset` is an integer 0–6
+For both window commands, `kind` is `"tv"` or `"radio"`, `day_offset` is an integer 0–6
 and `hour_offset` is one of 0, 2, …, 22, default 0. They are elapsed offsets
 from request time, not local calendar boundaries. Browse returns overlapping
 events for one two-hour window. Current reads up to four sequential two-hour
 windows, without starting a window beyond the maximum allowed offset.
+`radio_enabled` defaults to `true` for entries without an explicitly stored
+option. When Radio is disabled, EPG search returns only events whose service
+references are verified in the receiver's TV bouquets; it fails with
+`epg_filter_failed` rather than returning unclassified results if that check
+cannot be completed. Timer creation is read-only for Radio events: each search
+event's `timer_create_available` is true only for an individually verified TV
+service and an otherwise eligible administrator request. If optional TV
+verification fails while Radio is enabled, search results remain available but
+timer creation is disabled and `service_kind_verification_failed` is true.
+Radio EPG data is unverified and may be empty; radio browsing routes do not
+offer EPG timer creation. Manual timer services and creation remain TV-only.
 
 Each current-program row contains `service`, `current`, `next`,
 `current_status` and `next_status`. Events may be `null`; `current_status`
@@ -110,7 +123,7 @@ action token before offering a mutation.
 | Command | Parameters | Result and restrictions |
 |---|---|---|
 | `timers/list` | Optional `offset`, `limit` | `timers`, `total`, `offset`, `stale`, `last_success`, `management_available`, `edit_available`, `reschedule_available`. Per-timer edit fields include `edit_token` or `edit_unavailable_reason`; one-minute shifts use `shift_minute_allowed` and `reschedule_unavailable_reason`. |
-| `timer/create` | **R** `query`, `sref`, `event_id`, `begin_timestamp`, `end_timestamp`, `confirm` | `{"outcome":"created","message":"..."}`. Event must still be uniquely found by the supplied search and not have an existing or uncertain timer. Requires EPG timer creation opt-in. |
+| `timer/create` | **R** `query`, `sref`, `event_id`, `begin_timestamp`, `end_timestamp`, `confirm` | `{"outcome":"created","message":"..."}`. Event must still be uniquely found by the supplied search, belong to a verified TV bouquet, and not have an existing or uncertain timer. Requires EPG timer creation opt-in; non-TV services return `service_not_tv`. |
 | `timer/manual_create` | **R** `bouquet`, `sref`, `name`, `begin`, `end`, `confirm`; optional `repeated` | `{"outcome":"created_disabled"}`. Requires timer management opt-in and a currently listed TV service. |
 | `timer/manage` | **R** `action`: `"toggle"` or `"delete"`; `token`, `confirm` | `{"outcome":"toggled"}` or `{"outcome":"deleted"}`. Requires timer management opt-in. Toggle is limited to uniquely identified future, idle, non-repeating recording timers, including EPG-associated timers; the full timer snapshot and all non-status fields are rechecked before and after the write. |
 | `timer/rename` | **R** `token`, `name`, `confirm` | `{"outcome":"renamed"}`. Requires timer edit opt-in. |
@@ -198,6 +211,10 @@ Each public rule includes `id`, `name`, `match`, `enabled`, `criteria`,
 `criteria` is a subset of rule attributes; filters contain `kind`, `field`
 and `value`. Destinations and raw service references are not exposed. An
 eligible disabled rule may include an opaque `token`.
+AutoTimer channel-name discovery skips Radio bouquet lookups when
+`include_radio` is disabled. This option only controls this integration's
+Radio EPG feature; it does not disable or modify rules already configured in
+the receiver's AutoTimer plugin.
 
 Create requires `name` and `match`; edit requires both plus the rule token;
 delete requires the rule token. Name and match are trimmed printable ASCII
@@ -209,7 +226,8 @@ Activation, active-rule editing and rule scans are not provided.
 
 Examples of application error codes include `not_found`, `invalid_bouquet`,
 `invalid_folder`, `invalid_time`, `invalid_name`, `timer_exists`,
-`timer_changed`, `timer_stale`, `timer_unavailable`, `timer_rejected`,
+`timer_changed`, `timer_stale`, `timer_unavailable`, `service_not_tv`,
+`epg_filter_failed`, `timer_rejected`,
 `timer_uncertain`, `timer_uncertain_found`, `recording_changed`,
 `recording_uncertain`, `recording_stop_uncertain`,
 `recording_stopped_delete_failed`, `autotimer_changed`,

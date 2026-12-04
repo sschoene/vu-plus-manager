@@ -53,7 +53,7 @@ For API contracts, receiver endpoints and safety limits, see the
 ### Not yet available
 
 - Saved EPG searches (deferred to a later phase; no new persistence is enabled).
-- Radio EPG browsing and arbitrary EPG time windows outside the offered two-hour steps.
+- Verified Radio EPG data on the tested receiver (observed empty) and arbitrary EPG time windows outside the offered two-hour steps.
 - Arbitrary timer time changes and edits to profiles not listed as supported.
 - Stopping recurring recordings or recordings without a verified timer
   association; deleting unsupported recording formats or ambiguous identities.
@@ -450,9 +450,11 @@ Lovelace resource entry or card configuration is needed.
 Browsing offers two-hour windows starting
 in two-hour increments over the next seven days. These are elapsed hours and can differ
 from the same local time on a later day at a daylight-saving transition.
-Radio browsing remains disabled because the tested radio EPG returned no
-events. Browse capability is checked against the configured receiver and
-may fail visibly on unverified images.
+Radio browsing is an optional read-only feature; the tested receiver returned
+no Radio EPG events, so support remains unverified. When the option is off,
+the Radio selector and Radio EPG results are unavailable, and EPG search only
+returns services verified through TV bouquets. Browse capability is checked
+against the configured receiver and may fail visibly on unverified images.
 When enabled for a verified receiver, administrators can confirm creation
 from an eligible EPG result and use the separately enabled supported timer and
 recording actions described above. Use **Refresh** to reload the displayed
