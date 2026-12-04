@@ -50,6 +50,23 @@ integration, not a complete upstream schema.
 | `/api/timerchange` | `sRef`, `begin`, `end`, `channelOld`, `beginOld`, `endOld`, `name`, `description`, `disabled`, `justplay`, `afterevent`, `repeated`, `vpsplugin_enabled`, `vpsplugin_overwrite`, `vpsplugin_time` | Explicit JSON success and message; compare returned fields after either edit, allowing appended logs and expected time-related changes. Not all derived timing values are verified. | Change timer |
 | `/api/moviedelete` | `sRef`; no `force` parameter | Requires explicit JSON success and a follow-up list check. Receiver deletion/trash behavior applies; recovery is not guaranteed. | Delete recording |
 
+### Recording storage data
+
+On 2026-12-04, a read-only check of the target receiver's `/api/movielist`
+found no filesystem capacity fields. `/api/about` reported one HDD with
+formatted `free`, `capacity` and `mount` fields, but no filesystem-total
+field. The default recording directory lexically matched its mount, while
+neither configured recording location did. A lexical path match alone does
+not prove filesystem identity, particularly with symlinks or nested mounts.
+
+The [upstream OpenWebif implementation](https://github.com/E2OpenPlugins/e2openplugin-OpenWebif/blob/master/plugin/controllers/models/info.py)
+calculates the HDD's free value from `statvfs` but its capacity from the
+physical disk size, not the filesystem total; both are formatted and rounded.
+That upstream source is not proof of the exact implementation on the tested
+receiver. Neither source establishes reliable used, free and total filesystem
+space for an arbitrary selected recording directory. The integration therefore
+does not present these HDD values as recording-folder storage statistics.
+
 The timer-change client sends the preserved description and disabled state,
 plus `justplay=0`, `afterevent=3`, `repeated=0`, `vpsplugin_enabled=0`,
 `vpsplugin_overwrite=0` and `vpsplugin_time=-1`. These values are appropriate
