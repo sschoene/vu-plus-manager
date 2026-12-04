@@ -111,6 +111,27 @@ def websocket_timers_list(
 
 
 @websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/refresh",
+    vol.Required("entry_id"): str,
+})
+@websocket_api.async_response
+async def websocket_refresh(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Refresh the receiver coordinator before the card reloads its snapshots."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    await coordinator.async_refresh()
+    connection.send_result(msg["id"], {
+        "available": coordinator.last_update_success,
+        "stale": not coordinator.last_update_success,
+        "last_success": coordinator.last_success.isoformat() if coordinator.last_success else None,
+    })
+
+
+@websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/epg/bouquets",
     vol.Required("entry_id"): str,
     vol.Required("kind"): vol.In(("tv",)),
@@ -1124,6 +1145,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_timer_reschedule)
     websocket_api.async_register_command(hass, websocket_timer_manage)
     websocket_api.async_register_command(hass, websocket_timers_list)
+    websocket_api.async_register_command(hass, websocket_refresh)
     websocket_api.async_register_command(hass, websocket_recordings_list)
     websocket_api.async_register_command(hass, websocket_recording_folders)
     websocket_api.async_register_command(hass, websocket_recording_manage)

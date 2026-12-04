@@ -1,12 +1,94 @@
 # Receiver Acceptance
 
 Status: **Not completed overall**. Individual approved receiver probes are
-recorded below; actual Home Assistant dashboard-to-receiver acceptance remains
+recorded below; overall Home Assistant dashboard-to-receiver acceptance remains
 open. Later phase sections supersede earlier historical availability statements.
 
 On 2026-12-03 the user accepted closing plan B with its documented timer
 profile restrictions and deferring real HA acceptance. This decision does not
 establish dashboard-to-receiver behavior or complete the all-timer editing goal.
+
+## Consolidated plan C4: AutoTimer dashboard check (2026-12-04)
+
+- The real HA card listed four enabled rules and reported AutoTimer API 1.3.
+  One separately approved, uniquely named disabled test rule was created and
+  the card reported verification. A receiver read confirmed exactly one
+  matching rule, with the intended match text and disabled state.
+- An independent serialized-XML fingerprint comparison showed a mismatch for
+  one existing rule between the initial and post-create snapshots. The cause
+  was not established; the integration reported its own immediate pre/post
+  verification successful. The edit test was suspended.
+- With separate approval, only the disabled test rule was deleted through
+  the card, which reported verification. A receiver read found it absent and
+  the four remaining serialized rule fingerprints matched the initial
+  snapshot. This does not explain the intermediate mismatch.
+- The receiver's rule XML contained service references but no populated
+  service names for the observed rules. The two distinct references did not
+  match services returned by the four TV bouquets. A clear channel-name
+  summary needs a verified resolution method; reference values must not be
+  shown as names. Other profiles and the real-HA edit workflow remain open.
+
+## Consolidated plan C1: manual timer dashboard check (2026-12-03)
+
+- On the actual shared HA dashboard, with explicit approval, one uniquely
+  named, disabled, non-recurring five-minute manual test timer was created
+  over seven days in the future. The card reported the operation verified;
+  its list showed the selected service, requested times and disabled state.
+- With separate approval, that specific test timer was deleted through the
+  card. The card again reported verification; the test timer was absent and
+  the four previously displayed timers retained their displayed names,
+  services, times and states. Other properties were not compared.
+- This establishes the observed HA workflow only for that one profile; it
+  does not establish manual margin configuration or other timer profiles.
+  The remaining C1 acceptance cases are still open.
+
+## Consolidated plan C1: recurring manual timer dashboard check (2026-12-04)
+
+- With separate approval, a uniquely named disabled Saturday-only timer was
+  created for a future five-minute interval on the selected TV service.
+  The HA card displayed the expected time, Saturday recurrence and disabled
+  state; its status reported the timer updated and verified.
+- A read-only receiver timer-list check found one exact match, disabled with
+  `repeated=32` (Saturday). The card did not offer a delete action for this
+  recurring timer. After separate cleanup approval, one exact receiver
+  delete request returned success. The following receiver list contained
+  three timers, no matching test timer, and all three pre-existing timer
+  identities. A subsequent HA refresh and full browser reload still showed
+  the old four-item coordinator snapshot, so HA-side reconciliation of this
+  direct receiver cleanup is not yet verified. No further write was sent.
+- This confirms only the Saturday mask and this HA/device profile. It does
+  not establish other recurrence masks, activation, recurring timer
+  management, or all conflict behavior. Resolve the stale HA snapshot before
+  starting another timer write.
+
+## Consolidated plan C3: recordings read-only dashboard check (2026-12-04)
+
+- The real HA card listed 23 recordings and its title sort returned entries
+  in ascending title order.
+- Selecting an available folder returned a "folder navigation unavailable"
+  status and retained the standard-folder data. Folder browsing therefore
+  remains unverified. No recording action was taken; the recording preserved
+  for earlier media inspection remains untouched.
+
+## Consolidated plan C1: EPG timer dashboard check (2026-12-03)
+
+- With separate approval, a future five-minute EPG event with no displayed
+  timer was used to create one timer through the actual HA card. The card
+  reported creation verified and subsequently displayed the event as having
+  an active timer. The timer list showed one matching active timer, with
+  five minutes before and ten minutes after the displayed event.
+- The first separately approved cleanup attempt reported a timer action
+  failure, and the card could not load the timer list. The cause was not
+  established. A read-only receiver check found the test timer still present
+  and active; the HA timer list subsequently loaded and showed it as well.
+- After another explicit approval, a second cleanup attempt through the card
+  reported success and verification. Both the HA list and a read-only
+  receiver check showed the matching test timer absent and four timers
+  remaining. Their displayed names, services, times and states matched the
+  pre-test display; other properties were not compared.
+- These observations apply to this event and receiver configuration only.
+  The displayed EPG status does not establish a duplicate-write rejection,
+  and other C1 cases remain open.
 
 ## Consolidated plan B2: disabled recurring timer edits (2026-12-03)
 
@@ -89,6 +171,9 @@ establish dashboard-to-receiver behavior or complete the all-timer editing goal.
 - The user reports successful EPG listing and search, timer creation and
   deletion, and recording deletion. No particular timer profile, recording
   type or receiver trash behavior can be inferred from these reports.
+- The user previously reported a manual timer created with configured
+  margins behaved correctly. No request/response, interval or margin values
+  were captured, so this does not establish manual pre/post-margin semantics.
 - The user reports the other requested checks passed, except for the issues
   below. These checks covered automatic bouquet/program loading, timeline
   navigation, dashboard layouts, refresh, displayed timer status, timer

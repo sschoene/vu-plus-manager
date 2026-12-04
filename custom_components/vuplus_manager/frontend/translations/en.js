@@ -16,6 +16,8 @@ export const english = {
   editorRetry: "Retry",
   loadingStatus: "Loading connection status…",
   refresh: "Refresh",
+  refreshingReceiver: "Refreshing receiver data…",
+  refreshFailed: "Could not refresh receiver data. Displayed data may be stale.",
   epgSearch: "EPG search",
   searchPlaceholder: "Search for a program",
   search: "Search",

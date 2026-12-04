@@ -16,6 +16,8 @@ export const de = {
   editorRetry: "Erneut versuchen",
   loadingStatus: "Lade Verbindungsstatus …",
   refresh: "Aktualisieren",
+  refreshingReceiver: "Aktualisiere Receiver-Daten …",
+  refreshFailed: "Receiver-Daten konnten nicht aktualisiert werden. Die Anzeige kann veraltet sein.",
   epgSearch: "EPG-Suche",
   searchPlaceholder: "Sendung suchen",
   search: "Suchen",

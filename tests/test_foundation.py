@@ -266,6 +266,45 @@ async def test_status_marks_failed_refresh_stale(hass, hass_ws_client):
 
 
 @pytest.mark.asyncio
+async def test_refresh_command_updates_the_coordinator_snapshot(hass, hass_ws_client):
+    """Refresh receiver data before exposing the next timer snapshot."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+    )
+    entry.add_to_hass(hass)
+    fresh_timer = {
+        "name": "Fresh",
+        "servicename": "Station",
+        "begin": 100,
+        "end": 200,
+        "disabled": 0,
+        "repeated": False,
+    }
+    with patch(
+        "custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+        new_callable=AsyncMock,
+        side_effect=[
+            ReceiverData(timers=(), recordings=()),
+            ReceiverData(timers=(fresh_timer,), recordings=()),
+        ],
+    ) as get_snapshot:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        websocket = await hass_ws_client()
+        await websocket.send_json_auto_id({"type": f"{DOMAIN}/refresh", "entry_id": entry.entry_id})
+        refreshed = await websocket.receive_json()
+        assert refreshed["success"]
+        assert refreshed["result"]["available"]
+        assert not refreshed["result"]["stale"]
+        assert get_snapshot.await_count == 2
+        await websocket.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        timers = await websocket.receive_json()
+        assert timers["result"]["total"] == 1
+        assert timers["result"]["timers"][0]["title"] == "Fresh"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_epg_search_exposes_fresh_and_stale_timer_state(hass, hass_ws_client):
     """Expose EPG results and never label stale timer data as current."""
     entry = MockConfigEntry(

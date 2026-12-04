@@ -326,6 +326,35 @@ test("EPG loads the first bouquet and retains selections across refresh and lang
   assert.match(card.shadowRoot.innerHTML, /Aktuelles Programm/);
 });
 
+test("global refresh updates the receiver snapshot before reloading card data", async () => {
+  const { card, nodes } = loadCard();
+  const requests = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      requests.push(message.type);
+      if (message.type.endsWith("/refresh")) return { stale: false };
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+      if (message.type.endsWith("/recordings/list")) return { recordings: [], total: 0 };
+      if (message.type.endsWith("/recordings/folders")) return { folders: [] };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/autotimer/list")) return { rules: [], management_available: false };
+      throw new Error("Unexpected request");
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  requests.length = 0;
+  await nodes.get("refresh").listeners.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  const refreshIndex = requests.indexOf("vuplus_manager/refresh");
+  const timersIndex = requests.indexOf("vuplus_manager/timers/list");
+  assert.ok(refreshIndex >= 0);
+  assert.ok(timersIndex > refreshIndex);
+  assert.equal(requests.filter((type) => type.endsWith("/timers/list")).length, 1);
+});
+
 test("timeline keeps a common time scale and makes missing and candidate data explicit", () => {
   const { card, nodes } = loadCard();
   card.setConfig({ entry_id: "entry" });

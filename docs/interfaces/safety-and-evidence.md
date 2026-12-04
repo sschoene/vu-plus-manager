@@ -80,6 +80,30 @@ is not evidence that a write failed or that it is safe to repeat.
 | Sanitized isolated receiver probes | Specific reported or observed read/write behavior on the tested device and profile. | General compatibility, all fields, all recurrence combinations, future versions or all conflict/trash scenarios. |
 | Real Home Assistant end-to-end acceptance | The particular tested dashboard-to-receiver workflow and environment. | Other environments or profiles. This acceptance remains open for the documented actions. |
 
+On 2026-12-03, real HA checks covered one disabled manual timer and one EPG
+timer creation and cleanup. The EPG timer showed five minutes of pre-margin
+and ten minutes of post-margin for that event. Its first cleanup attempt
+failed for an unknown reason; read-only checks preceded a separately approved
+successful retry. Other profiles and HA workflows remain unverified. See
+[receiver acceptance](../device-acceptance.md).
+
+On 2026-12-04, a disabled AutoTimer rule was created and removed through
+real HA with separate approvals. An intermediate fingerprint discrepancy
+for an existing rule was unexplained; the four original serialized rule
+fingerprints matched the initial snapshot after cleanup. Editing remains
+unverified in this workflow. The observed receiver's rule XML did not contain
+populated service names, and its rule references did not match the listed TV
+bouquet services. Do not treat unresolved references as channel names.
+
+On 2026-12-04, a disabled manual recurring timer was verified in HA and in
+the receiver as Saturday mask `32`, then removed after separate approval.
+Read-only recording sorting worked in HA; selecting a configured folder
+returned an unavailable warning and retained the standard-folder data.
+After the receiver confirmed deletion, HA still displayed the cached timer
+snapshot after refresh/reload; do not retry writes until state reconciliation
+is understood. Further timer profiles, folder navigation and destructive
+recording tests remain open.
+
 On 2026-12-03, the target receiver's read-only `/api/about` response identified
 a Vu+ Uno 4K with VTi 15.0.04, OpenVuPlus 3.0 and OpenWebif 1.2.8. The
 previously user-reported OpenWebif version was 1.2.0; the reason for the

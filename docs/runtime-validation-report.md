@@ -1,5 +1,33 @@
 # Runtime Validation Report
 
+## Consolidated plan C1: local preflight (2026-12-03)
+
+- Focused timer checks passed: 27 Python tests and 6 card tests, with no
+  failures or skips. They exercise local fixtures and HTTP receiver stubs,
+  including authorization, creation, conflicts, uncertainty and confirmation.
+- After the initial local preflight, the user shared the actual HA dashboard.
+  The timer tab displayed four timers and the manual creation dialog showed
+  that new timers are disabled and use the HA time zone. Subsequently one
+  approved manual test timer was created and, with separate approval, removed
+  through the card. See [Receiver acceptance](device-acceptance.md). Other
+  real HA-to-receiver acceptance and receiver margin behavior remain open.
+- A separately approved EPG creation was verified through the real card,
+  showing five minutes of pre-margin and ten minutes of post-margin for that
+  event. The first cleanup attempt failed with unknown cause; after a
+  read-only state check and fresh approval, a second attempt succeeded and
+  the receiver list confirmed the test timer absent. See
+  [Receiver acceptance](device-acceptance.md) for limitations.
+- A separately approved Saturday-only manual timer was verified disabled in
+  HA and independently as receiver recurrence mask `32`. The card did not
+  expose recurring-timer deletion; after separate approval, a single exact
+  receiver deletion succeeded and identity checks confirmed the three
+  pre-existing receiver timer identities remained. A later HA refresh and
+  full browser reload still showed the old four-item coordinator snapshot.
+  Do not repeat the write; HA reconciliation remains unverified. Read-only
+  recording title sorting worked; folder navigation returned an unavailable
+  warning and fell back to the standard-folder list. These observations do
+  not close C1 or C3.
+
 ## Consolidated plan A: dashboard follow-up (2026-12-03)
 
 - The user reports passing the requested dashboard checks except text selection,

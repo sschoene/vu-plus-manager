@@ -288,7 +288,7 @@ class VuPlusManagerCard extends HTMLElement {
       event.preventDefault();
       this._createManualTimer();
     });
-    this._node("refresh").addEventListener("click", () => this._refresh());
+    this._node("refresh").addEventListener("click", () => this._refresh(true));
     this._node("search-form").addEventListener("submit", (event) => {
       event.preventDefault();
       this._search();
@@ -330,8 +330,25 @@ class VuPlusManagerCard extends HTMLElement {
   }
 
   /** Refresh status and the first recording and timer pages. */
-  _refresh() {
+  async _refresh(refreshReceiver = false) {
     this._requestId += 1;
+    const requestId = this._requestId;
+    if (refreshReceiver) {
+      this._setActionNotice(this._t("refreshingReceiver"));
+      try {
+        const result = await this._hass.callWS({
+          type: "vuplus_manager/refresh",
+          entry_id: this._config.entry_id,
+        });
+        if (requestId !== this._requestId) return;
+        this._setActionNotice(result.stale ? this._t("refreshFailed") : "");
+      } catch (error) {
+        if (requestId !== this._requestId) return;
+        this._setActionNotice(this._t("refreshFailed"));
+        console.error("Could not refresh receiver data", error);
+      }
+    }
+    if (requestId !== this._requestId) return;
     this._loadStatus();
     this._loadRecordings(0);
     this._loadTimers(0);
