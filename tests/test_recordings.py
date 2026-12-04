@@ -3,7 +3,24 @@
 import pytest
 
 from custom_components.vuplus_manager.models import InvalidResponse
-from custom_components.vuplus_manager.recordings import filter_recordings, parse_recording
+from custom_components.vuplus_manager.recordings import (
+    filter_recordings,
+    parse_recording,
+    resolve_recording_bookmark,
+)
+
+
+def test_resolve_recording_bookmark_under_parent_directory():
+    """Resolve relative receiver bookmarks and preserve validated absolute paths."""
+    assert resolve_recording_bookmark("/private/movie/", "nested/") == "/private/movie/nested"
+    assert resolve_recording_bookmark("/private/movie", "/private/archive/") == "/private/archive"
+
+
+@pytest.mark.parametrize("bookmark", ["", ".", "../outside", "nested/../../outside"])
+def test_reject_unsafe_recording_bookmarks(bookmark):
+    """Reject empty, parent and self-referencing bookmark values."""
+    with pytest.raises(InvalidResponse):
+        resolve_recording_bookmark("/private/movie", bookmark)
 
 
 def test_filter_and_sort_recordings_without_exposing_paths():

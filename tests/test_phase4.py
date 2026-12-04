@@ -38,8 +38,10 @@ async def test_recording_folders_and_filtered_pages(hass, hass_ws_client, aiohtt
         """Echo the requested directory and return representative recording metadata."""
         directory = request.query["dirname"]
         calls.append(directory)
+        if directory == "/private/movie/nested":
+            return web.json_response({"directory": directory + "/", "bookmarks": [], "movies": []})
         return web.json_response({
-            "directory": directory + "/", "bookmarks": ["/private/movie/nested/"],
+            "directory": directory + "/", "bookmarks": ["nested/"] if directory == "/private/movie" else [],
             "movies": [
                 {"eventname": "First", "servicename": "Station", "recordingtime": 100, "filename": "/private/file.ts"},
                 {"eventname": "Second", "description": "First episode", "servicename": "Station", "recordingtime": 200},
@@ -73,7 +75,9 @@ async def test_recording_folders_and_filtered_pages(hass, hass_ws_client, aiohtt
         result = (await ws.receive_json())["result"]
         nested_id = next(item["id"] for item in result["folders"] if item["name"] == "nested")
         await ws.send_json_auto_id({**request, "folder_id": nested_id})
-        assert (await ws.receive_json())["success"]
+        nested_result = (await ws.receive_json())["result"]
+        assert nested_result["recordings"] == [] and nested_result["total"] == 0
+        assert "/private/movie/nested" in calls
         count = len(calls)
         for invalid in ("0" * 64, "/private/movie/"):
             await ws.send_json_auto_id({**request, "folder_id": invalid})

@@ -23,10 +23,69 @@
   receiver deletion succeeded and identity checks confirmed the three
   pre-existing receiver timer identities remained. A later HA refresh and
   full browser reload still showed the old four-item coordinator snapshot.
-  Do not repeat the write; HA reconciliation remains unverified. Read-only
+  This was the state then; the deployed-refresh reconciliation is recorded
+  below. Read-only
   recording title sorting worked; folder navigation returned an unavailable
   warning and fell back to the standard-folder list. These observations do
   not close C1 or C3.
+
+## Consolidated plan C1/C2: deployed refresh and manual interval (2026-12-04)
+
+- After the refresh fix was deployed to the HA test system, the explicit
+  dashboard refresh returned the three pre-existing timers and no longer
+  showed the stale recurring test timer. This matched the receiver list
+  previously confirmed after cleanup.
+- The previously approved disabled manual timer test was then created once
+  on Das Erste HD for 2026-12-13 12:00–12:05 Europe/Berlin. The card reported
+  it updated and verified, and the fresh list displayed the requested
+  interval and disabled state.
+- The displayed interval is verified for this timer; actual recording
+  margins remain unverified because this disabled timer has not recorded.
+  After separate cleanup approval, the card reported its removal and the
+  refreshed list returned the three pre-existing timers; no other timer was
+  changed.
+
+## Consolidated plan C4: disabled AutoTimer edit (2026-12-04)
+
+- With separate approval for each operation, a unique disabled test rule was
+  created, its search text was changed, and it was deleted. The HA card
+  reported creation, edit and cleanup verified; after cleanup its list
+  returned to the four original rules.
+- The test rule had no sender or bouquet filters. This does not verify edits
+  to existing receiver rules, time/channel criteria or channel-name
+  resolution. Existing rules were not changed.
+- A read-only expansion of an existing enabled rule showed technical search
+  and schedule criteria plus sender/bouquet counts, but no readable
+  time-range or channel-name summary. The rule was not changed.
+
+## Consolidated plan C3: folder navigation retest (2026-12-04)
+
+- After the refresh update, selecting "Filme" fell back to the standard list
+  (23 items); selecting "Serien" returned no recordings. Both showed the
+  folder-navigation-unavailable warning.
+- Title sorting returned the 23 fallback items in ascending order. The card
+  was restored to the standard-folder view (20 items). No recording action
+  was taken; the preserved B test recording remains untouched.
+
+## Consolidated plan D2: complete local regression suites (2026-12-04)
+
+- `.venv/bin/python -m pytest -q`: exit code 0, 276 passed, 0 failed.
+- `node --test tests/frontend/*.test.cjs`: exit code 0, 71 passed, 0 failed,
+  0 skipped. The suite logs expected errors for negative-path tests.
+- These local results do not replace the remaining real HA/receiver acceptance
+  for C1–C7.
+
+## Phase C closure decision (2026-12-04)
+
+- At the user's direction, Phase C is administratively closed with
+  outstanding tests documented. This is not an acceptance pass; the
+  unchecked C1–C7 criteria remain unaccepted.
+- Further receiver writes require separate approval naming the disposable
+  timer/recording/rule, the exact operation, and its cleanup. The preserved
+  B test recording and existing active scheduled timers remain untouched.
+- Folder navigation still fails for the tested receiver, and actual manual
+  recording margins and several timer/recording write workflows remain
+  unverified. See [Receiver acceptance](device-acceptance.md).
 
 ## Consolidated plan A: dashboard follow-up (2026-12-03)
 

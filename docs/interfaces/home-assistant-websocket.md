@@ -177,6 +177,9 @@ paths and unknown IDs are rejected. Recording items expose `title`,
 `description`, `service`, `recording_time` and `length`, each potentially
 `null`. Eligible items may also contain `action` and `action_token`.
 Pass the same folder ID used for the listing when managing a folder item.
+Relative receiver bookmarks are resolved against the selected directory;
+unsafe or invalid bookmarks fail folder discovery instead of falling back to
+the default recording snapshot.
 Only verified TS recording identities are eligible; a running recording
 must have a unique eligible non-repeating timer association.
 

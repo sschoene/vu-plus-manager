@@ -4,6 +4,10 @@ Status: **Not completed overall**. Individual approved receiver probes are
 recorded below; overall Home Assistant dashboard-to-receiver acceptance remains
 open. Later phase sections supersede earlier historical availability statements.
 
+On 2026-12-04, the user requested administrative closure of Phase C with
+documented open points. This does not constitute overall receiver acceptance;
+unverified workflows below remain unaccepted.
+
 On 2026-12-03 the user accepted closing plan B with its documented timer
 profile restrictions and deferring real HA acceptance. This decision does not
 establish dashboard-to-receiver behavior or complete the all-timer editing goal.
@@ -26,7 +30,19 @@ establish dashboard-to-receiver behavior or complete the all-timer editing goal.
   service names for the observed rules. The two distinct references did not
   match services returned by the four TV bouquets. A clear channel-name
   summary needs a verified resolution method; reference values must not be
-  shown as names. Other profiles and the real-HA edit workflow remain open.
+  shown as names. Editing an existing receiver-managed disabled rule remains
+  open.
+- In a separate approved probe, the card created a uniquely named disabled
+  test rule with search text `VU-MANAGER-C4-EDIT-PROBE`, edited only that
+  text to `VU-MANAGER-C4-EDIT-UPDATED`, and reported both operations verified.
+  The rule had no sender or bouquet filters. After separate cleanup approval,
+  the card reported it deleted; the list returned to the four original rules.
+  This verifies only a disabled synthetic search-text edit, not editing an
+  existing receiver rule, time/channel criteria, or channel-name resolution.
+- A read-only expansion of an existing enabled rule showed its match text and
+  technical `searchType`, `offset`, day-of-week and sender/bouquet counts.
+  The card did not provide a readable time-range or channel-name summary.
+  The existing rule was not changed.
 
 ## Consolidated plan C1: manual timer dashboard check (2026-12-03)
 
@@ -54,12 +70,28 @@ establish dashboard-to-receiver behavior or complete the all-timer editing goal.
   delete request returned success. The following receiver list contained
   three timers, no matching test timer, and all three pre-existing timer
   identities. A subsequent HA refresh and full browser reload still showed
-  the old four-item coordinator snapshot, so HA-side reconciliation of this
-  direct receiver cleanup is not yet verified. No further write was sent.
+  the old four-item coordinator snapshot at that time. The later deployed
+  refresh and reconciliation are recorded under C2 below. No further write
+  was sent during the stale-snapshot check.
 - This confirms only the Saturday mask and this HA/device profile. It does
   not establish other recurrence masks, activation, recurring timer
-  management, or all conflict behavior. Resolve the stale HA snapshot before
-  starting another timer write.
+  management, or all conflict behavior.
+
+## Consolidated plan C2: manual timer interval check (2026-12-04)
+
+- After the refresh fix was deployed to the HA test system, an explicit card
+  refresh returned the three pre-existing timers; the stale fourth recurring
+  timer was absent, matching the receiver list previously confirmed after
+  cleanup.
+- Following that reconciliation, the previously approved test timer
+  `VU-MANAGER-C2-20261213` was created once on Das Erste HD for
+  2026-12-13 12:00–12:05 Europe/Berlin. The HA card reported the timer
+  updated and verified, and listed it disabled with the requested interval.
+- This confirms the displayed timer interval for this manual timer only.
+  Because it is disabled and has not recorded, actual receiver recording
+  pre/post margins remain unverified. After separate cleanup approval, the
+  card reported the test timer removed and its refreshed list returned the
+  three pre-existing timers. No other timer was changed.
 
 ## Consolidated plan C3: recordings read-only dashboard check (2026-12-04)
 
@@ -69,6 +101,12 @@ establish dashboard-to-receiver behavior or complete the all-timer editing goal.
   status and retained the standard-folder data. Folder browsing therefore
   remains unverified. No recording action was taken; the recording preserved
   for earlier media inspection remains untouched.
+- After the refresh update, folder navigation was retested read-only:
+  selecting "Filme" returned the standard-folder fallback with 23 recordings;
+  selecting "Serien" returned no recordings. Both selections reported folder
+  navigation unavailable. Title sorting still returned the 23 fallback items
+  in ascending order; the card was restored to the standard-folder view with
+  20 recordings. No recording was changed or deleted.
 
 ## Consolidated plan C1: EPG timer dashboard check (2026-12-03)
 

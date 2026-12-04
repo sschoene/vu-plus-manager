@@ -100,9 +100,33 @@ the receiver as Saturday mask `32`, then removed after separate approval.
 Read-only recording sorting worked in HA; selecting a configured folder
 returned an unavailable warning and retained the standard-folder data.
 After the receiver confirmed deletion, HA still displayed the cached timer
-snapshot after refresh/reload; do not retry writes until state reconciliation
-is understood. Further timer profiles, folder navigation and destructive
-recording tests remain open.
+snapshot after refresh/reload at that time. The later deployed-refresh
+reconciliation is recorded below. Further timer profiles, folder navigation
+and destructive recording tests remain open.
+
+After the refresh fix was deployed to the HA test system, an explicit card
+refresh showed the three pre-existing timers and no longer showed the deleted
+recurring test timer, matching the receiver list previously confirmed after
+cleanup. The previously approved disabled manual C2 test timer was then
+created once; HA verified and displayed its requested five-minute interval.
+Actual recording margins remain unverified because this disabled test timer
+has not recorded. After separate cleanup approval, the card reported its
+removal and the refreshed timer list returned the three pre-existing timers.
+
+On 2026-12-04, a separate disabled AutoTimer test rule was created, its search
+text was changed, and it was removed, each with specific approval. HA
+reported verification and the list returned to the four original rules. The
+test rule had no service/bouquet filters; this does not verify editing
+existing rules or resolving service references to channel names. A read-only
+expanded view of an active rule showed technical search/schedule fields and
+sender/bouquet counts, not a readable time-range or channel-name summary; the
+active rule was left unchanged.
+
+The recording-folder check was repeated read-only: the "Filme" selection
+returned the standard-folder fallback and "Serien" returned no recordings;
+both displayed the unavailable warning. Title sorting continued to work on
+the fallback list. No recording actions were taken, and the preserved B test
+recording remains untouched.
 
 On 2026-12-03, the target receiver's read-only `/api/about` response identified
 a Vu+ Uno 4K with VTi 15.0.04, OpenVuPlus 3.0 and OpenWebif 1.2.8. The
@@ -127,3 +151,9 @@ For planned future receiver checks, follow the
 [Bruno safety and setup instructions](../../bruno/README.md) and obtain
 fresh approval before each write. Store only sanitized findings in versioned
 documentation.
+
+Phase C was administratively closed on 2026-12-04 by user direction, with
+unchecked tests explicitly remaining unaccepted. Any new receiver mutation
+requires separate approval for a named object, exact operation and cleanup.
+Keep the preserved B test recording and existing active timers untouched
+unless the user names and approves a specific operation for them.

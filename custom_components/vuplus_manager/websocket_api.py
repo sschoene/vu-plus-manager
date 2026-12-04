@@ -19,7 +19,12 @@ from .client import ApiError, OpenWebifError
 from .coordinator import VuPlusCoordinator
 from .epg import Event, parse_event, parse_integer, parse_named_reference, program_rows
 from .models import InvalidResponse
-from .recordings import filter_recording_metadata, parse_recording, recording_directory
+from .recordings import (
+    filter_recording_metadata,
+    parse_recording,
+    recording_directory,
+    resolve_recording_bookmark,
+)
 from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, valid_timer_edit_name, verified_minute_shift
 from .websocket_autotimer import websocket_autotimer_list, websocket_autotimer_manage
 from .websocket_recordings import action_enabled, load_recordings, recording_views, websocket_recording_manage
@@ -1051,7 +1056,7 @@ async def websocket_recording_folders(
             bookmarks = payload.get("bookmarks")
             if not isinstance(bookmarks, list):
                 raise InvalidResponse("Invalid recording bookmarks")
-            paths.update(recording_directory(path) for path in bookmarks)
+            paths.update(resolve_recording_bookmark(directory, path) for path in bookmarks)
             paths.add(directory)
         folders = [_recording_folder(coordinator, path) for path in sorted(paths)]
     except (OpenWebifError, InvalidResponse):

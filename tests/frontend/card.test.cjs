@@ -1630,6 +1630,39 @@ test("recording controls send opaque folders, filters, sorting and pagination", 
   assert.equal(calls.some((call) => "dirname" in call), false);
 });
 
+test("recording folder failures stay visible without switching to the default snapshot", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/autotimer/list")) return { rules: [], management_available: false };
+      if (message.type.endsWith("/recordings/folders")) {
+        if (message.folder_id) throw { code: "folders_error" };
+        return { folders: [{ id: "opaque", name: "Archive" }] };
+      }
+      if (message.type.endsWith("/recordings/list")) {
+        return { stale: false, total: 0, services: [], recordings: [] };
+      }
+      throw new Error("Unexpected request");
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  const select = nodes.get("recording-folder");
+  select.value = "opaque";
+  await select.listeners.change();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(select.value, "opaque");
+  assert.match(nodes.get("recording-folders-message").textContent, /folder navigation unavailable/i);
+  assert.match(nodes.get("recordings-message").textContent, /no recordings found/i);
+  assert.equal(calls.filter((call) => call.type.endsWith("/recordings/list")).at(-1).folder_id, "opaque");
+});
+
 test("AutoTimer displays active-rule warnings and confirms disabled-rule actions", async () => {
   let confirmed = false;
   const { card, nodes } = loadCard({ confirm() { return confirmed; } });

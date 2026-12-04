@@ -19,6 +19,18 @@ def recording_directory(value: object) -> str:
     return str(PurePosixPath(value))
 
 
+def resolve_recording_bookmark(directory: object, bookmark: object) -> str:
+    """Resolve a receiver bookmark against its current directory safely."""
+    parent = recording_directory(directory)
+    if not isinstance(bookmark, str) or not bookmark:
+        raise InvalidResponse("Invalid recording bookmark")
+    path = bookmark if bookmark.startswith("/") else f"{parent.rstrip('/')}/{bookmark}"
+    resolved = recording_directory(path)
+    if resolved == parent:
+        raise InvalidResponse("Invalid recording bookmark")
+    return resolved
+
+
 class Recording(TypedDict):
     """Public recording metadata without receiver filesystem paths."""
 

@@ -37,7 +37,7 @@ integration, not a complete upstream schema.
 | Endpoint | Parameters sent | Expected response / use | Effect |
 |---|---|---|---|
 | `/api/timerlist` | None | `timers` array; used for snapshot, matching and pre/post-write checks. | Read |
-| `/api/movielist` | Optional `dirname` | `movies` array; directory reads also validate returned `directory` and, for folder discovery, `bookmarks`. | Read |
+| `/api/movielist` | Optional `dirname` | `movies` array; directory reads validate returned `directory`. On the tested receiver, `bookmarks` are relative directory names and are resolved against the requested `dirname`; validated absolute bookmarks remain supported. | Read |
 | `/api/getlocations` | None | `locations` array of directory strings. | Read |
 | `/api/epgsearch` | `search` | `events` array with event identity, service, Unix begin and duration. | Read |
 | `/api/bouquets` | `stype` | `bouquets` array of `[reference, name]` pairs. WebSocket browsing requests `tv`. | Read |
