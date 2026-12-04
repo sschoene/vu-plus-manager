@@ -413,6 +413,8 @@ again to browse a future window. The separate search remains available.
 Switching views preserves loaded results, filters and unfinished input without
 making write requests.
 Selections are local to the current card, not stored in the browser.
+In **Recordings**, the filters are initially hidden; use **Filters** to show
+or hide them without changing the selections or the results.
 
 Lists show compact title/channel/time/status summaries. Eligible timer and
 recording deletion controls appear in the row header; their confirmations

@@ -53,6 +53,7 @@ export const english = {
   programBounded: "Limited EPG window; additional programs may be missing.",
   recordings: "Recordings",
   recordingFolder: "Recording folder",
+  recordingFilters: "Filters",
   recordingDefault: "Default folder (snapshot)",
   recordingQuery: "Search recordings",
   recordingService: "Recording channel",

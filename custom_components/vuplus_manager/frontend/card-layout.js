@@ -132,6 +132,7 @@ export class CardLayout {
       autotimer: '<path d="M20 9a8 8 0 0 0-14-3L3 9m0-6v6h6M4 15a8 8 0 0 0 14 3l3-3m0 6v-6h-6"/>',
       refresh: '<path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/>',
       search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+      filter: '<path d="M3 4h18l-7 8v7l-4 2v-9L3 4Z"/>',
       add: '<path d="M12 5v14M5 12h14"/>',
     };
     return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shapes[name]}</svg>`;

@@ -40,6 +40,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._selectedBrowseBouquet = "";
     this._selectedBrowseService = "";
     this._radioEnabled = false;
+    this._recordingFiltersOpen = false;
   }
 
   /** Validate and apply the Home Assistant card configuration. */
@@ -175,8 +176,11 @@ class VuPlusManagerCard extends HTMLElement {
           </section>
           </section>
           <section id="panel-recordings" role="tabpanel" aria-labelledby="tab-recordings" tabindex="0" hidden>
-          <div class="section-heading"><h2>${this._t("recordings")}</h2></div>
-          <form id="recordings-form">
+          <div class="section-heading">
+            <h2>${this._t("recordings")}</h2>
+            <button type="button" id="recording-filters-toggle" aria-controls="recordings-form" aria-expanded="${this._recordingFiltersOpen}">${this._layout.icon("filter")}${this._t("recordingFilters")}</button>
+          </div>
+          <form id="recordings-form" ${this._recordingFiltersOpen ? "" : "hidden"}>
             <label>${this._t("recordingFolder")}<select id="recording-folder" aria-label="${this._t("recordingFolder")}"></select></label>
             <label>${this._t("recordingQuery")}<input id="recording-query" type="search" aria-label="${this._t("recordingQuery")}" placeholder="${this._t("recordingQuery")}" maxlength="200"></label>
             <label>${this._t("recordingService")}<select id="recording-service" aria-label="${this._t("recordingService")}"></select></label>
@@ -250,6 +254,10 @@ class VuPlusManagerCard extends HTMLElement {
     defaultFolder.value = "";
     defaultFolder.textContent = this._t("recordingDefault");
     this._node("recording-folder").replaceChildren(defaultFolder);
+    this._setRecordingFiltersOpen(this._recordingFiltersOpen);
+    this._node("recording-filters-toggle").addEventListener("click", () => {
+      this._setRecordingFiltersOpen(!this._recordingFiltersOpen);
+    });
     this._node("recordings-form").addEventListener("submit", (event) => {
       event.preventDefault();
       this._loadRecordings(0);
@@ -981,6 +989,13 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("timer-action-message").textContent = message;
     this._node("manual-action-message").textContent = message;
     this._setActionNotice(message);
+  }
+
+  /** Show or hide recording filters without changing their values or results. */
+  _setRecordingFiltersOpen(open) {
+    this._recordingFiltersOpen = open;
+    this._node("recordings-form").hidden = !open;
+    this._node("recording-filters-toggle").setAttribute("aria-expanded", String(open));
   }
 
   /** Discover roots and bookmarks only through server-issued folder IDs. */

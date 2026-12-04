@@ -53,6 +53,7 @@ export const de = {
   programBounded: "Begrenzter EPG-Ausschnitt; weitere Sendungen können fehlen.",
   recordings: "Aufnahmen",
   recordingFolder: "Aufnahmeordner",
+  recordingFilters: "Filter",
   recordingDefault: "Standardordner (Datenstand)",
   recordingQuery: "Aufnahmen durchsuchen",
   recordingService: "Aufnahmesender",

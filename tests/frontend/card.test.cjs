@@ -1781,6 +1781,59 @@ test("manual timer channel errors are visible and prevent creation", async () =>
   assert.equal(calls.some((call) => call.type.endsWith("/timer/manual_create")), false);
 });
 
+test("recording filters open and close without changing results or selections", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  assert.match(card.shadowRoot.innerHTML, /<button type="button" id="recording-filters-toggle"[^>]*aria-controls="recordings-form"/);
+  assert.match(card.shadowRoot.innerHTML, /<form id="recordings-form" hidden>/);
+  const button = nodes.get("recording-filters-toggle");
+  const form = nodes.get("recordings-form");
+  assert.equal(form.hidden, true);
+  assert.equal(button["aria-expanded"], "false");
+  card.hass = {
+    language: "en",
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+      if (message.type.endsWith("/timers/list")) return { stale: false, total: 0, timers: [] };
+      if (message.type.endsWith("/autotimer/list")) return { rules: [], management_available: false };
+      if (message.type.endsWith("/recordings/folders")) return { folders: [{ id: "opaque", name: "Archive" }] };
+      if (message.type.endsWith("/recordings/list")) return {
+        stale: false, total: 1, services: ["Station"],
+        recordings: [{ title: "Test", service: "Station", recording_time: 100 }],
+      };
+      throw new Error("Unexpected request");
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  button.listeners.click();
+  assert.equal(form.hidden, false);
+  assert.equal(button["aria-expanded"], "true");
+  nodes.get("recording-folder").value = "opaque";
+  nodes.get("recording-query").value = "Series";
+  nodes.get("recording-service").value = "Station";
+  nodes.get("recording-sort").value = "title";
+  const results = nodes.get("recordings").children;
+  const callCount = calls.length;
+  button.listeners.click();
+  assert.equal(form.hidden, true);
+  assert.equal(button["aria-expanded"], "false");
+  assert.equal(nodes.get("recordings").children, results);
+  assert.equal(calls.length, callCount);
+  button.listeners.click();
+  assert.equal(form.hidden, false);
+  assert.deepEqual(
+    ["recording-folder", "recording-query", "recording-service", "recording-sort"].map((id) => nodes.get(id).value),
+    ["opaque", "Series", "Station", "title"],
+  );
+  card.hass = { ...card._hass, language: "de" };
+  assert.equal(nodes.get("recordings-form").hidden, false);
+  assert.equal(nodes.get("recording-filters-toggle")["aria-expanded"], "true");
+});
+
 test("recording controls send opaque folders, filters, sorting and pagination", async () => {
   const { card, nodes } = loadCard();
   const calls = [];
