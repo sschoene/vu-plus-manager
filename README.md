@@ -13,6 +13,8 @@ from a Vu+ receiver through its local OpenWebif interface.
 - Connect one receiver over HTTP or HTTPS, with optional Basic authentication.
 - Poll the receiver's timer and default recording lists every five minutes.
 - Search the EPG on demand and compare events with existing timers.
+- Add independent dashboard search cards with a saved title query, TV bouquet,
+  channel selection and future search period; group results by broadcast day.
 - Browse TV bouquets in a current/next program timeline, with channel and text
   filters, descriptions and future time selection. Data is bounded and may be
   incomplete; the next displayed program is a candidate.
@@ -53,7 +55,7 @@ For API contracts, receiver endpoints and safety limits, see the
 
 ### Not yet available
 
-- Saved EPG searches (deferred to a later phase; no new persistence is enabled).
+- Server-side saved EPG searches and automatic timer creation from search cards.
 - Verified Radio EPG data on the tested receiver (observed empty) and arbitrary EPG time windows outside the offered two-hour steps.
 - Arbitrary timer time changes and edits to profiles not listed as supported.
 - Stopping recurring recordings or recordings without a verified timer
@@ -442,6 +444,47 @@ timer editing and AutoTimer criteria/editing. Search-result EPG descriptions
 expand under **Details**; timeline descriptions appear in the selected
 program's dialog. Capability help and rule creation are also collapsed
 until requested.
+
+#### Independent EPG search card
+
+Add **Vu+ EPG Search** from the dashboard card picker. In its visual editor,
+choose the integration and a TV bouquet, enter a title search term, select one
+or more channels (or **All channels**) and choose a period of 1–365 elapsed
+days or all results available from the receiver. The default is seven days.
+The all-channels option also includes channels added to the bouquet later.
+Each card has its own dashboard configuration.
+
+Results are loaded when the card opens and on **Refresh**; there is no
+automatic timer creation. Only future title matches in the selected bouquet
+and period are shown, grouped by the broadcast date in Home Assistant's time
+zone. Search results depend on the receiver's available EPG and may be
+incomplete. Refresh also updates the receiver timer snapshot.
+
+When available, program descriptions are shown as a single-line preview;
+additional or truncated text can be expanded.
+
+Each result displays its timer status. Eligible timer creation and removal
+require the respective administrator options, a user with control permission,
+fresh data and confirmation. Removal is offered only for a uniquely matched
+future, idle, non-repeating EPG timer with the same nonzero event ID. Manual,
+running, recurring or ambiguous timers are not removed from this card. If an
+action outcome is uncertain, check the receiver before retrying.
+
+For YAML dashboards the same card can be configured as:
+
+```yaml
+type: custom:vuplus-search-card
+entry_id: CONFIG_ENTRY_ID
+query: News
+bouquet: RECEIVER_BOUQUET_REFERENCE
+days: 7
+# Omit services (or use null) for all channels, including newly added ones.
+services:
+  - RECEIVER_SERVICE_REFERENCE
+```
+
+Use the visual editor to select receiver-provided references. Set `days: 0`
+for all receiver-provided future results; `services: []` is invalid.
 
 Eligible users open **Create manual timer** in the Timers tab to use
 a modal form. Closing it or pressing Escape sends no request and retains the

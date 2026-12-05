@@ -46,7 +46,7 @@ def test_manifest_mismatch(release_tree):
 
 
 @pytest.mark.parametrize(
-    "module", ["translations/de.js", "translations/en.js", "card-editor.js"]
+    "module", ["translations/de.js", "translations/en.js", "card-editor.js", "epg-search-card.js"]
 )
 def test_missing_transitive_frontend_module(release_tree, module):
     """Fail if a local module imported by the shipped card is absent."""

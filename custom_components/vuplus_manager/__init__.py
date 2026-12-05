@@ -62,6 +62,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 False,
             ),
             StaticPathConfig(
+                "/vuplus_manager/epg-search-card.js",
+                str(Path(__file__).parent / "frontend" / "epg-search-card.js"),
+                False,
+            ),
+            StaticPathConfig(
                 "/vuplus_manager/program-timeline.js",
                 str(Path(__file__).parent / "frontend" / "program-timeline.js"),
                 False,

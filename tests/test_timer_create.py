@@ -1088,6 +1088,61 @@ async def test_rename_is_not_offered_for_unverified_profiles(hass, hass_ws_clien
 
 
 @pytest.mark.asyncio
+async def test_epg_search_delete_token_is_guarded_and_unambiguous(hass, hass_ws_client, hass_read_only_access_token):
+    """Search offers deletion only for a unique eligible timer and authorized user."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    timer = {**MANUAL, "eit": 42, "disabled": 0, "state": 0}
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData((timer,), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg",
+              new_callable=AsyncMock, return_value=(EVENT,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        readonly = await hass_ws_client(access_token=hass_read_only_access_token)
+        request = {"type": f"{DOMAIN}/epg/search", "entry_id": entry.entry_id, "query": "Test"}
+        await ws.send_json_auto_id(request.copy())
+        event = (await ws.receive_json())["result"]["events"][0]
+        assert len(event["timer_delete_token"]) == 64
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+        assert event["timer_delete_token"] == (await ws.receive_json())["result"]["timers"][0]["delete_token"]
+        await readonly.send_json_auto_id(request.copy())
+        assert "timer_delete_token" not in (await readonly.receive_json())["result"]["events"][0]
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator.data = ReceiverData(({**timer, "disabled": 1, "state": 3},), ())
+        await ws.send_json_auto_id(request.copy())
+        assert "timer_delete_token" in (await ws.receive_json())["result"]["events"][0]
+        hass.config_entries.async_update_entry(entry, options={"enable_timer_management": False})
+        await ws.send_json_auto_id(request.copy())
+        assert "timer_delete_token" not in (await ws.receive_json())["result"]["events"][0]
+        hass.config_entries.async_update_entry(entry, options={"enable_timer_management": True})
+        for timers in (
+            (timer, timer), ({**timer, "repeated": 1},),
+            ({**timer, "eit": 0},), ({**timer, "state": 2},),
+            (timer, {"serviceref": "service:", "eit": None, "disabled": 0}),
+        ):
+            coordinator.data = ReceiverData(timers, ())
+            await ws.send_json_auto_id(request.copy())
+            assert "timer_delete_token" not in (await ws.receive_json())["result"]["events"][0]
+        coordinator.data = ReceiverData((timer,), ())
+        coordinator.uncertain_timer_operations.add(("service", timer["begin"] + 30, timer["end"] + 30))
+        await ws.send_json_auto_id(request.copy())
+        assert "timer_delete_token" not in (await ws.receive_json())["result"]["events"][0]
+        coordinator.uncertain_timer_operations.clear()
+        coordinator.last_update_success = False
+        await ws.send_json_auto_id(request.copy())
+        assert "timer_delete_token" not in (await ws.receive_json())["result"]["events"][0]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_epg_timer_toggle_and_delete_are_guarded(hass, hass_ws_client, hass_read_only_access_token):
     """Allow verified toggle and deletion of a uniquely identified EPG timer."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},

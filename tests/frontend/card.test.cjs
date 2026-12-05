@@ -16,6 +16,8 @@ class Element {
     this.tagName = tagName;
     this.open = false;
     this.style = {};
+    this.clientWidth = 0;
+    this.scrollWidth = 0;
   }
 
   /** Store an event listener. */
@@ -116,8 +118,9 @@ function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   const panel = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/autotimer-panel.js"), "utf8");
   const layout = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/card-layout.js"), "utf8");
   const timeline = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/program-timeline.js"), "utf8");
+  const searchCard = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/epg-search-card.js"), "utf8");
   const withoutImports = (module) => module.replace(/^import .*;\n/gm, "");
-  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(source)}`;
+  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(searchCard)}\n${withoutImports(source)}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(name, component) { registry.set(name, component); if (name === "vuplus-manager-card") Card = component; } },
@@ -154,6 +157,235 @@ test("card picker and visual editor select the configured integration", async ()
   assert.equal(editor.lastEvent.type, "config-changed");
   assert.equal(editor.lastEvent.detail.config.entry_id, "one");
   assert.equal(editor.lastEvent.detail.config.grid_options.columns, 6);
+});
+
+test("search card editor loads TV bouquets and saves a channel selection", async () => {
+  const { registry } = loadCard();
+  const editor = new (registry.get("vuplus-search-card-editor"))();
+  editor.setConfig({ type: "custom:vuplus-search-card", entry_id: "entry", bouquet: "bouquet:", query: "News" });
+  editor.hass = { language: "en", async callWS(message) {
+    if (message.type === "config_entries/get") return [{ entry_id: "entry", title: "Receiver" }];
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Favorites" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [{ ref: "one:", name: "One" }, { ref: "two:", name: "Two" }] };
+    throw new Error("Unexpected request");
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const labels = editor.shadowRoot.children.flatMap((root) => descendants(root, (item) => item.className === "service"));
+  const one = labels.find((label) => label.children[1]?.textContent === "One");
+  assert.equal(one.children[0].checked, true);
+  one.children[0].checked = false;
+  one.children[0].listeners.change();
+  assert.deepEqual([...editor.lastEvent.detail.config.services], ["two:"]);
+  assert.equal(editor.lastEvent.detail.config.query, "News");
+});
+
+test("search card groups filtered future title matches and guards timer actions", async () => {
+  let confirmed = false;
+  const { registry } = loadCard({ confirm() { return confirmed; } });
+  const card = new (registry.get("vuplus-search-card"))();
+  const now = Math.floor(Date.now() / 1000);
+  const token = "a".repeat(64);
+  const calls = [];
+  let created = false;
+  let stale = false;
+  const events = [
+    { id: 2, sref: "one:", title: "News later", begin_timestamp: now + 3 * 86400, end_timestamp: now + 3 * 86400 + 1800, timer_status: "active", timer_delete_token: token },
+    { id: 1, sref: "one:", title: "News today", begin_timestamp: now + 3600, end_timestamp: now + 5400, timer_status: "none", timer_create_available: true },
+    { id: 3, sref: "two:", title: "News elsewhere", begin_timestamp: now + 3600, end_timestamp: now + 5400, timer_status: "none" },
+    { id: 4, sref: "one:", title: "Sport", shortdesc: "News", begin_timestamp: now + 3600, end_timestamp: now + 5400, timer_status: "none" },
+    { id: 5, sref: "one:", title: "News old", begin_timestamp: now - 60, end_timestamp: now + 60, timer_status: "none" },
+    { id: 6, sref: "one:", title: "News far away", begin_timestamp: now + 9 * 86400, end_timestamp: now + 9 * 86400 + 60, timer_status: "none" },
+  ];
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "news", services: ["one:"] });
+  card.hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    calls.push(message);
+    if (message.type.endsWith("/refresh")) return { available: true, stale: false };
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Favorites" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [{ ref: "one:", name: "One" }, { ref: "two:", name: "Two" }] };
+    if (message.type.endsWith("/epg/search")) return { timers_stale: stale, events: events.map((event) =>
+      event.id === 1 && created ? { ...event, timer_status: "active", timer_delete_token: token } : event) };
+    if (message.type.endsWith("/timer/create")) { created = true; return { outcome: "created" }; }
+    if (message.type.endsWith("/timer/manage")) return { outcome: "deleted" };
+    throw new Error("Unexpected request");
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  let root = card.shadowRoot.children[1];
+  assert.equal(descendants(root, (item) => item.tagName === "h3").length, 2);
+  assert.deepEqual(descendants(root, (item) => item.tagName === "strong").map((item) => item.textContent), ["News today", "News later"]);
+  let create = descendants(root, (item) => item.type === "button" && item.textContent === "Create timer")[0];
+  await create.listeners.click();
+  assert.equal(calls.filter((item) => item.type.endsWith("/timer/create")).length, 0);
+  confirmed = true;
+  await create.listeners.click();
+  const request = calls.find((item) => item.type.endsWith("/timer/create"));
+  assert.equal(request.query, "news");
+  assert.equal(request.confirm, true);
+  root = card.shadowRoot.children[1];
+  const deletes = descendants(root, (item) => item.type === "button" && item.textContent === "Remove timer");
+  assert.equal(deletes.length, 2);
+  await deletes[0].listeners.click();
+  assert.equal(calls.find((item) => item.type.endsWith("/timer/manage")).token, token);
+  stale = true;
+  root = card.shadowRoot.children[1];
+  await descendants(root, (item) => item.type === "button" && item.textContent === "Refresh")[0].listeners.click();
+  root = card.shadowRoot.children[1];
+  assert.equal(descendants(root, (item) => item.type === "button" && item.textContent === "Remove timer").length, 0);
+  assert.equal(calls.filter((item) => item.type.endsWith("/refresh")).length, 1);
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "news", days: 0, services: ["one:"] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(descendants(card.shadowRoot.children[1], (item) => item.tagName === "strong").length, 3);
+});
+
+test("search card discards responses from an earlier configuration", async () => {
+  const { registry } = loadCard();
+  const card = new (registry.get("vuplus-search-card"))();
+  const now = Math.floor(Date.now() / 1000);
+  let finish;
+  const event = { id: 1, sref: "one:", begin_timestamp: now + 3600, end_timestamp: now + 7200, timer_status: "none" };
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "old" });
+  card.hass = { config: { time_zone: "UTC" }, async callWS(message) {
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [{ ref: "one:", name: "One" }] };
+    if (message.query === "old") return new Promise((resolve) => { finish = resolve; });
+    return { events: [{ ...event, title: "New" }], timers_stale: false };
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "new" });
+  await new Promise((resolve) => setImmediate(resolve));
+  finish({ events: [{ ...event, title: "Old" }], timers_stale: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(descendants(card.shadowRoot.children[1], (item) => item.tagName === "strong").map((item) => item.textContent), ["New"]);
+});
+
+test("search card hides actions after an uncertain timer response", async () => {
+  const { registry } = loadCard({ confirm() { return true; } });
+  const card = new (registry.get("vuplus-search-card"))();
+  const now = Math.floor(Date.now() / 1000);
+  const event = { id: 1, sref: "one:", title: "News", begin_timestamp: now + 3600, end_timestamp: now + 7200,
+    timer_status: "none", timer_create_available: true };
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "news", days: 0 });
+  card.hass = { config: { time_zone: "UTC" }, async callWS(message) {
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [{ ref: "one:", name: "One" }] };
+    if (message.type.endsWith("/epg/search")) return { timers_stale: false, events: [event] };
+    throw Object.assign(new Error("timeout"), { code: "timer_uncertain" });
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const root = card.shadowRoot.children[1];
+  await descendants(root, (item) => item.textContent === "Create timer")[0].listeners.click();
+  assert.equal(descendants(card.shadowRoot.children[1], (item) => item.textContent === "Create timer").length, 0);
+  assert.ok(descendants(card.shadowRoot.children[1], (item) => /uncertain/.test(item.textContent)).length);
+});
+
+test("search card refuses timer actions after the program starts", async () => {
+  const { registry } = loadCard({ confirm() { throw new Error("Must not confirm an expired event"); } });
+  const card = new (registry.get("vuplus-search-card"))();
+  const now = Math.floor(Date.now() / 1000);
+  const event = { id: 1, sref: "one:", title: "News", begin_timestamp: now + 60,
+    end_timestamp: now + 3600, timer_status: "none", timer_create_available: true };
+  const calls = [];
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "news" });
+  card.hass = { config: { time_zone: "UTC" }, async callWS(message) {
+    calls.push(message.type);
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [{ ref: "one:", name: "One" }] };
+    if (message.type.endsWith("/epg/search")) return { timers_stale: false, events: [event] };
+    throw new Error("Unexpected timer action");
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const button = descendants(card.shadowRoot.children[1], (item) => item.textContent === "Create timer")[0];
+  event.begin_timestamp = now - 1;
+  await button.listeners.click();
+  assert.equal(calls.some((type) => type.endsWith("/timer/create")), false);
+  assert.ok(descendants(card.shadowRoot.children[1], (item) => /has started/.test(item.textContent)).length);
+});
+
+test("search card previews descriptions and expands only when there is more to read", async () => {
+  const { registry } = loadCard();
+  const card = new (registry.get("vuplus-search-card"))();
+  const now = Math.floor(Date.now() / 1000);
+  const common = { sref: "one:", begin_timestamp: now + 3600, end_timestamp: now + 7200, timer_status: "none" };
+  const events = [
+    { ...common, id: 1, title: "News A", shortdesc: "First line", longdesc: "Full details <script>not markup</script>" },
+    { ...common, id: 2, title: "News B", shortdesc: "Short" },
+    { ...common, id: 3, title: "News C", longdesc: "A long single line" },
+    { ...common, id: 4, title: "News D" },
+    { ...common, id: 5, title: "News E", shortdesc: "News E", longdesc: "News E" },
+    { ...common, id: 6, title: "News F", shortdesc: "Same text", longdesc: "Same text" },
+    { ...common, id: 7, title: "News G", shortdesc: "Preview", longdesc: "Preview\nMore information" },
+  ];
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "news" });
+  card.hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [{ ref: "one:", name: "One" }] };
+    if (message.type.endsWith("/epg/search")) return { timers_stale: false, events };
+    throw new Error("Unexpected request");
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const rows = descendants(card.shadowRoot.children[1], (item) => item.tagName === "li");
+  const find = (row, cls) => descendants(row, (item) => item.className === cls);
+  const preview = find(rows[0], "description-preview")[0];
+  const full = find(rows[0], "description-full")[0];
+  const toggle = find(rows[0], "description-toggle")[0];
+  assert.equal(preview.textContent, "First line");
+  assert.equal(full.hidden, true);
+  assert.equal(toggle.hidden, false);
+  toggle.listeners.click();
+  assert.equal(preview.hidden, true);
+  assert.equal(full.hidden, false);
+  assert.equal(full.textContent, "First line\n\nFull details <script>not markup</script>");
+  assert.equal(toggle["aria-expanded"], "true");
+  card._render();
+  const rerendered = descendants(card.shadowRoot.children[1], (item) => item.className === "description-full")[0];
+  assert.equal(rerendered.hidden, false);
+  const rowsAfter = descendants(card.shadowRoot.children[1], (item) => item.tagName === "li");
+  assert.equal(find(rowsAfter[1], "description-toggle")[0].hidden, true);
+  assert.equal(find(rowsAfter[3], "description-preview").length, 0);
+  assert.equal(find(rowsAfter[4], "description-preview").length, 0);
+  assert.equal(find(rowsAfter[5], "description-full")[0].textContent, "Same text");
+  assert.equal(find(rowsAfter[5], "description-toggle")[0].hidden, true);
+  assert.equal(find(rowsAfter[6], "description-full")[0].textContent, "Preview\nMore information");
+  assert.equal(find(rowsAfter[6], "description-toggle")[0].hidden, false);
+  const clipped = find(rowsAfter[2], "description-preview")[0];
+  clipped.clientWidth = 50;
+  clipped.scrollWidth = 100;
+  card._updateDescriptions();
+  assert.equal(find(rowsAfter[2], "description-toggle")[0].hidden, false);
+  clipped.clientWidth = 200;
+  card._updateDescriptions();
+  assert.equal(find(rowsAfter[2], "description-toggle")[0].hidden, true);
+});
+
+test("search card observes description resizing and releases observers", async () => {
+  const observers = [];
+  class ResizeObserver {
+    constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
+    observe(target) { this.targets.push(target); }
+    disconnect() { this.disconnected = true; }
+  }
+  const { registry } = loadCard({ confirm() { return true; }, ResizeObserver });
+  const card = new (registry.get("vuplus-search-card"))();
+  const now = Math.floor(Date.now() / 1000);
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "news" });
+  card.hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [{ ref: "one:", name: "One" }] };
+    return { timers_stale: false, events: [{ sref: "one:", id: 1, title: "News", shortdesc: "Description",
+      begin_timestamp: now + 3600, end_timestamp: now + 7200, timer_status: "none" }] };
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const observer = observers.at(-1);
+  assert.equal(observer.targets.length, 1);
+  const preview = descendants(card.shadowRoot.children[1], (item) => item.className === "description-preview")[0];
+  const toggle = descendants(card.shadowRoot.children[1], (item) => item.className === "description-toggle")[0];
+  preview.clientWidth = 40;
+  preview.scrollWidth = 80;
+  observer.callback();
+  assert.equal(toggle.hidden, false);
+  card._render();
+  assert.equal(observer.disconnected, true);
+  card.disconnectedCallback();
+  assert.equal(observers.at(-1).disconnected, true);
 });
 
 test("visual editor preserves existing configuration and reports discovery errors", async () => {

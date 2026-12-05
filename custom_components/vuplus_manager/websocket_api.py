@@ -531,6 +531,44 @@ def _raw_timer_key(item: dict[str, Any]) -> tuple[str, int, int] | None:
     return service.rstrip(":"), begin, end
 
 
+def _epg_delete_token(
+    event: Event, coordinator: VuPlusCoordinator, now: int, counts: Counter,
+) -> str | None:
+    """Expose deletion only for one unambiguously associated EPG timer."""
+    service = _service_identity(event["sref"])
+    if event["begin_timestamp"] <= now or any(
+        not isinstance(timer.get("serviceref"), str) or not timer["serviceref"].rstrip(":")
+        for timer in coordinator.data.timers
+    ):
+        return None
+    matches = [
+        timer for timer in coordinator.data.timers
+        if isinstance(timer.get("serviceref"), str)
+        and _service_identity(timer["serviceref"]) == service
+        and match_timer_status(event, (timer,)) != "none"
+    ]
+    if len(matches) != 1 or event["id"] == 0:
+        return None
+    timer = matches[0]
+    identity = deletable_timer(timer, now)
+    if (
+        identity is None or parse_integer(timer.get("eit")) != event["id"]
+        or identity["begin"] >= event["end_timestamp"]
+        or identity["end"] <= event["begin_timestamp"]
+    ):
+        return None
+    key = _timer_key(identity)
+    if (counts[key] != 1 or any(
+            other[0] == key[0] and event["begin_timestamp"] < other[2]
+            and event["end_timestamp"] > other[1]
+            for other in coordinator.uncertain_timer_operations
+        )
+            or key[0] in coordinator.uncertain_recurring_services
+            or (key[0], event["id"]) in coordinator.uncertain_timer_creations):
+        return None
+    return _timer_action_token(coordinator, identity)
+
+
 def _timer_preserves_fields(
     before: dict[str, Any],
     after: dict[str, Any],
@@ -1040,9 +1078,13 @@ async def websocket_epg_search(
         coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
         and can_control_receiver(connection)
     )
+    timer_management_configured = (
+        coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is True
+        and can_control_receiver(connection)
+    )
     tv_service_references: set[str] | None = None
     service_kind_verification_failed = False
-    if not radio_enabled or timer_creation_configured:
+    if not radio_enabled or timer_creation_configured or timer_management_configured:
         try:
             tv_service_references = await _tv_service_references(coordinator)
         except (OpenWebifError, InvalidResponse, asyncio.TimeoutError):
@@ -1063,23 +1105,29 @@ async def websocket_epg_search(
     coordinator.epg_search_supported = True
     stale = not coordinator.last_update_success
     timer_create_available = timer_creation_configured and tv_service_references is not None
+    now = int(dt_util.utcnow().timestamp())
+    counts = Counter(_raw_timer_key(timer) for timer in coordinator.data.timers)
+
+    def event_result(event: Event) -> dict[str, Any]:
+        result = {
+            **event,
+            "timer_status": "unknown" if stale else match_timer_status(event, coordinator.data.timers),
+            "timer_create_available": (
+                timer_create_available and tv_service_references is not None
+                and _service_identity(event["sref"]) in tv_service_references
+            ),
+        }
+        if (not stale and timer_management_configured and tv_service_references is not None
+                and _service_identity(event["sref"]) in tv_service_references):
+            token = _epg_delete_token(event, coordinator, now, counts)
+            if token is not None:
+                result["timer_delete_token"] = token
+        return result
+
     connection.send_result(
         msg["id"],
         {
-            "events": [
-                {
-                    **event,
-                    "timer_status": "unknown"
-                    if stale
-                    else match_timer_status(event, coordinator.data.timers),
-                    "timer_create_available": (
-                        timer_create_available
-                        and tv_service_references is not None
-                        and _service_identity(event["sref"]) in tv_service_references
-                    ),
-                }
-                for event in events
-            ],
+            "events": [event_result(event) for event in events],
             "timers_stale": stale,
             "timer_create_available": timer_create_available,
             "service_kind_verification_failed": service_kind_verification_failed,

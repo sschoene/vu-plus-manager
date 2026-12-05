@@ -4,6 +4,7 @@ import { VuPlusManagerCardEditor } from "./card-editor.js";
 import { AutoTimerPanel } from "./autotimer-panel.js";
 import { CardLayout } from "./card-layout.js";
 import { ProgramTimeline } from "./program-timeline.js";
+import "./epg-search-card.js";
 
 /** A dashboard card for Vu+ EPG, timers and recording metadata. */
 class VuPlusManagerCard extends HTMLElement {

@@ -82,6 +82,13 @@ of a displayed item or automatically retry an uncertain write.
 | `epg/browse` | **R** `kind`, `bouquet`, `day_offset`; optional `hour_offset` | `services`, `events`, `start`, `end`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
 | `epg/current` | Either `kind`, `bouquet`, `day_offset`, optional `hour_offset`; or `kind`, `bouquet`, `start_timestamp` | `programs`, `start`, `end`, `coverage`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
 
+An `epg/search` event may also contain an opaque `timer_delete_token` for
+`timer/manage` deletion. It is included only for an authorized user with timer
+management enabled, fresh data, a verified TV service and one unambiguously
+matched, future, idle, non-repeating EPG timer with a matching nonzero event ID
+and overlapping interval. Uncertain or duplicate timers yield no token.
+The existing management command revalidates the token and receiver state.
+
 For legacy offset requests, `kind` is `"tv"` or `"radio"`, `day_offset` is an integer 0–6
 and `hour_offset` is one of 0, 2, …, 22, default 0. They are elapsed offsets
 from request time, not local calendar boundaries. Browse returns overlapping
