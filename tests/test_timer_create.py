@@ -1088,6 +1088,101 @@ async def test_rename_is_not_offered_for_unverified_profiles(hass, hass_ws_clien
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("timers", "expected"),
+    [
+        (({**MANUAL, "eit": 99, "disabled": 0, "state": 0},), True),
+        (({**MANUAL, "eit": 0, "disabled": 0, "state": 0},), True),
+        (({**MANUAL, "eit": 99, "disabled": 0, "state": 0},
+          {**MANUAL, "eit": 100, "begin": MANUAL["end"] - 300, "end": MANUAL["end"] + 1800,
+           "disabled": 0, "state": 0}), True),
+        (({**MANUAL, "eit": 99, "begin": MANUAL["begin"] + 1, "disabled": 0, "state": 0},), False),
+        (({**MANUAL, "eit": 99, "disabled": 0, "state": 0},
+          {**MANUAL, "eit": 100, "begin": MANUAL["begin"] - 60, "disabled": 0, "state": 0}), False),
+        (({**MANUAL, "eit": 99, "repeated": 1, "disabled": 0, "state": 0},), False),
+        (({**MANUAL, "eit": 99, "disabled": 0, "state": 0},
+          {"serviceref": "service:", "eit": None, "disabled": 0}), False),
+    ],
+)
+async def test_epg_search_time_covered_timer_delete_is_unique(hass, hass_ws_client, timers, expected):
+    """Offer the concrete timer only for a unique, complete and eligible time match."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData(timers, ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg",
+              new_callable=AsyncMock, return_value=(EVENT,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/epg/search", "entry_id": entry.entry_id, "query": "Test"})
+        event = (await ws.receive_json())["result"]["events"][0]
+        assert ("timer_delete_token" in event) is expected
+        assert ("timer_delete_details" in event) is expected
+        if expected:
+            assert event["timer_delete_details"] == {
+                "name": timers[0]["name"], "begin": timers[0]["begin"], "end": timers[0]["end"],
+            }
+            await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
+            assert event["timer_delete_token"] == (await ws.receive_json())["result"]["timers"][0]["delete_token"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_epg_delete_rechecks_association_against_current_receiver_timers(hass, hass_ws_client):
+    """Reject an association that becomes ambiguous before the confirmed deletion."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+                            options={"enable_timer_management": True})
+    entry.add_to_hass(hass)
+    timer = {**MANUAL, "eit": 99, "disabled": 0, "state": 0}
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData((timer,), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_search_epg",
+              new_callable=AsyncMock, return_value=(EVENT,)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        await ws.send_json_auto_id({"type": f"{DOMAIN}/epg/search", "entry_id": entry.entry_id, "query": "Test"})
+        event = (await ws.receive_json())["result"]["events"][0]
+        request = {
+            "type": f"{DOMAIN}/timer/manage", "entry_id": entry.entry_id, "action": "delete",
+            "token": event["timer_delete_token"], "confirm": True,
+            "epg_event": {key: event[key] for key in ("sref", "id", "begin_timestamp", "end_timestamp")},
+        }
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        other = {**timer, "eit": 100, "begin": timer["begin"] - 60}
+
+        async def refresh():
+            coordinator.data = ReceiverData((), ())
+
+        with (
+            patch.object(coordinator.client, "async_get_timers", new_callable=AsyncMock,
+                         return_value=(timer, other)) as get_timers,
+            patch.object(coordinator.client, "async_change_timer_state", new_callable=AsyncMock) as change,
+            patch.object(coordinator, "async_refresh", side_effect=refresh),
+        ):
+            await ws.send_json_auto_id(request.copy())
+            assert (await ws.receive_json())["error"]["code"] == "timer_changed"
+            change.assert_not_awaited()
+            get_timers.return_value = (timer,)
+            await ws.send_json_auto_id(request.copy())
+            assert (await ws.receive_json())["result"]["outcome"] == "deleted"
+            change.assert_awaited_once()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_epg_search_delete_token_is_guarded_and_unambiguous(hass, hass_ws_client, hass_read_only_access_token):
     """Search offers deletion only for a unique eligible timer and authorized user."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
@@ -1114,7 +1209,9 @@ async def test_epg_search_delete_token_is_guarded_and_unambiguous(hass, hass_ws_
         await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
         assert event["timer_delete_token"] == (await ws.receive_json())["result"]["timers"][0]["delete_token"]
         await readonly.send_json_auto_id(request.copy())
-        assert "timer_delete_token" not in (await readonly.receive_json())["result"]["events"][0]
+        readonly_event = (await readonly.receive_json())["result"]["events"][0]
+        assert "timer_delete_token" not in readonly_event
+        assert "timer_delete_details" not in readonly_event
         coordinator = hass.data[DOMAIN][entry.entry_id]
         coordinator.data = ReceiverData(({**timer, "disabled": 1, "state": 3},), ())
         await ws.send_json_auto_id(request.copy())
@@ -1125,7 +1222,7 @@ async def test_epg_search_delete_token_is_guarded_and_unambiguous(hass, hass_ws_
         hass.config_entries.async_update_entry(entry, options={"enable_timer_management": True})
         for timers in (
             (timer, timer), ({**timer, "repeated": 1},),
-            ({**timer, "eit": 0},), ({**timer, "state": 2},),
+            ({**timer, "eit": 0, "begin": timer["begin"] + 1},), ({**timer, "state": 2},),
             (timer, {"serviceref": "service:", "eit": None, "disabled": 0}),
         ):
             coordinator.data = ReceiverData(timers, ())
@@ -1136,6 +1233,11 @@ async def test_epg_search_delete_token_is_guarded_and_unambiguous(hass, hass_ws_
         await ws.send_json_auto_id(request.copy())
         assert "timer_delete_token" not in (await ws.receive_json())["result"]["events"][0]
         coordinator.uncertain_timer_operations.clear()
+        coordinator.data = ReceiverData(({**timer, "eit": 99},), ())
+        coordinator.uncertain_timer_creations.add(("service", 99))
+        await ws.send_json_auto_id(request.copy())
+        assert "timer_delete_token" not in (await ws.receive_json())["result"]["events"][0]
+        coordinator.uncertain_timer_creations.clear()
         coordinator.last_update_success = False
         await ws.send_json_auto_id(request.copy())
         assert "timer_delete_token" not in (await ws.receive_json())["result"]["events"][0]

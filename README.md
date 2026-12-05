@@ -466,8 +466,10 @@ additional or truncated text can be expanded.
 Each result displays its timer status. Eligible timer creation and removal
 require the respective administrator options, a user with control permission,
 fresh data and confirmation. Removal is offered only for a uniquely matched
-future, idle, non-repeating EPG timer with the same nonzero event ID. Manual,
-running, recurring or ambiguous timers are not removed from this card. If an
+future, idle, non-repeating timer. If its event ID differs, the timer must
+fully cover the program. The confirmation shows the actual timer and its
+start and end; removing it also affects any other programs it covers.
+Running, recurring or ambiguous timers are not removed from this card. If an
 action outcome is uncertain, check the receiver before retrying.
 
 For YAML dashboards the same card can be configured as:

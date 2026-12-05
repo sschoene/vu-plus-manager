@@ -181,7 +181,8 @@ test("search card editor loads TV bouquets and saves a channel selection", async
 
 test("search card groups filtered future title matches and guards timer actions", async () => {
   let confirmed = false;
-  const { registry } = loadCard({ confirm() { return confirmed; } });
+  let prompt;
+  const { registry } = loadCard({ confirm(message) { prompt = message; return confirmed; } });
   const card = new (registry.get("vuplus-search-card"))();
   const now = Math.floor(Date.now() / 1000);
   const token = "a".repeat(64);
@@ -189,7 +190,8 @@ test("search card groups filtered future title matches and guards timer actions"
   let created = false;
   let stale = false;
   const events = [
-    { id: 2, sref: "one:", title: "News later", begin_timestamp: now + 3 * 86400, end_timestamp: now + 3 * 86400 + 1800, timer_status: "active", timer_delete_token: token },
+    { id: 2, sref: "one:", title: "News later", begin_timestamp: now + 3 * 86400, end_timestamp: now + 3 * 86400 + 1800, timer_status: "active", timer_delete_token: token,
+      timer_delete_details: { name: "Actual timer", begin: now + 3 * 86400 - 300, end: now + 3 * 86400 + 2400 } },
     { id: 1, sref: "one:", title: "News today", begin_timestamp: now + 3600, end_timestamp: now + 5400, timer_status: "none", timer_create_available: true },
     { id: 3, sref: "two:", title: "News elsewhere", begin_timestamp: now + 3600, end_timestamp: now + 5400, timer_status: "none" },
     { id: 4, sref: "one:", title: "Sport", shortdesc: "News", begin_timestamp: now + 3600, end_timestamp: now + 5400, timer_status: "none" },
@@ -203,7 +205,8 @@ test("search card groups filtered future title matches and guards timer actions"
     if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Favorites" }] };
     if (message.type.endsWith("/epg/services")) return { services: [{ ref: "one:", name: "One" }, { ref: "two:", name: "Two" }] };
     if (message.type.endsWith("/epg/search")) return { timers_stale: stale, events: events.map((event) =>
-      event.id === 1 && created ? { ...event, timer_status: "active", timer_delete_token: token } : event) };
+      event.id === 1 && created ? { ...event, timer_status: "active", timer_delete_token: token,
+        timer_delete_details: { name: "Actual timer", begin: now + 3300, end: now + 6000 } } : event) };
     if (message.type.endsWith("/timer/create")) { created = true; return { outcome: "created" }; }
     if (message.type.endsWith("/timer/manage")) return { outcome: "deleted" };
     throw new Error("Unexpected request");
@@ -224,7 +227,17 @@ test("search card groups filtered future title matches and guards timer actions"
   const deletes = descendants(root, (item) => item.type === "button" && item.textContent === "Remove timer");
   assert.equal(deletes.length, 2);
   await deletes[0].listeners.click();
-  assert.equal(calls.find((item) => item.type.endsWith("/timer/manage")).token, token);
+  const deletion = calls.find((item) => item.type.endsWith("/timer/manage"));
+  assert.equal(deletion.token, token);
+  assert.equal(deletion.epg_event.id, 1);
+  assert.equal(deletion.epg_event.begin_timestamp, now + 3600);
+  const format = (timestamp) => new Intl.DateTimeFormat("en", {
+    dateStyle: "short", timeStyle: "short", timeZone: "UTC",
+  }).format(new Date(timestamp * 1000));
+  assert.ok(prompt.includes("Actual timer"));
+  assert.ok(prompt.includes("One"));
+  assert.ok(prompt.includes(format(now + 3300)));
+  assert.ok(prompt.includes(format(now + 6000)));
   stale = true;
   root = card.shadowRoot.children[1];
   await descendants(root, (item) => item.type === "button" && item.textContent === "Refresh")[0].listeners.click();
@@ -234,6 +247,25 @@ test("search card groups filtered future title matches and guards timer actions"
   card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "news", days: 0, services: ["one:"] });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(descendants(card.shadowRoot.children[1], (item) => item.tagName === "strong").length, 3);
+});
+
+test("search card does not offer deletion without valid timer details", async () => {
+  const { registry } = loadCard();
+  const card = new (registry.get("vuplus-search-card"))();
+  const now = Math.floor(Date.now() / 1000);
+  const common = { sref: "one:", begin_timestamp: now + 3600, end_timestamp: now + 7200,
+    timer_status: "active", timer_delete_token: "a".repeat(64) };
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "news" });
+  card.hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [{ ref: "one:", name: "One" }] };
+    return { timers_stale: false, events: [
+      { ...common, id: 1, title: "News without details" },
+      { ...common, id: 2, title: "News invalid details", timer_delete_details: { name: "Timer", begin: now + 7200, end: now + 3600 } },
+    ] };
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(descendants(card.shadowRoot.children[1], (item) => item.textContent === "Remove timer").length, 0);
 });
 
 test("search card discards responses from an earlier configuration", async () => {

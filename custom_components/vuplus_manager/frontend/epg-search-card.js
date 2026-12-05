@@ -24,6 +24,16 @@ function eventDescription(event) {
   return `${short}\n\n${long}`;
 }
 
+/** Require complete timer details before offering a destructive action. */
+function hasDeleteDetails(event) {
+  const details = event.timer_delete_details;
+  return typeof event.timer_delete_token === "string" && /^[0-9a-f]{64}$/.test(event.timer_delete_token)
+    && details && typeof details.name === "string" && details.name.trim()
+    && Number.isSafeInteger(details.begin) && Number.isSafeInteger(details.end) && details.end > details.begin
+    && Number.isFinite(new Date(details.begin * 1000).getTime())
+    && Number.isFinite(new Date(details.end * 1000).getTime());
+}
+
 class VuPlusSearchCardEditor extends HTMLElement {
   constructor() {
     super();
@@ -341,12 +351,25 @@ class VuPlusSearchCard extends HTMLElement {
       this._render();
       return;
     }
+    if (action === "delete" && !hasDeleteDetails(event)) {
+      this._notice = t("searchCardDeleteUnavailable");
+      this._render();
+      return;
+    }
     const prompt = action === "create" ? t("searchCardConfirmCreate") : t("searchCardConfirmDelete");
-    const when = new Intl.DateTimeFormat((this._hass.language || "en").replaceAll("_", "-"), {
+    const format = new Intl.DateTimeFormat((this._hass.language || "en").replaceAll("_", "-"), {
       dateStyle: "short", timeStyle: "short", timeZone: this._hass.config.time_zone,
-    }).format(new Date(event.begin_timestamp * 1000));
-    if (!window.confirm(prompt.replace("{title}", event.title)
-      .replace("{service}", this._serviceNames.get(serviceKey(event.sref))).replace("{when}", when))) return;
+    });
+    const values = {
+      title: event.title, service: this._serviceNames.get(serviceKey(event.sref)),
+      when: format.format(new Date(event.begin_timestamp * 1000)),
+      ...(action === "delete" ? {
+        timerName: event.timer_delete_details.name,
+        timerBegin: format.format(new Date(event.timer_delete_details.begin * 1000)),
+        timerEnd: format.format(new Date(event.timer_delete_details.end * 1000)),
+      } : {}),
+    };
+    if (!window.confirm(prompt.replace(/\{(title|service|when|timerName|timerBegin|timerEnd)\}/g, (_, key) => values[key]))) return;
     const sequence = this._sequence;
     this._busy = true;
     this._notice = "";
@@ -355,7 +378,10 @@ class VuPlusSearchCard extends HTMLElement {
       const request = action === "create" ? {
         type: "vuplus_manager/timer/create", query: this._config.query.trim(), sref: event.sref,
         event_id: event.id, begin_timestamp: event.begin_timestamp, end_timestamp: event.end_timestamp,
-      } : { type: "vuplus_manager/timer/manage", action: "delete", token: event.timer_delete_token };
+      } : {
+        type: "vuplus_manager/timer/manage", action: "delete", token: event.timer_delete_token,
+        epg_event: { sref: event.sref, id: event.id, begin_timestamp: event.begin_timestamp, end_timestamp: event.end_timestamp },
+      };
       const result = await this._hass.callWS({ ...request, entry_id: this._config.entry_id, confirm: true });
       if (result.outcome !== (action === "create" ? "created" : "deleted")) throw new Error("Unconfirmed timer action");
       if (sequence !== this._sequence) return;
@@ -465,7 +491,7 @@ class VuPlusSearchCard extends HTMLElement {
         actions.append(node("span", t(labels[state] || "timerUnknown"), "status"));
         const action = !this._stale && !uncertain && state === "none" && event.timer_create_available === true ? "create"
           : !this._stale && !uncertain && ["active", "disabled"].includes(state)
-            && typeof event.timer_delete_token === "string" && /^[0-9a-f]{64}$/.test(event.timer_delete_token) ? "delete" : null;
+            && hasDeleteDetails(event) ? "delete" : null;
         if (action) {
           const button = node("button", t(action === "create" ? "searchCardCreate" : "searchCardDelete"));
           button.type = "button";

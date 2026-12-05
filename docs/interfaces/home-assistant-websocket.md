@@ -83,11 +83,17 @@ of a displayed item or automatically retry an uncertain write.
 | `epg/current` | Either `kind`, `bouquet`, `day_offset`, optional `hour_offset`; or `kind`, `bouquet`, `start_timestamp` | `programs`, `start`, `end`, `coverage`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
 
 An `epg/search` event may also contain an opaque `timer_delete_token` for
-`timer/manage` deletion. It is included only for an authorized user with timer
-management enabled, fresh data, a verified TV service and one unambiguously
-matched, future, idle, non-repeating EPG timer with a matching nonzero event ID
-and overlapping interval. Uncertain or duplicate timers yield no token.
-The existing management command revalidates the token and receiver state.
+`timer/manage` deletion and `timer_delete_details` containing the timer's
+`name`, `begin` and `end` (Unix seconds) for confirmation. These are included
+only for an authorized user with timer management enabled, fresh data, a
+verified TV service and one unambiguously matched, future, idle, non-repeating
+timer. A timer with the same nonzero event ID must overlap the program;
+otherwise it must fully cover the program, including for manual timers.
+Uncertain or duplicate timers yield no token. For a search-card deletion,
+`timer/manage` accepts `epg_event` with the event's `sref`, `id`,
+`begin_timestamp` and `end_timestamp`, and rechecks the association against
+the current receiver timer list before deleting. The existing management
+command also revalidates the token and receiver state.
 
 For legacy offset requests, `kind` is `"tv"` or `"radio"`, `day_offset` is an integer 0–6
 and `hour_offset` is one of 0, 2, …, 22, default 0. They are elapsed offsets

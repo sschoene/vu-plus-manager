@@ -29,7 +29,7 @@ export const de = {
   searchCardShowLess: "Weniger anzeigen",
   searchCardDeleteUnavailable: "Entfernen nicht verfügbar; Freigabe und Timerzuordnung prüfen.",
   searchCardConfirmCreate: "Timer für „{title}“ ({service}, {when}) erstellen?",
-  searchCardConfirmDelete: "Den zugeordneten Timer für „{title}“ ({service}, {when}) entfernen?",
+  searchCardConfirmDelete: "Den gesamten Timer für „{title}“ ({service}, {when}) entfernen?\n\nTimer: {timerName}\nSender: {service}\nVon: {timerBegin}\nBis: {timerEnd}\n\nAndere Sendungen innerhalb dieses Timers werden ebenfalls nicht mehr aufgenommen.",
   searchCardDeleted: "Timer entfernt und überprüft.",
   searchCardActionError: "Timeraktion fehlgeschlagen.",
   searchCardExpired: "Die Sendung hat inzwischen begonnen. Bitte die Liste aktualisieren.",

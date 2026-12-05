@@ -531,18 +531,20 @@ def _raw_timer_key(item: dict[str, Any]) -> tuple[str, int, int] | None:
     return service.rstrip(":"), begin, end
 
 
-def _epg_delete_token(
+def _epg_delete_details(
     event: Event, coordinator: VuPlusCoordinator, now: int, counts: Counter,
-) -> str | None:
-    """Expose deletion only for one unambiguously associated EPG timer."""
+    timers: tuple[dict[str, Any], ...] | None = None,
+) -> dict[str, Any] | None:
+    """Expose the identity of one unambiguously associated deletable timer."""
+    timers = coordinator.data.timers if timers is None else timers
     service = _service_identity(event["sref"])
     if event["begin_timestamp"] <= now or any(
         not isinstance(timer.get("serviceref"), str) or not timer["serviceref"].rstrip(":")
-        for timer in coordinator.data.timers
+        for timer in timers
     ):
         return None
     matches = [
-        timer for timer in coordinator.data.timers
+        timer for timer in timers
         if isinstance(timer.get("serviceref"), str)
         and _service_identity(timer["serviceref"]) == service
         and match_timer_status(event, (timer,)) != "none"
@@ -552,9 +554,15 @@ def _epg_delete_token(
     timer = matches[0]
     identity = deletable_timer(timer, now)
     if (
-        identity is None or parse_integer(timer.get("eit")) != event["id"]
+        identity is None
         or identity["begin"] >= event["end_timestamp"]
         or identity["end"] <= event["begin_timestamp"]
+    ):
+        return None
+    same_event = parse_integer(timer.get("eit")) == event["id"]
+    if not same_event and (
+        identity["begin"] > event["begin_timestamp"] or identity["end"] < event["end_timestamp"]
+        or any(creation_service == service for creation_service, _ in coordinator.uncertain_timer_creations)
     ):
         return None
     key = _timer_key(identity)
@@ -566,7 +574,12 @@ def _epg_delete_token(
             or key[0] in coordinator.uncertain_recurring_services
             or (key[0], event["id"]) in coordinator.uncertain_timer_creations):
         return None
-    return _timer_action_token(coordinator, identity)
+    return {
+        "timer_delete_token": _timer_action_token(coordinator, identity),
+        "timer_delete_details": {
+            "name": identity["name"], "begin": identity["begin"], "end": identity["end"],
+        },
+    }
 
 
 def _timer_preserves_fields(
@@ -849,6 +862,12 @@ async def websocket_timer_reschedule(
     vol.Required("action"): vol.In(("toggle", "delete")),
     vol.Required("token"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
     vol.Required("confirm"): vol.All(bool, vol.In((True,))),
+    vol.Optional("epg_event"): {
+        vol.Required("sref"): vol.All(str, vol.Length(min=1, max=512)),
+        vol.Required("id"): vol.All(int, vol.Range(min=1)),
+        vol.Required("begin_timestamp"): int,
+        vol.Required("end_timestamp"): int,
+    },
 })
 @require_receiver_control
 @websocket_api.async_response
@@ -873,6 +892,22 @@ async def websocket_timer_manage(
             connection.send_error(msg["id"], "timer_check_failed", "Could not read the current timer list.")
             return
         now = int(dt_util.utcnow().timestamp())
+        if "epg_event" in msg:
+            epg = msg["epg_event"]
+            if (msg["action"] != "delete" or not epg["sref"].rstrip(":")
+                    or any(type(epg[field]) is not int for field in ("id", "begin_timestamp", "end_timestamp"))
+                    or epg["end_timestamp"] <= epg["begin_timestamp"]):
+                connection.send_error(msg["id"], "invalid_format", "Invalid EPG timer association.")
+                return
+            event: Event = {
+                **epg, "sname": None, "title": "", "shortdesc": None, "longdesc": None,
+            }
+            details = _epg_delete_details(
+                event, coordinator, now, Counter(_raw_timer_key(timer) for timer in before), tuple(before),
+            )
+            if details is None or not hmac.compare_digest(details["timer_delete_token"], msg["token"]):
+                connection.send_error(msg["id"], "timer_changed", "The EPG timer association changed or is ambiguous.")
+                return
         identify = deletable_timer if msg["action"] == "delete" else actionable_timer
         matches = []
         for item in before:
@@ -1119,9 +1154,9 @@ async def websocket_epg_search(
         }
         if (not stale and timer_management_configured and tv_service_references is not None
                 and _service_identity(event["sref"]) in tv_service_references):
-            token = _epg_delete_token(event, coordinator, now, counts)
-            if token is not None:
-                result["timer_delete_token"] = token
+            details = _epg_delete_details(event, coordinator, now, counts)
+            if details is not None:
+                result.update(details)
         return result
 
     connection.send_result(

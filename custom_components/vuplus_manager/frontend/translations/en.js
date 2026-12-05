@@ -29,7 +29,7 @@ export const english = {
   searchCardShowLess: "Show less",
   searchCardDeleteUnavailable: "Removal unavailable; check permissions and timer association.",
   searchCardConfirmCreate: "Create a timer for “{title}” ({service}, {when})?",
-  searchCardConfirmDelete: "Remove the associated timer for “{title}” ({service}, {when})?",
+  searchCardConfirmDelete: "Remove the entire timer for “{title}” ({service}, {when})?\n\nTimer: {timerName}\nChannel: {service}\nFrom: {timerBegin}\nUntil: {timerEnd}\n\nOther programs covered by this timer will no longer be recorded either.",
   searchCardDeleted: "Timer removed and verified.",
   searchCardActionError: "Timer action failed.",
   searchCardExpired: "The program has started. Please refresh the list.",
