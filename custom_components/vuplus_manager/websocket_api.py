@@ -36,6 +36,7 @@ from .recordings import (
 )
 from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, timer_edit_unavailable_reason, valid_timer_edit_name, verified_minute_shift
 from .websocket_autotimer import websocket_autotimer_list, websocket_autotimer_manage
+from .websocket_auth import can_control_receiver, require_receiver_control
 from .websocket_recordings import action_enabled, load_recordings, recording_views, websocket_recording_manage
 
 
@@ -107,12 +108,12 @@ def websocket_timers_list(
     page = timers[offset : offset + msg["limit"]]
     can_manage = (
         coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is True
-        and connection.user is not None and connection.user.is_admin
+        and can_control_receiver(connection)
         and coordinator.last_update_success
     )
     can_edit = (
         coordinator.config_entry.options.get(CONF_ENABLE_TIMER_EDIT) is True
-        and connection.user is not None and connection.user.is_admin
+        and can_control_receiver(connection)
         and coordinator.last_update_success
     )
     if can_manage or can_edit:
@@ -311,8 +312,7 @@ async def websocket_epg_browse(
         "timer_create_available": (
             msg["kind"] == "tv"
             and coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
-            and connection.user is not None
-            and connection.user.is_admin
+            and can_control_receiver(connection)
         ),
     })
 
@@ -423,8 +423,7 @@ async def websocket_epg_current(
         "timer_create_available": (
             msg["kind"] == "tv"
             and coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
-            and connection.user is not None
-            and connection.user.is_admin
+            and can_control_receiver(connection)
         ),
     })
 
@@ -588,7 +587,7 @@ def _minute_shift_preserves_derived(
     vol.Required("name"): vol.All(str, vol.Strip, vol.Length(min=1, max=200)),
     vol.Required("confirm"): vol.All(bool, vol.In((True,))),
 })
-@websocket_api.require_admin
+@require_receiver_control
 @websocket_api.async_response
 async def websocket_timer_rename(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -677,7 +676,7 @@ async def websocket_timer_rename(
     vol.Required("end"): vol.All(str, vol.Length(min=16, max=16)),
     vol.Required("confirm"): vol.All(bool, vol.In((True,))),
 })
-@websocket_api.require_admin
+@require_receiver_control
 @websocket_api.async_response
 async def websocket_timer_reschedule(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -808,7 +807,7 @@ async def websocket_timer_reschedule(
     vol.Required("token"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
     vol.Required("confirm"): vol.All(bool, vol.In((True,))),
 })
-@websocket_api.require_admin
+@require_receiver_control
 @websocket_api.async_response
 async def websocket_timer_manage(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -904,7 +903,7 @@ async def websocket_timer_manage(
     vol.Optional("repeated", default=0): vol.All(int, vol.Range(min=0, max=127)),
     vol.Required("confirm"): vol.All(bool, vol.In((True,))),
 })
-@websocket_api.require_admin
+@require_receiver_control
 @websocket_api.async_response
 async def websocket_manual_timer_create(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -1034,8 +1033,7 @@ async def websocket_epg_search(
     radio_enabled = _radio_enabled(coordinator)
     timer_creation_configured = (
         coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
-        and connection.user is not None
-        and connection.user.is_admin
+        and can_control_receiver(connection)
     )
     tv_service_references: set[str] | None = None
     service_kind_verification_failed = False
@@ -1099,7 +1097,7 @@ async def websocket_epg_search(
         vol.Required("confirm"): vol.All(bool, vol.In((True,))),
     }
 )
-@websocket_api.require_admin
+@require_receiver_control
 @websocket_api.async_response
 async def websocket_timer_create(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -1271,7 +1269,7 @@ async def websocket_recordings_list(
     try:
         items = coordinator.data.recordings
         can_act = (
-            connection.user is not None and connection.user.is_admin and coordinator.last_update_success
+            can_control_receiver(connection) and coordinator.last_update_success
             and not coordinator.recording_uncertain
             and (action_enabled(coordinator, "delete") or action_enabled(coordinator, "stop_delete"))
         )

@@ -87,7 +87,7 @@ def test_recording_choices_skip_duplicate_or_incomplete_identities():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("running", [False, True])
 @pytest.mark.parametrize("retained_success", [False, True])
-async def test_recording_actions_http(hass, hass_ws_client, aiohttp_server, hass_read_only_access_token, running, retained_success):
+async def test_recording_actions_http(hass, hass_ws_client, aiohttp_server, hass_read_only_access_token, hass_standard_access_token, running, retained_success):
     """Verify opt-in, no paths, confirmation, stale identity and stop-before-delete."""
     movies = [deepcopy(MOVIE)]
     timers = [deepcopy(TIMER)] if running else []
@@ -127,7 +127,7 @@ async def test_recording_actions_http(hass, hass_ws_client, aiohttp_server, hass
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "127.0.0.1", CONF_SCHEME: "http", CONF_PORT: server.port})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    ws = await hass_ws_client()
+    ws = await hass_ws_client(access_token=hass_standard_access_token)
     readonly = await hass_ws_client(access_token=hass_read_only_access_token)
     listing = {"type": f"{DOMAIN}/recordings/list", "entry_id": entry.entry_id}
     request = {"type": f"{DOMAIN}/recordings/manage", "entry_id": entry.entry_id,

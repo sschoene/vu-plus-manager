@@ -195,7 +195,7 @@ export const de = {
   timerUnknown: "Timerstatus unbekannt",
   createTimer: "Timer erstellen",
   confirmTimer: "Einen Receiver-Timer für „{title}“ erstellen?",
-  timerUnavailable: "Die EPG-Timererstellung benötigt einen geprüften Receiver und Administratorrechte.",
+  timerUnavailable: "Die EPG-Timererstellung benötigt eine Freigabe und einen Nutzer mit Steuerungsrechten.",
   timerServiceUnverified: "TV-Dienste konnten nicht geprüft werden; die Timererstellung ist nicht verfügbar.",
   timerCreating: "Timer wird erstellt …",
   timerCreated: "Timer erstellt und überprüft.",

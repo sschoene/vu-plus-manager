@@ -1,22 +1,26 @@
 """Tests for configuration and Home Assistant lifecycle."""
 
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant import config_entries
+from homeassistant.auth.const import GROUP_ID_USER
+from homeassistant.auth.models import Group
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.resources import ResourceStorageCollection
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 
 from custom_components.vuplus_manager.client import AuthenticationError, ConnectionError, OpenWebifError
 from custom_components.vuplus_manager.const import CONF_INCLUDE_RADIO, CONF_SCHEME, DOMAIN
 from custom_components.vuplus_manager.models import ReceiverData
+from custom_components.vuplus_manager.websocket_auth import can_control_receiver
 
 pytest_plugins = "pytest_homeassistant_custom_component"
 
@@ -25,6 +29,22 @@ pytest_plugins = "pytest_homeassistant_custom_component"
 def enable_custom_integrations(enable_custom_integrations):
     """Allow the custom integration to load in HA tests."""
     return enable_custom_integrations
+
+
+@pytest.mark.asyncio
+async def test_receiver_control_requires_active_global_ha_control(hass, local_auth, hass_read_only_user):
+    """Reject missing, inactive, read-only and unprivileged users."""
+    group = await hass.auth.async_get_group(GROUP_ID_USER)
+    partial = Group(name="Partial", policy={"entities": {"entity_ids": {"sensor.example": {"control": True}}}})
+    for user, expected in (
+        (None, False),
+        (hass_read_only_user, False),
+        (MockUser(groups=[]), False),
+        (MockUser(groups=[partial]), False),
+        (MockUser(groups=[group], is_active=False), False),
+        (MockUser(groups=[group]), True),
+    ):
+        assert can_control_receiver(SimpleNamespace(user=user)) is expected
 
 
 @pytest.mark.asyncio
@@ -400,7 +420,7 @@ async def test_epg_search_reports_empty_and_invalid_responses(hass, hass_ws_clie
 
 
 @pytest.mark.asyncio
-async def test_epg_search_radio_switch_filters_results_and_timer_actions(hass, hass_ws_client):
+async def test_epg_search_radio_switch_filters_results_and_timer_actions(hass, hass_ws_client, hass_standard_access_token):
     """Hide Radio results when disabled and never offer Radio timer creation."""
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -443,7 +463,7 @@ async def test_epg_search_radio_switch_filters_results_and_timer_actions(hass, h
         ) as create,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        websocket = await hass_ws_client()
+        websocket = await hass_ws_client(access_token=hass_standard_access_token)
         search_request = {
             "type": f"{DOMAIN}/epg/search", "entry_id": entry.entry_id, "query": "news",
         }
@@ -871,7 +891,7 @@ async def test_epg_browsing_rejects_unexpected_service_and_marks_stale(hass, has
 
 
 @pytest.mark.asyncio
-async def test_current_program_bounded_windows_and_freshness(hass, hass_ws_client, hass_read_only_access_token):
+async def test_current_program_bounded_windows_and_freshness(hass, hass_ws_client, hass_read_only_access_token, hass_standard_access_token):
     """Find long-current successors using bounded windows without claiming completeness."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
     entry.add_to_hass(hass)
@@ -917,6 +937,11 @@ async def test_current_program_bounded_windows_and_freshness(hass, hass_ws_clien
         admin = await hass_ws_client()
         await admin.send_json_auto_id(request.copy())
         assert (await admin.receive_json())["result"]["timer_create_available"]
+        standard = await hass_ws_client(access_token=hass_standard_access_token)
+        await standard.send_json_auto_id(request.copy())
+        assert (await standard.receive_json())["result"]["timer_create_available"]
+        await standard.send_json_auto_id({**request, "type": f"{DOMAIN}/epg/browse"})
+        assert (await standard.receive_json())["result"]["timer_create_available"]
         coordinator = hass.data[DOMAIN][entry.entry_id]
         coordinator.last_update_success = False
         await ws.send_json_auto_id(request.copy())

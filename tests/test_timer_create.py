@@ -577,8 +577,8 @@ async def test_recurring_rename_blocks_existing_service_uncertainty(hass, hass_w
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("disabled", "state"), [(0, 0), (1, 3)])
-async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_client, hass_read_only_access_token, disabled, state):
-    """Only admins may rename a uniquely identified timer with the verified profile."""
+async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_client, hass_read_only_access_token, hass_standard_access_token, disabled, state):
+    """Allow control users to rename only verified timers with explicit opt-in."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
     entry.add_to_hass(hass)
     timers = [{**EDITABLE, "disabled": disabled, "state": state, "name": "Formel 1 Großer Preis"}]
@@ -598,7 +598,7 @@ async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_clie
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_rename_timer", side_effect=rename, create=True) as write,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        ws = await hass_ws_client()
+        ws = await hass_ws_client(access_token=hass_standard_access_token)
         user_ws = await hass_ws_client(access_token=hass_read_only_access_token)
         listing = {"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id}
         await ws.send_json_auto_id(listing.copy())
@@ -635,7 +635,7 @@ async def test_rename_is_opt_in_and_preserves_receiver_fields(hass, hass_ws_clie
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("disabled", "state", "name"), [(1, 3, "Manual"), (0, 0, "Formel 1 Großer Preis")])
-async def test_reschedule_timer_checks_and_verifies_times(hass, hass_ws_client, hass_read_only_access_token, disabled, state, name):
+async def test_reschedule_timer_checks_and_verifies_times(hass, hass_ws_client, hass_read_only_access_token, hass_standard_access_token, disabled, state, name):
     """Only reschedule a verified timer after checking conflicts and both identities."""
     await hass.config.async_set_time_zone("UTC")
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
@@ -662,7 +662,7 @@ async def test_reschedule_timer_checks_and_verifies_times(hass, hass_ws_client, 
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_reschedule_timer", side_effect=reschedule, create=True) as write,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        ws = await hass_ws_client()
+        ws = await hass_ws_client(access_token=hass_standard_access_token)
         await ws.send_json_auto_id({"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id})
         token = (await ws.receive_json())["result"]["timers"][0]["edit_token"]
         request = {"type": f"{DOMAIN}/timer/reschedule", "entry_id": entry.entry_id,
@@ -1208,8 +1208,8 @@ async def test_epg_timer_delete_not_offered_for_ineligible_timers(hass, hass_ws_
 
 
 @pytest.mark.asyncio
-async def test_manual_timer_actions_are_guarded_and_verified(hass, hass_ws_client, hass_read_only_access_token):
-    """Expose actions only to opted-in admins and recheck identity before writes."""
+async def test_manual_timer_actions_are_guarded_and_verified(hass, hass_ws_client, hass_read_only_access_token, hass_standard_access_token):
+    """Expose opted-in actions to control users and recheck identity before writes."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
     entry.add_to_hass(hass)
     timers = [MANUAL.copy()]
@@ -1234,7 +1234,7 @@ async def test_manual_timer_actions_are_guarded_and_verified(hass, hass_ws_clien
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_change_timer_state", side_effect=change) as write,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        ws = await hass_ws_client()
+        ws = await hass_ws_client(access_token=hass_standard_access_token)
         user_ws = await hass_ws_client(access_token=hass_read_only_access_token)
         request = {"type": f"{DOMAIN}/timers/list", "entry_id": entry.entry_id}
         await ws.send_json_auto_id(request.copy())
@@ -1502,7 +1502,7 @@ async def test_timer_page_only_calculates_visible_actions_but_checks_all_identit
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("event_id", [0, 15142, None, -1])
-async def test_manual_create_validates_service_and_verifies_disabled_timer(hass, hass_ws_client, hass_read_only_access_token, event_id):
+async def test_manual_create_validates_service_and_verifies_disabled_timer(hass, hass_ws_client, hass_read_only_access_token, hass_standard_access_token, event_id):
     """Create only for a current TV service and confirm the receiver's resulting state."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
                             options={"enable_timer_management": True})
@@ -1527,7 +1527,7 @@ async def test_manual_create_validates_service_and_verifies_disabled_timer(hass,
         patch("custom_components.vuplus_manager.client.OpenWebifClient.async_create_manual_timer", side_effect=create) as write,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        ws = await hass_ws_client()
+        ws = await hass_ws_client(access_token=hass_standard_access_token)
         user_ws = await hass_ws_client(access_token=hass_read_only_access_token)
         request = {"type": f"{DOMAIN}/timer/manual_create", "entry_id": entry.entry_id,
                    "bouquet": "bouquet:", "sref": "service:", "name": "Manual",
@@ -1734,7 +1734,7 @@ def enable_custom_integrations(enable_custom_integrations):
 
 
 @pytest.mark.asyncio
-async def test_create_requires_opt_in_and_confirms_fresh_timer(hass, hass_ws_client):
+async def test_create_requires_opt_in_and_confirms_fresh_timer(hass, hass_ws_client, hass_standard_access_token):
     """Default off; when enabled, check fresh data and verify the resulting timer."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
     entry.add_to_hass(hass)
@@ -1753,7 +1753,7 @@ async def test_create_requires_opt_in_and_confirms_fresh_timer(hass, hass_ws_cli
               new_callable=AsyncMock, return_value="Created") as create,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        ws = await hass_ws_client()
+        ws = await hass_ws_client(access_token=hass_standard_access_token)
         request = {**REQUEST, "entry_id": entry.entry_id}
         await ws.send_json_auto_id(request.copy())
         assert (await ws.receive_json())["error"]["code"] == "timer_unavailable"
@@ -1834,7 +1834,7 @@ async def test_options_default_off_and_enable(hass):
 
 
 @pytest.mark.asyncio
-async def test_non_admin_and_invalid_requests_never_write(hass, hass_ws_client, hass_read_only_access_token):
+async def test_read_only_and_invalid_requests_never_write(hass, hass_ws_client, hass_read_only_access_token):
     """Enforce authorization and explicit confirmation on the server."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80}, options={"enable_epg_timer_create": True})
     entry.add_to_hass(hass)

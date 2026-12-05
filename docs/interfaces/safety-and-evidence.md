@@ -4,8 +4,10 @@
 
 All integration WebSocket commands require an authenticated Home Assistant
 connection. Every mutation is additionally guarded server-side by
-administrator authorization, `confirm: true` and the relevant integration
-option. Options are off by default:
+HA-wide entity control permission, `confirm: true` and the relevant integration
+option. Standard users and administrators qualify; read-only users and users
+with partial entity control do not. Administrators manage the options, which
+are off by default:
 
 | Option key | Enables |
 |---|---|
@@ -36,7 +38,7 @@ receiver client can change state between checks.
 
 - Timer actions use freshly derived opaque tokens and reject stale,
   ambiguous or ineligible identities. A matching token does not override
-  administrator authorization, opt-ins or confirmation.
+  control authorization, opt-ins or confirmation.
 - EPG timer creation rechecks the event and timer list; manual creation
   verifies the service and interval. A successful response is not enough:
   the resulting timer must be found in the refreshed list.
@@ -51,8 +53,9 @@ receiver client can change state between checks.
   Unknown visible configuration profiles block all writes; scans remain
   outside scope. API version alone does not establish receiver compatibility.
 
-Local tests verify that duplicate recording paths or references suppress
-actions and that AutoTimer token checks use the freshly read rule fingerprints.
+Local tests verify standard-user actions and read-only denial, that duplicate
+recording paths or references suppress actions, and that AutoTimer token
+checks use the freshly read rule fingerprints.
 
 On timeout, unexpected response or failed verification, inspect current
 receiver state before doing anything else; **never blindly retry**. Timer

@@ -195,7 +195,7 @@ export const english = {
   timerUnknown: "Timer status unknown",
   createTimer: "Create timer",
   confirmTimer: "Create a receiver timer for “{title}”?",
-  timerUnavailable: "EPG timer creation requires a verified receiver and an administrator.",
+  timerUnavailable: "EPG timer creation requires the feature to be enabled and a user with control permissions.",
   timerServiceUnverified: "TV services could not be verified, so timer creation is unavailable.",
   timerCreating: "Creating timer…",
   timerCreated: "Timer created and verified.",

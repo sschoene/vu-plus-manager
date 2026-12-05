@@ -36,7 +36,7 @@
     "step": {
       "init": {
         "title": "Receiver capabilities",
-        "description": "Radio browsing is read-only. Enable write actions only after isolated tests and cleanup on this receiver. Only administrators can use them. Recording deletion may be permanent and follows receiver trash settings.",
+        "description": "Radio browsing is read-only. Enable write actions only after isolated tests and cleanup on this receiver. Enabled actions are available to users with HA-wide control permissions, not read-only users. Recording deletion may be permanent and follows receiver trash settings.",
         "data": {
           "include_radio": "Include Radio in read-only program browsing",
           "enable_epg_timer_create": "I verified EPG timer creation",

@@ -114,7 +114,7 @@ async def test_folder_mismatch_and_unavailable_location_are_errors(hass, hass_ws
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("final_error", [False, True])
-async def test_disabled_autotimer_management_http_flow(hass, hass_ws_client, aiohttp_server, hass_read_only_access_token, final_error):
+async def test_disabled_autotimer_management_http_flow(hass, hass_ws_client, aiohttp_server, hass_read_only_access_token, hass_standard_access_token, final_error):
     """Verify opt-in, authorization, fresh identities, field preservation and cleanup."""
     active = Element("timer", id="1", name="Active", match="Existing", enabled="yes", location="/private")
     rules = [active]
@@ -163,7 +163,7 @@ async def test_disabled_autotimer_management_http_flow(hass, hass_ws_client, aio
     with patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
                new_callable=AsyncMock, return_value=ReceiverData((), ())):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        ws = await hass_ws_client()
+        ws = await hass_ws_client(access_token=hass_standard_access_token)
         readonly = await hass_ws_client(access_token=hass_read_only_access_token)
         request = {"type": f"{DOMAIN}/autotimer/manage", "entry_id": entry.entry_id,
                    "action": "create", "name": "New", "match": "Match", "confirm": True}
@@ -233,7 +233,7 @@ async def test_disabled_autotimer_management_http_flow(hass, hass_ws_client, aio
 
 
 @pytest.mark.asyncio
-async def test_active_autotimer_actions_and_extended_settings(hass, hass_ws_client, aiohttp_server, hass_read_only_access_token):
+async def test_active_autotimer_actions_and_extended_settings(hass, hass_ws_client, aiohttp_server, hass_read_only_access_token, hass_standard_access_token):
     """Require independent opt-ins and preserve visible criteria on edit and toggle."""
     rules = [Element("timer", id="1", name="Original", match="Series", enabled="yes",
                      location="/private", offset="2,3", overrideAlternatives="1")]
@@ -280,7 +280,7 @@ async def test_active_autotimer_actions_and_extended_settings(hass, hass_ws_clie
     with patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
                new_callable=AsyncMock, return_value=ReceiverData((), ())):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        ws = await hass_ws_client()
+        ws = await hass_ws_client(access_token=hass_standard_access_token)
         readonly = await hass_ws_client(access_token=hass_read_only_access_token)
         list_request = {"type": f"{DOMAIN}/autotimer/list", "entry_id": entry.entry_id}
         base = {"type": f"{DOMAIN}/autotimer/manage", "entry_id": entry.entry_id, "confirm": True}

@@ -1,4 +1,4 @@
-"""Administrator-only recording deletion with fresh state and ordered verification."""
+"""Guarded recording deletion with fresh state and ordered verification."""
 
 from collections import Counter
 import hashlib
@@ -16,6 +16,7 @@ from .coordinator import VuPlusCoordinator
 from .epg import parse_integer
 from .models import InvalidResponse
 from .recordings import Recording, RecordingAction, parse_recording, recording_action, recording_directory
+from .websocket_auth import require_receiver_control
 
 
 def action_enabled(coordinator: VuPlusCoordinator, action: str) -> bool:
@@ -86,7 +87,7 @@ async def load_recordings(coordinator: VuPlusCoordinator, folder_id: str | None)
     vol.Required("confirm"): vol.All(bool, vol.In((True,))),
     vol.Optional("folder_id"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
 })
-@websocket_api.require_admin
+@require_receiver_control
 @websocket_api.async_response
 async def websocket_recording_manage(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any],

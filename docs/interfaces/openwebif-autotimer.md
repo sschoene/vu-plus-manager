@@ -102,8 +102,8 @@ The response above is illustrative, not receiver evidence.
 | `/autotimer/edit` | Create: `name`, `match`, `enabled`; edit: `id`, `name`, `match`; toggle: `id`, `enabled`. | Explicit XML success; reload and compare visible rule fingerprints. | Create, edit or toggle rule |
 | `/autotimer/remove` | `id` | Explicit XML success; reload and verify removal and unaffected rule fingerprints. | Delete disabled rule |
 
-All writes require administrator confirmation and an explicit, default-off
-acceptance of the hidden VPS risk below. Separate default-off options control
+All writes require user confirmation and an administrator's explicit,
+default-off acceptance of the hidden VPS risk below. Separate default-off options control
 disabled-rule management and active-rule creation, editing and toggling.
 Only configuration format 7 and API 1.3 with recognized visible attributes and
 children throughout the document are eligible. Matching version numbers are

@@ -158,7 +158,8 @@ The feature is off by default. Only enable it in the Vu+ Manager integration's
 **Configure** options after independently verifying this receiver's EPG timer
 API with an isolated test and confirming cleanup. The available evidence is
 for one user-tested VTi/OpenWebif combination; it does not establish support
-for other receivers. Only Home Assistant administrators can create timers.
+for other receivers. Administrators and standard HA users with control
+permissions can create timers; read-only users cannot.
 The receiver applies its configured margins and reports conflicts; conflict
 behavior on the tested device remains unverified.
 
@@ -173,8 +174,8 @@ reload or restart.
 
 The separate manual timer management option is off by default. Enable it only
 after independently testing manual creation, toggling and deletion with
-isolated timers on this receiver and confirming cleanup. Only administrators
-can use these actions. Receiver API probes succeeded on one device; the new
+isolated timers on this receiver and confirming cleanup. Users with HA-wide
+control permissions can use these actions; read-only users cannot. Receiver API probes succeeded on one device; the new
 Home Assistant workflow still needs a separately approved device test.
 
 Select a TV bouquet and channel in the manual timer form, and enter a name
@@ -208,8 +209,8 @@ a reload or restart.
 
 ### Enable timer renaming
 
-Timer renaming has its own default-off option and requires administrator
-access. Enable it only after independently testing this receiver with an
+Timer renaming has its own default-off option and requires HA-wide control
+permission. Enable it only after independently testing this receiver with an
 isolated test timer and confirming cleanup. It is offered only for a
 uniquely identified future, not-yet-running recording with an observed
 property profile. Besides non-repeating default-profile timers, rename is
@@ -269,7 +270,7 @@ override value when VPS is disabled, including in other rules; comparing the
 visible rule list cannot detect or prevent this. Enable these options only
 after verifying the particular receiver and accepting that risk.
 
-Administrators can create disabled rules, edit name/match and delete disabled
+Users with HA-wide control permission can create disabled rules, edit name/match and delete disabled
 rules with the disabled-rule option. The separate active-rule option enables
 active creation, active-rule editing and status changes; enabled rules may
 generate future recording timers. Each write requires confirmation and
@@ -290,8 +291,8 @@ Rule scans remain unavailable.
 ### Enable recording deletion
 
 Two independent **Configure** options enable completed recording deletion and
-running recording stop/delete. Both default to off and require administrator
-access. Enable them only after isolated device tests confirm the relevant
+running recording stop/delete. Both default to off and require HA-wide control
+permission. Enable them only after isolated device tests confirm the relevant
 operation, trash behavior, companion-file handling and cleanup on your receiver.
 Reload the integration and refresh the browser after updating the package.
 
@@ -436,12 +437,12 @@ expand under **Details**; timeline descriptions appear in the selected
 program's dialog. Capability help and rule creation are also collapsed
 until requested.
 
-Eligible administrators open **Create manual timer** in the Timers tab to use
+Eligible users open **Create manual timer** in the Timers tab to use
 a modal form. Closing it or pressing Escape sends no request and retains the
 draft until the card is recreated. Optional weekday recurrence is expandable;
 selected weekdays are revealed when reopening the dialog. Validation errors
 leave the form open; verified creation closes it. Destructive confirmations
-and all existing administrator/capability checks remain unchanged.
+and all existing capability and receiver-safety checks remain in effect.
 
 Arrow Left/Right and Home/End navigate the tab groups. The dialog keeps keyboard
 focus inside it and returns focus to its opener when closed. Navigation adapts
@@ -470,11 +471,11 @@ no Radio EPG events, so support remains unverified. When the option is off,
 the Radio selector and Radio EPG results are unavailable, and EPG search only
 returns services verified through TV bouquets. Browse capability is checked
 against the configured receiver and may fail visibly on unverified images.
-When enabled for a verified receiver, administrators can confirm creation
+When enabled for a verified receiver, users with control permission can confirm creation
 from an eligible EPG result and use the separately enabled supported timer and
 recording actions described above. Use **Refresh** to reload the displayed
 status and lists. Default read-only lists use the latest coordinator snapshot;
-selected recording folders and eligible administrator recording-action lists
+selected recording folders and eligible recording-action lists
 are fetched on demand. For YAML-managed dashboard resources, see the
 [Home Assistant resource instructions](https://contributors.home-assistant.io/frontend/custom-ui/resources/).
 The card uses English by default and switches to German when the Home Assistant
@@ -519,7 +520,7 @@ directly, its later occurrences are not calculated; the status remains
 
 ### Create EPG timer
 
-The admin-only `vuplus_manager/timer/create` command requires `entry_id`,
+The control-authorized `vuplus_manager/timer/create` command requires `entry_id`,
 the original search `query`, `sref`, `event_id`, `begin_timestamp`,
 `end_timestamp`, and `confirm: true`. It rechecks the event and timer list
 and returns success only after the resulting active timer is observed. A
@@ -564,7 +565,7 @@ name exactly. Sort values are `date_desc` (default), `date_asc`, and `title`.
 The default page size is 50 and the maximum is 100. The response includes
 `recordings`, `services`, `total`, `offset`, `stale`, `last_success`, and
 `actions_uncertain`. Without a folder ID, it normally queries the periodically
-polled default snapshot. Administrators with recording actions enabled receive
+polled default snapshot. Users with enabled recording actions receive
 fresh recording/timer checks and eligible entries include `action` and
 `action_token`; no paths or raw receiver recording references are returned.
 
@@ -578,7 +579,7 @@ removing access to the default snapshot.
 
 ### Recording actions
 
-The admin-only `vuplus_manager/recordings/manage` accepts `entry_id`, `action`
+The control-authorized `vuplus_manager/recordings/manage` accepts `entry_id`, `action`
 (`delete` or `stop_delete`), the current `action_token` as `token`, and
 `confirm: true`. Include the same `folder_id` when acting in a selected folder.
 The corresponding independent option must be enabled. Success returns
@@ -593,7 +594,7 @@ and configuration versions, path-free rule metadata and management
 availability. Missing or invalid plugin APIs produce an explicit unavailable
 error, not an empty rule list.
 
-The admin-only `vuplus_manager/autotimer/manage` requires `entry_id`, `action`
+The control-authorized `vuplus_manager/autotimer/manage` requires `entry_id`, `action`
 (`create`, `edit`, `delete`, `toggle`) and `confirm: true`. Create and edit
 require `name` and `match`; edit, delete and toggle require the current
 rule `token`. Creation accepts an optional boolean `enabled`, defaulting to
@@ -610,7 +611,7 @@ The response contains bounded timer display metadata, `total`, `offset`,
 are excluded. The default page size is 50 and the maximum is 100. `enabled`
 can be `true`, `false` or `null` when the state cannot be determined.
 Weekday bitmasks are displayed dynamically; not every combination has been
-verified on the target receiver. Eligible administrators may also receive
+verified on the target receiver. Eligible users may also receive
 opaque action tokens when the relevant option is enabled.
 
 ## Troubleshooting

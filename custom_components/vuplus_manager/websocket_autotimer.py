@@ -23,6 +23,7 @@ from .const import (
 from .coordinator import VuPlusCoordinator
 from .epg import NamedReference
 from .models import InvalidResponse
+from .websocket_auth import can_control_receiver, require_receiver_control
 
 _MAX_SERVICE_BOUQUETS = 32
 _SERVICE_LOOKUP_CONCURRENCY = 4
@@ -215,9 +216,9 @@ async def websocket_autotimer_list(
         connection.send_error(msg["id"], "autotimer_unavailable", "Could not read the AutoTimer API.")
         return
     coordinator.autotimer_supported = True
-    admin = connection.user is not None and connection.user.is_admin
+    can_control = can_control_receiver(connection)
     compatible = version == "7" and versions.get("api_version") == "1.3" and _supported_document(root)
-    ready = admin and compatible and not coordinator.autotimer_uncertain
+    ready = can_control and compatible and not coordinator.autotimer_uncertain
     can_manage = ready and _options_allow(coordinator, CONF_ENABLE_AUTOTIMER_MANAGEMENT)
     can_activate = ready and _options_allow(coordinator, CONF_ENABLE_AUTOTIMER_ACTIVATION)
     result = []
@@ -254,7 +255,7 @@ async def websocket_autotimer_list(
     vol.Optional("enabled"): bool,
     vol.Required("confirm"): vol.All(bool, vol.In((True,))),
 })
-@websocket_api.require_admin
+@require_receiver_control
 @websocket_api.async_response
 async def websocket_autotimer_manage(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]

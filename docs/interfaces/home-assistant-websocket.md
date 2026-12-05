@@ -5,8 +5,10 @@ Use an authenticated Home Assistant connection and the standard HA message
 envelope. All commands require `type` and the Vu+ Manager config entry's
 `entry_id`; `id` is the HA request correlation number. The integration
 currently supports one configured receiver. Read commands are available to
-authenticated HA users; mutations additionally require an administrator and
-the relevant default-off integration option.
+authenticated HA users; mutations require an active user with control
+permission for all HA entities and the relevant default-off integration option.
+Standard HA users and administrators qualify; read-only users and users with
+only partial entity control do not. Integration options remain administrator-managed.
 
 For example, an EPG search request and a synthetic successful response are:
 
@@ -97,7 +99,7 @@ references are verified in the receiver's TV bouquets; it fails with
 `epg_filter_failed` rather than returning unclassified results if that check
 cannot be completed. Timer creation is read-only for Radio events: each search
 event's `timer_create_available` is true only for an individually verified TV
-service and an otherwise eligible administrator request. If optional TV
+service and an otherwise eligible control-authorized request. If optional TV
 verification fails while Radio is enabled, search results remain available but
 timer creation is disabled and `service_kind_verification_failed` is true.
 Radio EPG data is unverified and may be empty; radio browsing routes do not
@@ -217,7 +219,7 @@ must have a unique eligible non-repeating timer association.
 | Command | Parameters | Result |
 |---|---|---|
 | `autotimer/list` | None | `rules`, `config_version`, `api_version`, `plugin_version`, `management_available`, `activation_available`, `active_create_available`, `risk_acknowledged`, `compatible`, `uncertain`. Versions may be `null`. |
-| `autotimer/manage` | **R** `action`: `"create"`, `"edit"`, `"delete"` or `"toggle"`; **R** `confirm`; `name`, `match`, `enabled`, `token` as described below | `{"outcome": action}`. Requires administrator authorization, risk acceptance and the applicable capability option. |
+| `autotimer/manage` | **R** `action`: `"create"`, `"edit"`, `"delete"` or `"toggle"`; **R** `confirm`; `name`, `match`, `enabled`, `token` as described below | `{"outcome": action}`. Requires control authorization, risk acceptance and the applicable capability option. |
 
 Each public rule includes `id`, `name`, `match`, `enabled`, `criteria`,
 `filters`, `service_count`, `bouquet_count`, and `has_other_settings`.
