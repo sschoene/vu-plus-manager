@@ -36,8 +36,8 @@ def test_program_rows_deduplicate_and_report_incomplete_or_ambiguous():
     next_event = parse_event({"id": 2, "sref": "one:", "title": "Next", "begin_timestamp": 120, "duration_sec": 30})
     rows = program_rows(services, [next_event, current, current], 100)
     assert rows == [
-        {"service": services[0], "current": current, "next": next_event, "current_status": "available", "next_status": "candidate"},
-        {"service": services[1], "current": None, "next": None, "current_status": "incomplete", "next_status": "incomplete"},
+        {"service": services[0], "current": current, "next": next_event, "current_status": "available", "next_status": "candidate", "events": [current, next_event]},
+        {"service": services[1], "current": None, "next": None, "current_status": "incomplete", "next_status": "incomplete", "events": []},
     ]
     overlapping = parse_event({"id": 3, "sref": "one:", "title": "Overlap", "begin_timestamp": 110, "duration_sec": 20})
     rows = program_rows(services, [current, overlapping, next_event], 100)

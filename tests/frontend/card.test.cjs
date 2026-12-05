@@ -217,6 +217,12 @@ test("section tabs retain inputs and results and support roving keyboard focus",
   nodes.get("epg-tab-program").listeners.click();
   assert.equal(nodes.get("epg-panel-search").hidden, true);
   assert.equal(nodes.get("epg-panel-program").hidden, false);
+  assert.ok(card._layout.epgNavigation().indexOf("epg-tab-program") < card._layout.epgNavigation().indexOf("epg-tab-search"));
+  nodes.get("epg-tab-program").listeners.keydown({ key: "ArrowRight", preventDefault() {} });
+  assert.equal(nodes.get("epg-tab-search").focused, true);
+  assert.equal(nodes.get("epg-panel-search").hidden, false);
+  nodes.get("epg-tab-search").listeners.keydown({ key: "Home", preventDefault() {} });
+  assert.equal(nodes.get("epg-panel-program").hidden, false);
   nodes.get("tab-epg").listeners.keydown({ key: "ArrowLeft", preventDefault() {} });
   assert.equal(nodes.get("panel-autotimer").hidden, false);
   card._renderShell();
@@ -389,22 +395,22 @@ test("EPG loads the first bouquet and retains selections across refresh and lang
   await new Promise((resolve) => setImmediate(resolve));
   nodes.get("browse-service").value = "station:";
   nodes.get("browse-service").listeners.change();
-  nodes.get("browse-window").value = "2";
-  nodes.get("browse-hours").value = "4";
+  nodes.get("browse-window").value = nodes.get("browse-window").children[2].value;
+  nodes.get("browse-window").listeners.change();
+  nodes.get("browse-hours").value = nodes.get("browse-hours").children[2].value;
+  const selectedStart = Number(nodes.get("browse-hours").value);
   nodes.get("browse-filter").value = "Station";
   card._refresh();
   await new Promise((resolve) => setImmediate(resolve));
   let current = requests.filter((item) => item.type.endsWith("/epg/current")).at(-1);
   assert.equal(current.bouquet, "second:");
-  assert.equal(current.day_offset, 2);
-  assert.equal(current.hour_offset, 4);
+  assert.equal(current.start_timestamp, selectedStart);
   assert.equal(nodes.get("browse-service").value, "station:");
   card.hass = { ...hass, language: "de" };
   await new Promise((resolve) => setImmediate(resolve));
   current = requests.filter((item) => item.type.endsWith("/epg/current")).at(-1);
   assert.equal(current.bouquet, "second:");
-  assert.equal(current.day_offset, 2);
-  assert.equal(current.hour_offset, 4);
+  assert.equal(current.start_timestamp, selectedStart);
   assert.equal(nodes.get("browse-filter").value, "Station");
   assert.match(card.shadowRoot.innerHTML, /Aktuelles Programm/);
 });
@@ -450,18 +456,29 @@ test("timeline keeps a common time scale and makes missing and candidate data ex
   ], 100, 7300, false, false);
   const rows = nodes.get("browse-events").children;
   assert.equal(rows.length, 2);
-  assert.equal(rows[1].children[0].textContent, "Empty");
-  const bars = descendants(rows[0], (node) => node.className === "program-bar");
-  assert.equal(bars[0].style.left, "0px");
-  assert.equal(bars[0].style.width, "100px");
-  assert.equal(bars[1].style.left, "100px");
-  assert.equal(bars[1].style.width, "100px");
-  assert.equal(descendants(rows[0], (node) => /may be incomplete/.test(node.textContent)).length, 1);
-  assert.equal(descendants(rows[1], (node) => /unavailable or incomplete/.test(node.textContent)).length, 1);
-  assert.equal(descendants(rows[1], (node) => /ambiguous/.test(node.textContent)).length, 1);
+  assert.equal(rows[1].children[0].children[0].textContent, "Empty");
+  const bars = descendants(rows[0], (node) => node.className?.startsWith("program-bar") && node.type === "button");
+  assert.equal(bars[0].style.left, "0%");
+  assert.equal(bars[0].style.width, "25%");
+  assert.equal(bars[1].style.left, "25%");
+  assert.equal(bars[1].style.width, "25%");
+  assert.match(bars[1]["aria-label"], /may be incomplete/);
+  assert.equal(nodes.get("program-dialog").open, false);
+  bars[1].listeners.click();
+  assert.equal(nodes.get("program-dialog").open, true);
+  assert.equal(bars[1]["data-selected"], "true");
+  assert.equal(descendants(nodes.get("program-dialog-body"), (node) => /may be incomplete/.test(node.textContent)).length, 1);
+  let prevented = false;
+  nodes.get("program-dialog").listeners.keydown({ key: "Escape", preventDefault() { prevented = true; }, stopPropagation() {} });
+  assert.equal(prevented, true);
+  assert.equal(bars[1]["data-selected"], "false");
+  assert.equal(bars[1].focused, true);
+  rows[1].children[0].children[1].listeners.click();
+  assert.equal(descendants(nodes.get("program-dialog-body"), (node) => /unavailable or incomplete/.test(node.textContent)).length, 1);
+  assert.equal(descendants(nodes.get("program-dialog-body"), (node) => /ambiguous/.test(node.textContent)).length, 1);
 });
 
-test("timeline clips bars to the visible window while retaining later program cards", () => {
+test("timeline clips bars and keeps off-screen and short events accessible through details", () => {
   const { card, nodes } = loadCard();
   card.setConfig({ entry_id: "entry" });
   card._hass = { config: { time_zone: "UTC" } };
@@ -471,9 +488,10 @@ test("timeline clips bars to the visible window while retaining later program ca
   const row = nodes.get("browse-events").children[0];
   const bars = descendants(row, (node) => node.className === "program-bar");
   assert.equal(bars.length, 1);
-  assert.equal(bars[0].style.left, "0px");
-  assert.equal(bars[0].style.width, "400px");
-  assert.equal(descendants(row, (node) => node.textContent === "Later").length, 1);
+  assert.equal(bars[0].style.left, "0%");
+  assert.equal(bars[0].style.width, "100%");
+  row.children[0].children[1].listeners.click();
+  assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.textContent === "Later").length, 1);
 });
 
 test("timeline reuses its clock formatter and updates it when the time zone changes", () => {
@@ -494,6 +512,21 @@ test("timeline reuses its clock formatter and updates it when the time zone chan
   card._timeline.render([], start, start + 8 * 3600, false, false);
   assert.deepEqual(calls, ["UTC", "Europe/Berlin"]);
   assert.equal(nodes.get("browse-axis").children[0].textContent, "12:00");
+});
+
+test("timeline shows the current-time marker only within the selected window", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { language: "en", config: { time_zone: "UTC" } };
+  const now = Date.now() / 1000;
+  card._timeline.render([{ service: { name: "Station" }, current: null, next: null }], now - 3600, now + 3600, false, false);
+  const marker = descendants(nodes.get("browse-events"), (node) => node.className === "timeline-now")[0];
+  assert.equal(marker.hidden, false);
+  assert.ok(parseFloat(marker.style.left) >= 50 && parseFloat(marker.style.left) < 51);
+  card._timeline.start = now + 100;
+  card._timeline.end = now + 7300;
+  card._timeline.updateNow();
+  assert.equal(marker.hidden, true);
 });
 
 test("failed list rendering removes partial results and write controls", async () => {
@@ -558,12 +591,61 @@ test("failed program rendering removes partial timeline and disables filters", a
     },
   };
   nodes.get("browse-bouquet").value = "bouquet";
+  card._populateBrowseDates();
   await card._browse();
   assert.equal(nodes.get("browse-events").children.length, 0);
   assert.equal(nodes.get("browse-axis").children.length, 0);
   assert.equal(nodes.get("browse-filter").disabled, true);
   assert.equal(nodes.get("browse-service").disabled, true);
   assert.match(nodes.get("browse-message").textContent, /Could not load/);
+});
+
+test("calendar choices use HA local dates, future two-hour slots and DST folds", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { language: "de", config: { time_zone: "Europe/Berlin" } };
+  const beforeSpring = Date.parse("2026-03-28T22:15:00Z");
+  card._populateBrowseDates(beforeSpring);
+  assert.equal(nodes.get("browse-window").value, "2026-03-28");
+  assert.deepEqual(nodes.get("browse-hours").children.map((option) => option.value), ["now"]);
+  nodes.get("browse-window").value = "2026-03-29";
+  card._populateBrowseTimes(beforeSpring);
+  const spring = nodes.get("browse-hours").children;
+  assert.equal(spring.length, 11);
+  assert.equal(spring.some((option) => option.textContent === "02:00"), false);
+  assert.equal(spring[0].textContent, "00:00");
+  assert.equal(spring[1].textContent, "04:00");
+  assert.equal(new Date(Number(spring[1].value) * 1000).toISOString(), "2026-03-29T02:00:00.000Z");
+  const beforeAutumn = Date.parse("2026-10-24T12:00:00Z");
+  card._populateBrowseDates(beforeAutumn);
+  nodes.get("browse-window").value = "2026-10-25";
+  card._populateBrowseTimes(beforeAutumn);
+  const folds = nodes.get("browse-hours").children.filter((option) => option.textContent.startsWith("02:00"));
+  assert.equal(folds.length, 2);
+  assert.notEqual(folds[0].textContent, folds[1].textContent);
+  assert.equal(Number(folds[1].value) - Number(folds[0].value), 3600);
+});
+
+test("six-hour timeline renders and opens every observed event and warns about overlaps", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { config: { time_zone: "UTC" } };
+  const events = [
+    { id: 1, title: "First", begin_timestamp: 100, end_timestamp: 7300, timer_status: "none" },
+    { id: 2, title: "Second", begin_timestamp: 7300, end_timestamp: 14500, timer_status: "none" },
+    { id: 3, title: "Third", begin_timestamp: 14000, end_timestamp: 21700, timer_status: "none" },
+  ];
+  card._timeline.render([{ service: { name: "Station" }, current: events[0], next: events[1],
+    current_status: "available", next_status: "candidate", events }], 100, 21700, true, false);
+  const row = nodes.get("browse-events").children[0];
+  const bars = descendants(row, (node) => node.className?.startsWith("program-bar") && node.type === "button");
+  assert.equal(bars.length, 3);
+  bars[2].listeners.click();
+  assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.textContent === "Third").length, 1);
+  assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.type === "button").length, 1);
+  row.children[0].children[1].listeners.click();
+  assert.match(nodes.get("program-dialog-body").children[0].textContent, /ambiguous/);
+  assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.textContent === "Third").length, 1);
 });
 
 test("switching bouquets ignores a late current-program response", async () => {
@@ -594,7 +676,7 @@ test("switching bouquets ignores a late current-program response", async () => {
   await new Promise((resolve) => setImmediate(resolve));
   finishFirst();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(nodes.get("browse-events").children[0].children[0].textContent, "second:");
+  assert.equal(nodes.get("browse-events").children[0].children[0].children[0].textContent, "second:");
 });
 
 test("combined timer control never offers creation for stale or unavailable states", () => {
@@ -945,7 +1027,8 @@ test("card follows German language changes and defaults other languages to Engli
   assert.equal(nodes.get("status").textContent, "Receiver verbunden.");
   assert.equal(nodes.get("epg-message").textContent, "Keine Sendungen gefunden.");
   assert.equal(nodes.get("query").value, "News");
-  assert.match(card.shadowRoot.innerHTML, /<option value="2">In 2 Tagen<\/option>/);
+  assert.match(card.shadowRoot.innerHTML, /Datum/);
+  assert.equal(nodes.get("browse-window").children.length, 7);
   assert.throws(() => card.setConfig({}), /Bitte die Config-Entry-ID/);
   card.hass = { ...hass, language: "fr" };
   await new Promise((resolve) => setImmediate(resolve));
@@ -1200,21 +1283,21 @@ test("card filters loaded bouquet events by channel and text without receiver re
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes.get("browse-bouquet").value, "bouquet:");
   assert.equal(nodes.get("browse-filter").disabled, false);
-  assert.match(card.shadowRoot.innerHTML, /<option value="6">In 6 days<\/option>/);
-  assert.match(card.shadowRoot.innerHTML, /<option value="22">\+22 hours<\/option>/);
-  nodes.get("browse-window").value = "2";
-  nodes.get("browse-hours").value = "4";
+  assert.equal(nodes.get("browse-window").children.length, 7);
+  nodes.get("browse-window").value = nodes.get("browse-window").children[2].value;
+  nodes.get("browse-window").listeners.change();
+  nodes.get("browse-hours").value = nodes.get("browse-hours").children[2].value;
+  const selectedStart = Number(nodes.get("browse-hours").value);
   await card._browse();
   const requests = calls.filter((call) => call.type.endsWith("/epg/current"));
   assert.equal(requests.length, 2);
-  assert.equal(requests[1].day_offset, 2);
-  assert.equal(requests[1].hour_offset, 4);
+  assert.equal(requests[1].start_timestamp, selectedStart);
   assert.equal(nodes.get("browse-events").children.length, 3);
   assert.equal(nodes.get("browse-filter").disabled, false);
   nodes.get("browse-service").value = "s2:";
   nodes.get("browse-service").listeners.change();
   assert.equal(nodes.get("browse-events").children.length, 1);
-  assert.equal(nodes.get("browse-events").children[0].children[0].textContent, "Two");
+  assert.equal(nodes.get("browse-events").children[0].children[0].children[0].textContent, "Two");
   nodes.get("browse-filter").value = " WETTER ";
   nodes.get("browse-filter").listeners.input();
   assert.equal(nodes.get("browse-events").children.length, 1);
@@ -1224,7 +1307,13 @@ test("card filters loaded bouquet events by channel and text without receiver re
   assert.match(nodes.get("browse-message").textContent, /match this filter/);
   nodes.get("browse-service").value = "";
   nodes.get("browse-service").listeners.change();
-  assert.equal(nodes.get("browse-events").children[0].children[0].textContent, "One");
+  assert.equal(nodes.get("browse-events").children[0].children[0].children[0].textContent, "One");
+  card._browsePrograms[0].events = [card._browsePrograms[0].current,
+    { id: 4, title: "Later exclusive", begin_timestamp: 300, end_timestamp: 400, timer_status: "none" }];
+  nodes.get("browse-filter").value = "exclusive";
+  nodes.get("browse-filter").listeners.input();
+  assert.equal(nodes.get("browse-events").children.length, 1);
+  assert.equal(nodes.get("browse-events").children[0].children[0].children[0].textContent, "One");
   nodes.get("browse-filter").value = "";
   nodes.get("browse-filter").listeners.input();
   assert.equal(nodes.get("browse-events").children.length, 3);
@@ -1319,10 +1408,12 @@ test("card creates an eligible browsed event and reloads the bouquet", async () 
     },
   };
   await new Promise((resolve) => setImmediate(resolve));
-  await descendants(nodes.get("browse-events"), (node) => node.type === "button")[0].listeners.click();
+  descendants(nodes.get("browse-events"), (node) => node.className === "program-bar")[0].listeners.click();
+  await descendants(nodes.get("program-dialog-body"), (node) => node.type === "button")[0].listeners.click();
   assert.equal(calls.find((call) => call.type.endsWith("/timer/create")).query, "Test");
   assert.equal(calls.filter((call) => call.type.endsWith("/epg/current")).length, 2);
-  assert.equal(descendants(nodes.get("browse-events"), (node) => node.textContent === "Timer active").length, 1);
+  descendants(nodes.get("browse-events"), (node) => node.className === "program-bar")[0].listeners.click();
+  assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.textContent === "Timer active").length, 1);
 });
 
 test("card offers confirmed actions only for manageable fresh timers", async () => {

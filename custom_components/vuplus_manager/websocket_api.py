@@ -322,8 +322,9 @@ async def websocket_epg_browse(
     vol.Required("entry_id"): str,
     vol.Required("kind"): vol.In(("tv", "radio")),
     vol.Required("bouquet"): vol.All(str, vol.Length(min=1, max=512)),
-    vol.Required("day_offset"): vol.In(range(7)),
-    vol.Optional("hour_offset", default=0): vol.In(range(0, 24, 2)),
+    vol.Optional("day_offset"): vol.In(range(7)),
+    vol.Optional("hour_offset"): vol.In(range(0, 24, 2)),
+    vol.Optional("start_timestamp"): vol.Any("now", int),
 })
 @websocket_api.async_response
 async def websocket_epg_current(
@@ -337,11 +338,37 @@ async def websocket_epg_current(
     if msg["kind"] == "radio" and not _radio_enabled(coordinator):
         connection.send_error(msg["id"], "radio_disabled", "Radio browsing is disabled.")
         return
-    if type(msg["day_offset"]) is not int or type(msg["hour_offset"]) is not int:
-        connection.send_error(msg["id"], "invalid_window", "Invalid EPG window.")
-        return
     now = int(dt_util.utcnow().timestamp())
-    start = now + msg["day_offset"] * 86400 + msg["hour_offset"] * 3600
+    absolute = "start_timestamp" in msg
+    if absolute:
+        if "day_offset" in msg or "hour_offset" in msg:
+            connection.send_error(msg["id"], "invalid_window", "Invalid EPG window.")
+            return
+        requested = msg["start_timestamp"]
+        if requested == "now":
+            start = now
+        elif type(requested) is int:
+            try:
+                zone = ZoneInfo(hass.config.time_zone)
+                local_now = datetime.fromtimestamp(now, zone)
+                local_start = datetime.fromtimestamp(requested, zone)
+                day = (local_start.date() - local_now.date()).days
+                if requested < now or not 0 <= day <= 6 or local_start.hour % 2 or local_start.minute or local_start.second:
+                    raise ValueError("Invalid EPG window")
+                start = requested
+            except (ValueError, OverflowError, OSError, ZoneInfoNotFoundError):
+                connection.send_error(msg["id"], "invalid_window", "Invalid EPG window.")
+                return
+        else:
+            connection.send_error(msg["id"], "invalid_window", "Invalid EPG window.")
+            return
+    else:
+        day_offset = msg.get("day_offset")
+        hour_offset = msg.get("hour_offset", 0)
+        if type(day_offset) is not int or type(hour_offset) is not int:
+            connection.send_error(msg["id"], "invalid_window", "Invalid EPG window.")
+            return
+        start = now + day_offset * 86400 + hour_offset * 3600
     last_start = now + (6 * 24 + 22) * 3600
     try:
         bouquets = await coordinator.client.async_get_bouquets(msg["kind"])
@@ -355,9 +382,9 @@ async def websocket_epg_current(
             raise InvalidResponse("Duplicate service reference")
         events: list[Event] = []
         end = start
-        for index in range(4):
+        for index in range(3 if absolute else 4):
             window_start = start + index * 7200
-            if window_start > last_start:
+            if not absolute and window_start > last_start:
                 break
             end = window_start + 7200
             window = [parse_event(item) for item in await coordinator.client.async_get_bouquet_epg(msg["bouquet"], window_start)]
@@ -385,7 +412,8 @@ async def websocket_epg_current(
 
     connection.send_result(msg["id"], {
         "programs": [
-            {**row, "current": with_timer_status(row["current"]), "next": with_timer_status(row["next"])}
+            {**row, "current": with_timer_status(row["current"]), "next": with_timer_status(row["next"]),
+             "events": [with_timer_status(event) for event in row["events"]]}
             for row in rows
         ],
         "start": start,

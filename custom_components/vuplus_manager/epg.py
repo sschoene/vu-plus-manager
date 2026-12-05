@@ -34,6 +34,7 @@ class ProgramRow(TypedDict):
     next: Event | None
     current_status: Literal["available", "incomplete", "ambiguous"]
     next_status: Literal["candidate", "incomplete", "ambiguous"]
+    events: list[Event]
 
 
 def program_rows(services: list[NamedReference], events: list[Event], start: int) -> list[ProgramRow]:
@@ -53,7 +54,7 @@ def program_rows(services: list[NamedReference], events: list[Event], start: int
         ordered = sorted(by_service[service["ref"]], key=lambda event: (event["begin_timestamp"], event["id"]))
         active = [event for event in ordered if event["begin_timestamp"] <= start < event["end_timestamp"]]
         if len(active) > 1:
-            rows.append(ProgramRow(service=service, current=None, next=None, current_status="ambiguous", next_status="ambiguous"))
+            rows.append(ProgramRow(service=service, current=None, next=None, current_status="ambiguous", next_status="ambiguous", events=ordered))
             continue
         current = active[0] if active else None
         earliest = current["end_timestamp"] if current else start
@@ -78,6 +79,7 @@ def program_rows(services: list[NamedReference], events: list[Event], start: int
             next=next_event,
             current_status="available" if current else "incomplete",
             next_status=next_status,
+            events=ordered,
         ))
     return rows
 

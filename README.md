@@ -413,11 +413,13 @@ The card displays status, EPG search, TV bouquet browsing, timer matches and
 paginated timers and recordings in four tabs: **EPG**, **Timers**,
 **Recordings**, and **AutoTimer**. Only the selected section is displayed.
 EPG opens on **Current Program** and automatically loads the first TV bouquet.
-Each channel has a timeline and current/next details; scroll the timeline
-horizontally when needed. Its next program is the earliest observed candidate,
-not a completeness guarantee. Missing or ambiguous data is labeled explicitly.
-The compact timer control shows the timer state and offers creation only when
-eligible. Event intervals use Home Assistant's configured time zone, with
+Each channel has one compact timeline row; scroll horizontally when needed.
+Select a program for its details and timer status, or use the channel's
+ellipsis button for both observations, including very short or off-screen
+programs. A line marks the current time when it falls within the window.
+The next program is the earliest observed candidate, not a completeness
+guarantee. Missing or ambiguous data is labeled explicitly. The timer control
+offers creation only when eligible. Event intervals use Home Assistant's configured time zone, with
 dates on both sides when they cross midnight. Select a day or hour and load
 again to browse a future window. The separate search remains available.
 Switching views preserves loaded results, filters and unfinished input without
@@ -429,8 +431,9 @@ or hide them without changing the selections or the results.
 Lists show compact title/channel/time/status summaries. Eligible timer and
 recording deletion controls appear in the row header; their confirmations
 remain mandatory. Expand **Details and actions** for recording descriptions,
-timer editing and AutoTimer criteria/editing. EPG descriptions expand under
-**Details**. Capability help and rule creation are also collapsed
+timer editing and AutoTimer criteria/editing. Search-result EPG descriptions
+expand under **Details**; timeline descriptions appear in the selected
+program's dialog. Capability help and rule creation are also collapsed
 until requested.
 
 Eligible administrators open **Create manual timer** in the Timers tab to use
@@ -541,11 +544,14 @@ timer match state and freshness. Unexpected service identities or invalid
 receiver responses produce an error. Support for other receiver images and
 radio EPG remains unverified.
 
-The card uses the additive `vuplus_manager/epg/current` command with the same
-parameters. It returns one row per channel from up to four two-hour windows,
-bounded by the existing navigation range. The response marks coverage as
-`bounded` and identifies a next event as a `candidate`, not a guaranteed
-complete schedule. The older `epg/browse` command remains available.
+The card uses `vuplus_manager/epg/current` with `start_timestamp` (`"now"` or a
+Unix timestamp for a future even-hour slot within the next seven HA-local
+calendar dates). Its date and time selectors use the Home Assistant time zone.
+The command reads three two-hour windows and returns all observed events per
+channel for a six-hour timeline. Missing or overlapping guide data is flagged;
+`bounded` coverage does not guarantee a complete schedule. Repeated clock
+times at daylight-saving changes are distinguished by UTC offset. The older
+offset-based `epg/current` and `epg/browse` interfaces remain available.
 
 ### Recording list
 

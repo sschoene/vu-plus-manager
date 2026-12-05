@@ -73,21 +73,35 @@ export class CardLayout {
       .item-body { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 12px; border: 1px solid var(--manager-border); border-radius: 10px; min-width: 0; }
       .item-body p, .item-body .notice { flex: 1 0 100%; margin: 0 0 8px; white-space: pre-wrap; }
       .timeline-scroll { overflow-x: auto; max-width: 100%; min-width: 0; border-top: 1px solid var(--manager-border); }
+      .program-legend { margin: 12px 0; font-size: .8rem; }
       .timeline-scroll:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: -2px; }
       .timeline-header, .program-row { display: flex; width: max-content; min-width: 100%; }
-      .timeline-label, .program-service { position: sticky; left: 0; z-index: 1; flex: 0 0 150px; width: 150px; padding: 12px; background: var(--card-background-color, #fff); border-right: 1px solid var(--manager-border); overflow-wrap: anywhere; }
+      .timeline-label, .program-service { position: sticky; left: 0; z-index: 4; flex: 0 0 150px; width: 150px; padding: 8px 10px; background: var(--card-background-color, #fff); border-right: 1px solid var(--manager-border); overflow-wrap: anywhere; }
       .timeline-label { color: var(--manager-muted); font-size: .85rem; }
-      .timeline-axis { position: relative; flex: none; height: 40px; border-bottom: 1px solid var(--manager-border); color: var(--manager-muted); font-size: .8rem; }
+      .timeline-axis { position: relative; flex: none; min-width: calc(100% - 150px); height: 40px; border-bottom: 1px solid var(--manager-border); color: var(--manager-muted); font-size: .8rem; }
       .timeline-tick { position: absolute; bottom: 8px; padding-left: 5px; border-left: 1px solid var(--manager-border); white-space: nowrap; }
       .program-row { border-bottom: 1px solid var(--manager-border); }
-      .program-content { flex: none; min-width: 0; padding: 8px 0 12px; }
-      .program-track { position: relative; height: 26px; background: var(--secondary-background-color, #f3f5f7); }
-      .program-bar { position: absolute; top: 0; height: 26px; padding: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-right: 1px solid var(--card-background-color, #fff); font-size: .8rem; }
-      .program-cards { display: flex; gap: 8px; width: max-content; max-width: 100%; padding: 8px; }
-      .program-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; flex: 0 0 250px; width: 250px; min-width: 0; padding: 10px; border: 1px solid var(--manager-border); border-radius: 9px; overflow-wrap: anywhere; }
+      .program-service { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+      .program-service strong { min-width: 0; font-size: .9rem; }
+      .program-more { flex: none; width: 40px; min-height: 44px; padding: 0; border: 0; font-size: 1.15rem; }
+      .program-content { flex: none; min-width: calc(100% - 150px); }
+      .program-track { position: relative; height: 52px; background: var(--secondary-background-color, #f3f5f7); }
+      button.program-bar { position: absolute; top: 4px; height: 44px; min-height: 0; padding: 0 8px; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border: 1px solid var(--card-background-color, #fff); border-radius: 5px; font-size: .8rem; }
+      button.program-bar:hover { filter: brightness(.9); background: var(--primary-color, #03a9f4); }
+      button.program-bar.next { background: color-mix(in srgb, var(--primary-color, #03a9f4) 25%, var(--card-background-color, #fff)); color: var(--primary-text-color, #212121); }
+      button.program-bar.next:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 35%, var(--card-background-color, #fff)); }
+      button.program-bar[data-selected="true"] { z-index: 1; outline: 2px solid var(--primary-text-color, #212121); outline-offset: -2px; }
+      button.program-bar:focus-visible { z-index: 3; outline-offset: -2px; }
+      .program-bar-time { margin-inline-start: 8px; font-weight: normal; opacity: .8; }
+      .timeline-now { position: absolute; top: 0; bottom: 0; width: 2px; z-index: 2; background: var(--warning-color, #e4a941); pointer-events: none; }
+      .timeline-now-label { position: absolute; top: 0; transform: translateX(-50%); color: var(--primary-text-color, #212121); background: var(--warning-color, #e4a941); border-radius: 4px; padding: 1px 5px; font-size: .7rem; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 3; }
+      #program-dialog { position: fixed; inset: 50% 24px auto auto; transform: translateY(-50%); margin: 0; width: min(390px, calc(100vw - 32px)); max-width: none; }
+      #program-dialog::backdrop { background: rgb(0 0 0 / 12%); }
+      #program-dialog-body { display: grid; gap: 14px; }
+      .program-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+      .program-card + .program-card { border-top: 1px solid var(--manager-border); padding-top: 14px; }
       .program-kind, .program-time, .program-candidate { color: var(--manager-muted); font-size: .8rem; }
-      .program-card details { width: 100%; }
-      .program-card summary { min-height: 36px; padding: 4px 0; font-size: .85rem; }
+      .program-card p { margin: 4px 0; white-space: pre-wrap; }
       .timer-control { font-size: .8rem; line-height: 1.3; }
       button.timer-control { min-height: 44px; padding: 5px 9px; }
       .item-row > .timer-control { grid-column: 2; grid-row: 1; margin: 0; align-self: start; justify-self: end; }
@@ -119,6 +133,9 @@ export class CardLayout {
         .item-row.has-header-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 55%); }
         .filters > *, form > label { flex-basis: 100%; }
         .item-body > button { flex: 1 1 120px; }
+      }
+      @media (max-width: 600px) {
+        #program-dialog { inset: auto 0 0; transform: none; width: 100%; max-height: 75dvh; border-radius: 14px 14px 0 0; }
       }
     </style>`;
   }
@@ -174,15 +191,15 @@ export class CardLayout {
   /** Render the EPG search/program switch without stacking both workflows. */
   epgNavigation() {
     return `<div class="modes" role="tablist" aria-label="${this.card._t("epgMode")}">
-      <button type="button" role="tab" id="epg-tab-search" aria-controls="epg-panel-search">${this.card._t("epgSearch")}</button>
       <button type="button" role="tab" id="epg-tab-program" aria-controls="epg-panel-program">${this.card._t("epgBrowse")}</button>
+      <button type="button" role="tab" id="epg-tab-search" aria-controls="epg-panel-search">${this.card._t("epgSearch")}</button>
     </div>`;
   }
 
   /** Attach keyboard navigation and native dialog behavior to the current shell. */
   bind() {
     this.bindTabs(["epg", "timers", "recordings", "autotimer"], "tab-", (id, focus) => this.select(id, focus));
-    this.bindTabs(["search", "program"], "epg-tab-", (id, focus) => this.selectEpg(id, focus));
+    this.bindTabs(["program", "search"], "epg-tab-", (id, focus) => this.selectEpg(id, focus));
     this.select(this.active);
     this.selectEpg(this.epgMode);
     this.card._node("manual-open").addEventListener("click", () => this.openManual());

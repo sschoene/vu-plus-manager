@@ -1,6 +1,8 @@
 """Tests for configuration and Home Assistant lifecycle."""
 
+from datetime import datetime
 from unittest.mock import AsyncMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant import config_entries
@@ -960,4 +962,69 @@ async def test_current_program_rejects_invalid_or_failed_windows(hass, hass_ws_c
         assert (await ws.receive_json())["error"]["code"] == "browse_error"
         await ws.send_json_auto_id({**request, "hour_offset": False})
         assert not (await ws.receive_json())["success"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_calendar_program_loads_six_hours_and_all_observations(hass, hass_ws_client):
+    """Use absolute local times and keep all deduplicated observations at the range edge."""
+    zone = ZoneInfo("Europe/Berlin")
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    now = int(datetime(2026, 10, 24, 23, 0, tzinfo=zone).timestamp())
+    start = int(datetime(2026, 10, 30, 22, 0, tzinfo=zone).timestamp())
+    events = [
+        {"id": index, "sref": "service:", "title": f"Event {index}",
+         "begin_timestamp": start + (index - 1) * 3600, "duration_sec": 3600}
+        for index in range(1, 7)
+    ]
+    events[1]["duration_sec"] = 7200
+
+    async def window(_bouquet, begin):
+        return tuple(event for event in events if event["begin_timestamp"] < begin + 7200
+                     and event["begin_timestamp"] + event["duration_sec"] > begin)
+
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "Test"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", side_effect=window) as epg,
+        patch("custom_components.vuplus_manager.websocket_api.dt_util") as clock,
+    ):
+        clock.utcnow.return_value.timestamp.return_value = now
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        request = {"type": f"{DOMAIN}/epg/current", "entry_id": entry.entry_id,
+                   "kind": "tv", "bouquet": "bouquet:", "start_timestamp": start}
+        await ws.send_json_auto_id(request)
+        response = await ws.receive_json()
+        assert response["success"]
+        result = response["result"]
+        assert (result["start"], result["end"]) == (start, start + 21600)
+        assert [call.args[1] for call in epg.await_args_list] == [start, start + 7200, start + 14400]
+        assert [event["id"] for event in result["programs"][0]["events"]] == list(range(1, 7))
+        assert all(event["timer_status"] == "none" for event in result["programs"][0]["events"])
+        hass.data[DOMAIN][entry.entry_id].last_update_success = False
+        await ws.send_json_auto_id(request)
+        stale = (await ws.receive_json())["result"]
+        assert all(event["timer_status"] == "unknown" for event in stale["programs"][0]["events"])
+        for invalid in (now - 3600, start + 3600, start + 86400, True, 0):
+            await ws.send_json_auto_id({**request, "start_timestamp": invalid})
+            assert not (await ws.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "day_offset": 0})
+        assert not (await ws.receive_json())["success"]
+        epg.side_effect = None
+        epg.return_value = ()
+        epg.reset_mock()
+        await ws.send_json_auto_id({**request, "start_timestamp": "now"})
+        current = (await ws.receive_json())["result"]
+        assert (current["start"], current["end"]) == (now, now + 21600)
+        assert epg.await_count == 3
+        for fold in (0, 1):
+            instant = int(datetime(2026, 10, 25, 2, 0, tzinfo=zone, fold=fold).timestamp())
+            await ws.send_json_auto_id({**request, "start_timestamp": instant})
+            result = await ws.receive_json()
+            assert result["success"] and result["result"]["start"] == instant
+            assert result["result"]["end"] == instant + 21600
         assert await hass.config_entries.async_unload(entry.entry_id)

@@ -63,8 +63,10 @@ class VuPlusManagerCard extends HTMLElement {
   /** Connect the card to the authenticated Home Assistant frontend. */
   set hass(hass) {
     const oldLanguage = this._hass?.language;
+    const oldTimeZone = this._hass?.config?.time_zone;
     this._hass = hass;
-    if (this._config && oldLanguage !== hass.language) {
+    this._timeline.updateNow();
+    if (this._config && (oldLanguage !== hass.language || oldTimeZone !== hass.config.time_zone)) {
       const query = this._node("query").value;
       const browseFilter = this._node("browse-filter").value;
       const browseKind = this._node("browse-kind").value;
@@ -82,8 +84,13 @@ class VuPlusManagerCard extends HTMLElement {
       this._node("query").value = query;
       this._node("browse-filter").value = browseFilter;
       this._node("browse-kind").value = browseKind === "radio" && this._radioEnabled ? "radio" : "tv";
-      this._node("browse-window").value = browseWindow;
-      this._node("browse-hours").value = browseHours;
+      if ([...this._node("browse-window").children].some((option) => option.value === browseWindow)) {
+        this._node("browse-window").value = browseWindow;
+      }
+      this._populateBrowseTimes();
+      if ([...this._node("browse-hours").children].some((option) => option.value === browseHours)) {
+        this._node("browse-hours").value = browseHours;
+      }
       this._node("recording-folder").append(...folderOptions);
       if (serviceOptions.length) serviceOptions[0].textContent = this._t("recordingAllServices");
       this._node("recording-service").append(...serviceOptions);
@@ -100,6 +107,7 @@ class VuPlusManagerCard extends HTMLElement {
         return;
       }
     }
+    if (this._config && !this._node("browse-window").children.length) this._populateBrowseDates();
     this._loadIfReady();
   }
 
@@ -154,25 +162,22 @@ class VuPlusManagerCard extends HTMLElement {
               <option value="radio">${this._t("browseRadio")}</option>
             </select></label>
             <label>${this._t("browseBouquet")}<select id="browse-bouquet" aria-label="${this._t("browseBouquet")}" disabled></select></label>
-            <label>${this._t("browseWindow")}<select id="browse-window" aria-label="${this._t("browseWindow")}">
-              <option value="0">${this._t("browseNow")}</option>
-              <option value="1">${this._t("browseDay")}</option>
-              ${Array.from({ length: 5 }, (_, i) => `<option value="${i + 2}">${this._t("browseDays").replace("{count}", i + 2)}</option>`).join("")}
-            </select></label>
-            <label>${this._t("browseHours")}<select id="browse-hours" aria-label="${this._t("browseHours")}">
-              ${Array.from({ length: 12 }, (_, i) => `<option value="${i * 2}">${this._t("browseExtraHours").replace("{count}", i * 2)}</option>`).join("")}
-            </select></label>
+            <label>${this._t("browseWindow")}<select id="browse-window" aria-label="${this._t("browseWindow")}"></select></label>
+            <label>${this._t("browseHours")}<select id="browse-hours" aria-label="${this._t("browseHours")}"></select></label>
+            <label>${this._t("browseService")}<select id="browse-service" aria-label="${this._t("browseService")}" disabled></select></label>
+            <label>${this._t("browseFilter")}<input id="browse-filter" type="search" aria-label="${this._t("browseFilter")}" placeholder="${this._t("browseFilter")}" maxlength="200" disabled></label>
             <button type="submit" id="browse-submit" disabled>${this._t("browseLoad")}</button>
           </form>
-          <div class="filters">
-          <label>${this._t("browseService")}<select id="browse-service" aria-label="${this._t("browseService")}" disabled></select></label>
-          <label>${this._t("browseFilter")}<input id="browse-filter" type="search" aria-label="${this._t("browseFilter")}" placeholder="${this._t("browseFilter")}" maxlength="200" disabled></label>
-          </div>
           <p class="notice" id="browse-message" role="status">${this._t("browseChoose")}</p>
+          <div class="notice program-legend"><span>● ${this._t("programCurrent")}</span> · <span>○ ${this._t("programLater")}</span> · ${this._t("programHint")}</div>
           <div class="timeline-scroll" role="region" aria-label="${this._t("timelineLabel")}" tabindex="0">
             <div class="timeline-header"><span class="timeline-label">${this._t("browseService")}</span><div id="browse-axis" class="timeline-axis"></div></div>
             <ul id="browse-events"></ul>
           </div>
+          <dialog id="program-dialog" aria-labelledby="program-dialog-title">
+            <div class="dialog-heading"><h2 id="program-dialog-title"></h2><button type="button" id="program-dialog-close">${this._t("close")}</button></div>
+            <div id="program-dialog-body"></div>
+          </dialog>
           </section>
           </section>
           <section id="panel-recordings" role="tabpanel" aria-labelledby="tab-recordings" tabindex="0" hidden>
@@ -242,6 +247,7 @@ class VuPlusManagerCard extends HTMLElement {
         </div>
       </ha-card>`;
     this._layout.bind();
+    this._timeline.bind();
     this._node("action-notice").textContent = this._actionNotice || "";
     this._offset = 0;
     this._timerOffset = 0;
@@ -271,8 +277,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("recording-sort").addEventListener("change", () => this._loadRecordings(0));
     this._autoTimer.bind();
     this._node("browse-kind").value = "tv";
-    this._node("browse-window").value = "0";
-    this._node("browse-hours").value = "0";
+    if (this._hass) this._populateBrowseDates();
     this._node("browse-kind").addEventListener("change", () => this._loadBouquets());
     this._node("browse-bouquet").addEventListener("change", () => {
       this._selectedBrowseBouquet = this._node("browse-bouquet").value;
@@ -280,13 +285,19 @@ class VuPlusManagerCard extends HTMLElement {
       this._clearBrowse();
       this._browse();
     });
-    this._node("browse-window").addEventListener("change", () => this._clearBrowse());
+    this._node("browse-window").addEventListener("change", () => {
+      this._populateBrowseTimes();
+      this._clearBrowse();
+    });
     this._node("browse-hours").addEventListener("change", () => this._clearBrowse());
     this._node("browse-service").addEventListener("change", () => {
       this._selectedBrowseService = this._node("browse-service").value;
       this._renderBrowseEvents();
     });
     this._node("browse-filter").addEventListener("input", () => this._renderBrowseEvents());
+    this._node("browse-filter").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") event.preventDefault();
+    });
     this._node("manual-bouquet").addEventListener("change", () => {
       this._selectedManualBouquet = this._node("manual-bouquet").value;
       this._loadManualServices();
@@ -506,6 +517,7 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Clear results when their bouquet or time window changes. */
   _clearBrowse() {
+    this._timeline.close();
     this._browseSequence = (this._browseSequence || 0) + 1;
     this._browseLoaded = false;
     this._browsePrograms = [];
@@ -618,13 +630,74 @@ class VuPlusManagerCard extends HTMLElement {
     }
   }
 
-  /** Load bounded current and next program observations for the selected bouquet. */
+  /** Populate seven real calendar dates in the Home Assistant time zone. */
+  _populateBrowseDates(now = Date.now()) {
+    const parts = Object.fromEntries(this._dateFormatter("input").formatToParts(new Date(now)).map((part) => [part.type, part.value]));
+    const today = `${parts.year}-${parts.month}-${parts.day}`;
+    const select = this._node("browse-window");
+    select.replaceChildren();
+    const formatter = new Intl.DateTimeFormat((this._hass.language || "en").replaceAll("_", "-"), {
+      timeZone: "UTC", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit",
+    });
+    for (let index = 0; index < 7; index += 1) {
+      const date = new Date(Date.parse(`${today}T12:00:00Z`) + index * 86400000);
+      const option = document.createElement("option");
+      option.value = date.toISOString().slice(0, 10);
+      option.textContent = formatter.format(date);
+      select.append(option);
+    }
+    select.value = today;
+    this._populateBrowseTimes(now);
+  }
+
+  /** Enumerate real two-hour clock times, including both DST folds if present. */
+  _populateBrowseTimes(now = Date.now()) {
+    const day = this._node("browse-window").value;
+    const select = this._node("browse-hours");
+    select.replaceChildren();
+    const formatter = this._dateFormatter("input");
+    const nowParts = Object.fromEntries(formatter.formatToParts(new Date(now)).map((part) => [part.type, part.value]));
+    const today = `${nowParts.year}-${nowParts.month}-${nowParts.day}`;
+    const options = [];
+    if (day === today) options.push({ value: "now", label: `${this._t("browseNow")} · ${nowParts.hour}:${nowParts.minute}` });
+    const start = Date.parse(`${day}T00:00:00Z`) - 86400000;
+    for (let timestamp = start; timestamp <= start + 3 * 86400000; timestamp += 900000) {
+      if (timestamp < now) continue;
+      const parts = Object.fromEntries(formatter.formatToParts(new Date(timestamp)).map((part) => [part.type, part.value]));
+      if (`${parts.year}-${parts.month}-${parts.day}` !== day || parts.minute !== "00" || Number(parts.hour) % 2) continue;
+      options.push({ value: String(timestamp / 1000), label: `${parts.hour}:${parts.minute}` });
+    }
+    const zoneFormatter = new Intl.DateTimeFormat("en", { timeZone: this._hass.config.time_zone, timeZoneName: "shortOffset" });
+    for (const choice of options) {
+      const option = document.createElement("option");
+      option.value = choice.value;
+      const duplicate = options.filter((other) => other.label === choice.label).length > 1;
+      const offset = duplicate ? zoneFormatter.formatToParts(new Date(Number(choice.value) * 1000)).find((part) => part.type === "timeZoneName").value : "";
+      option.textContent = `${choice.label}${offset ? ` (${offset})` : ""}`;
+      select.append(option);
+    }
+    select.value = options[0]?.value || "";
+  }
+
+  /** Load bounded program observations for the selected bouquet and time. */
   async _browse() {
     const bouquet = this._node("browse-bouquet").value;
     if (!bouquet) return;
+    const chosen = this._node("browse-hours").value;
+    const now = Date.now();
+    const parts = Object.fromEntries(this._dateFormatter("input").formatToParts(new Date(now)).map((part) => [part.type, part.value]));
+    const today = `${parts.year}-${parts.month}-${parts.day}`;
+    if (!chosen || (chosen === "now" && this._node("browse-window").value !== today)
+        || (chosen !== "now" && Number(chosen) * 1000 < now)) {
+      this._populateBrowseDates();
+      this._clearBrowse();
+      this._node("browse-message").textContent = this._t("browseTimeExpired");
+      return;
+    }
     const requestId = this._requestId;
     const sequence = this._browseSequence = (this._browseSequence || 0) + 1;
     const selectedService = this._node("browse-service").value || this._selectedBrowseService;
+    this._timeline.close();
     this._browseLoaded = false;
     this._node("browse-service").disabled = true;
     this._node("browse-filter").disabled = true;
@@ -637,8 +710,7 @@ class VuPlusManagerCard extends HTMLElement {
         entry_id: this._config.entry_id,
         kind: this._node("browse-kind").value,
         bouquet,
-        day_offset: Number(this._node("browse-window").value),
-        hour_offset: Number(this._node("browse-hours").value),
+        start_timestamp: chosen === "now" ? "now" : Number(chosen),
       });
       if (requestId !== this._requestId || sequence !== this._browseSequence) return;
       if (!Array.isArray(result.programs) || !Number.isFinite(result.start) || !Number.isFinite(result.end) || result.end <= result.start) {
@@ -687,7 +759,7 @@ class VuPlusManagerCard extends HTMLElement {
     const filter = this._node("browse-filter").value.trim().toLowerCase();
     const rows = this._browsePrograms.filter((row) =>
       (!service || row.service.ref === service)
-      && (!filter || [row.current, row.next].some((event) =>
+      && (!filter || (row.events || [row.current, row.next]).some((event) =>
         event && [event.title, event.shortdesc, event.longdesc].some((text) => text?.toLowerCase().includes(filter)))));
     this._node("browse-message").textContent = [
       `${this._formatDate(this._browseStart)} – ${this._formatDate(this._browseEnd)}`,
@@ -707,7 +779,7 @@ class VuPlusManagerCard extends HTMLElement {
     const requestId = this._requestId;
     this._node("timer-message").textContent = this._t("timerCreating");
     this._setActionNotice(this._t("timerCreating"));
-    for (const button of this.shadowRoot.querySelectorAll("#events button, #browse-events button")) button.disabled = true;
+    for (const button of this.shadowRoot.querySelectorAll("#events button, #browse-events button, #program-dialog button.timer-control")) button.disabled = true;
     let message;
     try {
       await this._hass.callWS({
@@ -742,7 +814,7 @@ class VuPlusManagerCard extends HTMLElement {
       }
     } finally {
       this._timerBusy = false;
-      for (const button of this.shadowRoot.querySelectorAll("#events button, #browse-events button")) button.disabled = false;
+      for (const button of this.shadowRoot.querySelectorAll("#events button, #browse-events button, #program-dialog button.timer-control")) button.disabled = false;
     }
     if (requestId === this._requestId) this._loadTimers(this._timerOffset);
   }

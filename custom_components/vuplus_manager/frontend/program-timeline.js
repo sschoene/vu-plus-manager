@@ -1,12 +1,45 @@
 /** Render a bounded, horizontally scrollable TV program timeline. */
 export class ProgramTimeline {
-  /** Use the card's translations, event details and timer controls. */
   constructor(card) {
     this.card = card;
+    this.nowMarkers = [];
+    this.opener = null;
   }
 
-  /** Render a shared time scale and one row per selected service. */
+  /** Bind the on-demand program details dialog to the current card shell. */
+  bind() {
+    this.nowMarkers = [];
+    this.opener = null;
+    const dialog = this.card._node("program-dialog");
+    this.card._node("program-dialog-close").addEventListener("click", () => this.close());
+    dialog.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.close();
+      }
+    });
+    dialog.addEventListener("close", () => {
+      if (dialog.open) return;
+      if (this.opener) {
+        this.opener.setAttribute("data-selected", "false");
+        if (this.opener.isConnected !== false) this.opener.focus();
+      }
+      this.opener = null;
+    });
+  }
+
+  close() {
+    const dialog = this.card._node("program-dialog");
+    if (dialog.open) dialog.close();
+  }
+
+  /** Render a shared time scale and one compact row per selected service. */
   render(rows, start, end, available, stale) {
+    this.close();
+    this.nowMarkers = [];
+    this.start = start;
+    this.end = end;
     const axis = this.card._node("browse-axis");
     const list = this.card._node("browse-events");
     const width = Math.max(200, (end - start) / 3600 * 200);
@@ -14,57 +47,175 @@ export class ProgramTimeline {
     axis.style.width = `${width}px`;
     list.replaceChildren();
     const formatter = this.card._dateFormatter("tick");
-    for (let timestamp = start; timestamp < end; timestamp += 7200) {
+    const step = end - start <= 7200 ? 1800 : 7200;
+    for (let timestamp = start; timestamp < end; timestamp += step) {
       const tick = document.createElement("span");
       tick.className = "timeline-tick";
-      tick.style.left = `${(timestamp - start) / (end - start) * width}px`;
+      tick.style.left = `${(timestamp - start) / (end - start) * 100}%`;
       tick.textContent = formatter.format(new Date(timestamp * 1000));
       axis.append(tick);
     }
+    this._addNowMarker(axis, true);
     for (const row of rows) {
       const item = document.createElement("li");
       item.className = "program-row";
-      const service = document.createElement("strong");
+      const service = document.createElement("div");
       service.className = "program-service";
-      service.textContent = row.service.name;
+      const serviceName = document.createElement("strong");
+      serviceName.textContent = row.service.name;
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "program-more";
+      const missing = row.events ? this._scheduleWarnings(row.events, start, end) : [
+        !row.current && `${this.card._t("programCurrent")}: ${this.card._t(row.current_status === "ambiguous" ? "programAmbiguous" : "programIncomplete")}`,
+        !row.next && `${this.card._t("programNext")}: ${this.card._t(row.next_status === "ambiguous" ? "programAmbiguous" : "programIncomplete")}`,
+      ].filter(Boolean);
+      more.textContent = missing.length ? "⋯ !" : "⋯";
+      const moreLabel = [this.card._t("programDetailsFor").replace("{service}", row.service.name), ...missing].join(" · ");
+      more.setAttribute("aria-label", moreLabel);
+      more.title = moreLabel;
+      more.addEventListener("click", () => this.open(row, null, available, stale, more));
+      service.append(serviceName, more);
       const content = document.createElement("div");
       content.className = "program-content";
       content.style.width = `${width}px`;
       const track = document.createElement("div");
       track.className = "program-track";
-      track.setAttribute("aria-hidden", "true");
-      for (const event of [row.current, row.next].filter(Boolean)) {
+      this._addNowMarker(track, false);
+      const observations = row.events
+        ? row.events.map((event) => {
+          const { status, next } = this._eventKind(row, event);
+          return [event, status, next];
+        })
+        : [[row.current, row.current_status, false], [row.next, row.next_status, true]];
+      for (const [event, status, next] of observations) {
+        if (!event) continue;
+        const interval = this.card._formatEventInterval(event.begin_timestamp, event.end_timestamp);
         const left = Math.max(start, event.begin_timestamp);
         const right = Math.min(end, event.end_timestamp);
         if (right <= left) continue;
-        const bar = document.createElement("span");
-        bar.className = "program-bar";
-        const leftPx = (left - start) / (end - start) * width;
-        bar.style.left = `${leftPx}px`;
-        bar.style.width = `${Math.min(width - leftPx, Math.max(1, (right - left) / (end - start) * width))}px`;
-        bar.textContent = event.title;
-        bar.title = event.title;
+        const bar = document.createElement("button");
+        bar.type = "button";
+        bar.className = `program-bar${next ? " next" : ""}`;
+        bar.style.left = `${(left - start) / (end - start) * 100}%`;
+        bar.style.width = `${(right - left) / (end - start) * 100}%`;
+        const kind = this.card._t(status === "observed" ? "programObserved" : next ? "programNext" : "programCurrent");
+        const candidate = next && status === "candidate" ? this.card._t("programCandidate") : "";
+        bar.setAttribute("aria-label", [row.service.name, kind, event.title, interval, candidate].filter(Boolean).join(" · "));
+        bar.title = [event.title, interval, candidate].filter(Boolean).join(" · ");
+        const title = document.createElement("strong");
+        title.textContent = `${event.title}${candidate ? " ?" : ""}`;
+        bar.append(title);
+        if ((right - left) / (end - start) * width >= 200) {
+          const time = document.createElement("span");
+          time.className = "program-bar-time";
+          time.textContent = `${formatter.format(new Date(event.begin_timestamp * 1000))} – ${formatter.format(new Date(event.end_timestamp * 1000))}`;
+          bar.append(time);
+        }
+        bar.addEventListener("click", () => this.open(row, row.events ? event : next, available, stale, bar));
         track.append(bar);
       }
-      const cards = document.createElement("div");
-      cards.className = "program-cards";
-      cards.append(
-        this._eventCard(row.current, row.current_status, false, available, stale),
-        this._eventCard(row.next, row.next_status, true, available, stale),
-      );
-      content.append(track, cards);
+      content.append(track);
       item.append(service, content);
       list.append(item);
     }
+    this.updateNow();
   }
 
-  /** Keep program details and actions accessible even for very short time bars. */
+  _addNowMarker(parent, label) {
+    const line = document.createElement("span");
+    line.className = "timeline-now";
+    line.setAttribute("aria-hidden", "true");
+    parent.append(line);
+    this.nowMarkers.push(line);
+    if (label) {
+      const text = document.createElement("span");
+      text.className = "timeline-now-label";
+      text.setAttribute("aria-hidden", "true");
+      parent.append(text);
+      this.nowLabel = text;
+      this.nowMarkers.push(text);
+    }
+  }
+
+  /** Move the current-time marker when Home Assistant updates the card. */
+  updateNow() {
+    if (!this.nowMarkers.length) return;
+    const now = Date.now() / 1000;
+    const visible = now >= this.start && now < this.end;
+    for (const marker of this.nowMarkers) {
+      marker.hidden = !visible;
+      if (visible) marker.style.left = `${(now - this.start) / (this.end - this.start) * 100}%`;
+    }
+    if (visible) {
+      this.nowLabel.textContent = `${this.card._t("programNow")} · ${this.card._dateFormatter("tick").format(new Date(now * 1000))}`;
+    }
+  }
+
+  /** Detect gaps and overlaps without asserting that receiver data is complete. */
+  _scheduleWarnings(events, start, end) {
+    let cursor = start;
+    let incomplete = false;
+    let ambiguous = false;
+    for (const event of events) {
+      const left = Math.max(start, event.begin_timestamp);
+      const right = Math.min(end, event.end_timestamp);
+      if (right <= left) continue;
+      if (left > cursor) incomplete = true;
+      if (left < cursor && cursor > start) ambiguous = true;
+      cursor = Math.max(cursor, right);
+    }
+    if (cursor < end) incomplete = true;
+    return [
+      incomplete && this.card._t("programIncomplete"),
+      ambiguous && this.card._t("programAmbiguous"),
+    ].filter(Boolean);
+  }
+
+  /** Preserve current and next labels while marking further observations separately. */
+  _eventKind(row, event) {
+    const same = (other) => other && other.id === event.id && other.begin_timestamp === event.begin_timestamp;
+    if (same(row.current)) return { next: false, status: row.current_status };
+    if (same(row.next)) return { next: true, status: row.next_status };
+    return { next: true, status: "observed" };
+  }
+
+  /** Open one event or all observations for a channel. */
+  open(row, selected, available, stale, opener) {
+    const dialog = this.card._node("program-dialog");
+    if (this.opener && this.opener !== opener) this.opener.setAttribute("data-selected", "false");
+    this.opener = opener;
+    opener.setAttribute("data-selected", "true");
+    this.card._node("program-dialog-title").textContent = row.service.name;
+    const body = this.card._node("program-dialog-body");
+    body.replaceChildren();
+    if (row.events) {
+      const events = selected ? [selected] : row.events;
+      if (!selected) {
+        for (const warning of this._scheduleWarnings(row.events, this.start, this.end)) {
+          const notice = document.createElement("span");
+          notice.className = "notice";
+          notice.textContent = warning;
+          body.append(notice);
+        }
+      }
+      for (const event of events) {
+        const { next, status } = this._eventKind(row, event);
+        body.append(this._eventCard(event, status, next, available, stale));
+      }
+    } else {
+      if (selected !== true) body.append(this._eventCard(row.current, row.current_status, false, available, stale));
+      if (selected !== false) body.append(this._eventCard(row.next, row.next_status, true, available, stale));
+    }
+    if (!dialog.open) dialog.showModal();
+  }
+
   _eventCard(event, status, next, available, stale) {
     const card = document.createElement("article");
     card.className = "program-card";
     const kind = document.createElement("span");
     kind.className = "program-kind";
-    kind.textContent = this.card._t(next ? "programNext" : "programCurrent");
+    kind.textContent = this.card._t(status === "observed" ? "programObserved" : next ? "programNext" : "programCurrent");
     card.append(kind);
     if (!event) {
       const message = document.createElement("span");
@@ -86,10 +237,9 @@ export class ProgramTimeline {
       card.append(notice);
     }
     if (event.longdesc || event.shortdesc) {
-      const details = this.card._itemDetails(card, "eventDetails");
       const description = document.createElement("p");
       description.textContent = [event.shortdesc, event.longdesc !== event.shortdesc ? event.longdesc : ""].filter(Boolean).join("\n\n");
-      details.append(description);
+      card.append(description);
     }
     card.append(this.card._timerControl(event, available, event.title, stale));
     return card;

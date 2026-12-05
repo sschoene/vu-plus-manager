@@ -78,13 +78,19 @@ of a displayed item or automatically retry an uncertain write.
 | `epg/bouquets` | **R** `kind`: `"tv"` or `"radio"` | `bouquets`: named references. Radio requires the `include_radio` option. |
 | `epg/services` | **R** `bouquet`: receiver-provided TV bouquet reference, 1–512 characters | `services`: named references. The bouquet is revalidated against TV bouquets; this remains the manual-timer service list. |
 | `epg/browse` | **R** `kind`, `bouquet`, `day_offset`; optional `hour_offset` | `services`, `events`, `start`, `end`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
-| `epg/current` | Same as `epg/browse` | `programs`, `start`, `end`, `coverage`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
+| `epg/current` | Either `kind`, `bouquet`, `day_offset`, optional `hour_offset`; or `kind`, `bouquet`, `start_timestamp` | `programs`, `start`, `end`, `coverage`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
 
-For both window commands, `kind` is `"tv"` or `"radio"`, `day_offset` is an integer 0–6
+For legacy offset requests, `kind` is `"tv"` or `"radio"`, `day_offset` is an integer 0–6
 and `hour_offset` is one of 0, 2, …, 22, default 0. They are elapsed offsets
 from request time, not local calendar boundaries. Browse returns overlapping
 events for one two-hour window. Current reads up to four sequential two-hour
 windows, without starting a window beyond the maximum allowed offset.
+For `epg/current`, `start_timestamp` instead accepts `"now"` or an integer Unix
+timestamp corresponding to an even whole hour on one of the next seven calendar
+dates in the Home Assistant time zone. Fixed timestamps must not be in the past.
+This form cannot be combined with offsets and reads exactly three successive
+two-hour windows, including at the end of the date range. The six-hour duration
+is elapsed time; local clocks may jump or repeat at daylight-saving transitions.
 `radio_enabled` defaults to `true` for entries without an explicitly stored
 option. When Radio is disabled, EPG search returns only events whose service
 references are verified in the receiver's TV bouquets; it fails with
@@ -98,15 +104,22 @@ Radio EPG data is unverified and may be empty; radio browsing routes do not
 offer EPG timer creation. Manual timer services and creation remain TV-only.
 
 Each current-program row contains `service`, `current`, `next`,
-`current_status` and `next_status`. Events may be `null`; `current_status`
+`current_status`, `next_status` and `events`, an ordered, deduplicated list of
+all observations in the queried windows with individual timer statuses.
+Events may be `null`; `current_status`
 is `available`, `incomplete` or `ambiguous`, and `next_status` is
 `candidate`, `incomplete` or `ambiguous`. `coverage` is `"bounded"`: the
 next event is an observed candidate, not a guarantee of complete guide data.
 Receiver failures and invalid service/window data fail the request rather
 than proving an empty guide.
 
-The card clips timeline bars to the reported window while retaining the
-current/next detail cards. Frontend regression tests also verify that a
+The card selects real dates and two-hour clock slots in the HA time zone,
+offers a separate current-time choice for today, excludes past slots, skips
+nonexistent DST times and distinguishes repeated times by UTC offset. It clips
+timeline bars to the six-hour window. An on-demand channel dialog retains access
+to every observed event, including overlapping or short events, and reports
+gaps or overlaps. Tests cover the range edge, midnight, DST folds and gaps,
+multi-event rows and timer statuses. Frontend regression tests also verify that a
 rendering failure clears partial EPG, timer, recording and AutoTimer lists
 instead of leaving their action controls visible.
 
