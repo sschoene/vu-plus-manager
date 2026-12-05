@@ -307,3 +307,47 @@ def match_timer_status(event: Event, timers: tuple[dict[str, Any], ...]) -> Time
     if uncertain:
         return "unknown"
     return "disabled" if matching_disabled else "none"
+
+
+def _recording_timer_matches(event: Event, timer: dict[str, Any]) -> bool:
+    """Match an enabled recording timer with a reliable event and interval."""
+    begin = parse_integer(timer.get("begin"))
+    end = parse_integer(timer.get("end"))
+    eit = parse_integer(timer.get("eit"))
+    cancelled = timer.get("cancelled")
+    if (
+        parse_integer(timer.get("disabled")) != 0
+        or parse_integer(timer.get("justplay")) != 0
+        or not (cancelled is False or parse_integer(cancelled) == 0)
+        or begin is None or end is None or end <= begin
+        or begin >= event["end_timestamp"] or end <= event["begin_timestamp"]
+        or (eit == 0 and event["id"] == 0
+            and not (begin <= event["begin_timestamp"] and end >= event["end_timestamp"]))
+    ):
+        return False
+    return match_timer_status(event, (timer,)) == "active"
+
+
+def recording_in_progress(event: Event, timers: tuple[dict[str, Any], ...], now: int) -> bool:
+    """Identify a running recording timer that matches this event and interval."""
+    if not event["begin_timestamp"] <= now < event["end_timestamp"]:
+        return False
+    for timer in timers:
+        begin = parse_integer(timer.get("begin"))
+        end = parse_integer(timer.get("end"))
+        if (parse_integer(timer.get("state")) == 2 and begin is not None and end is not None
+                and begin <= now < end and _recording_timer_matches(event, timer)):
+            return True
+    return False
+
+
+def recording_scheduled(event: Event, timers: tuple[dict[str, Any], ...], now: int) -> bool:
+    """Identify a future event with a matching enabled recording timer."""
+    if event["begin_timestamp"] <= now:
+        return False
+    for timer in timers:
+        end = parse_integer(timer.get("end"))
+        if (parse_integer(timer.get("state")) in (0, 1, 2) and end is not None and end > now
+                and _recording_timer_matches(event, timer)):
+            return True
+    return False

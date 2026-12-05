@@ -991,6 +991,50 @@ async def test_current_program_rejects_invalid_or_failed_windows(hass, hass_ws_c
 
 
 @pytest.mark.asyncio
+async def test_epg_recording_indicators_use_running_timer_and_freshness(hass, hass_ws_client):
+    """Expose the same recording indication on both EPG window commands."""
+    now = 4102444800
+    event = {"id": 42, "sref": "service:", "title": "Live",
+             "begin_timestamp": now - 60, "duration_sec": 3600}
+    future = {"id": 43, "sref": "service:", "title": "Scheduled",
+              "begin_timestamp": now + 3600, "duration_sec": 1800}
+    timer = {"serviceref": "service:", "eit": 42, "begin": now - 120, "end": now + 3600,
+             "state": 2, "disabled": 0, "justplay": 0, "cancelled": False, "repeated": 0}
+    scheduled = {**timer, "eit": 43, "begin": now + 3500, "end": now + 5500, "state": 0}
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot", new_callable=AsyncMock, return_value=ReceiverData((timer, scheduled), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets", new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "TV"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services", new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", new_callable=AsyncMock, side_effect=lambda _bouquet, start: (event, future) if start == now else ()),
+        patch("custom_components.vuplus_manager.websocket_api.dt_util") as clock,
+    ):
+        clock.utcnow.return_value.timestamp.return_value = now
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        ws = await hass_ws_client()
+        request = {"entry_id": entry.entry_id, "kind": "tv", "bouquet": "bouquet:", "day_offset": 0}
+        await ws.send_json_auto_id({**request, "type": f"{DOMAIN}/epg/browse"})
+        browse_events = (await ws.receive_json())["result"]["events"]
+        assert browse_events[0]["recording"] is True
+        assert browse_events[0]["scheduled_recording"] is False
+        assert browse_events[1]["recording"] is False
+        assert browse_events[1]["scheduled_recording"] is True
+        await ws.send_json_auto_id({**request, "type": f"{DOMAIN}/epg/current"})
+        row = (await ws.receive_json())["result"]["programs"][0]
+        assert row["current"]["recording"] is True
+        assert row["events"][0]["recording"] is True
+        assert row["next"]["scheduled_recording"] is True
+        assert row["events"][1]["scheduled_recording"] is True
+        hass.data[DOMAIN][entry.entry_id].last_update_success = False
+        await ws.send_json_auto_id({**request, "type": f"{DOMAIN}/epg/browse"})
+        stale = (await ws.receive_json())["result"]["events"]
+        assert stale[0]["recording"] is None
+        assert stale[1]["scheduled_recording"] is None
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_calendar_program_loads_six_hours_and_all_observations(hass, hass_ws_client):
     """Use absolute local times and keep all deduplicated observations at the range edge."""
     zone = ZoneInfo("Europe/Berlin")

@@ -3,6 +3,7 @@ export class ProgramTimeline {
   constructor(card) {
     this.card = card;
     this.nowMarkers = [];
+    this.recordingBars = [];
     this.opener = null;
   }
 
@@ -38,6 +39,7 @@ export class ProgramTimeline {
   render(rows, start, end, available, stale) {
     this.close();
     this.nowMarkers = [];
+    this.recordingBars = [];
     this.start = start;
     this.end = end;
     const axis = this.card._node("browse-axis");
@@ -99,10 +101,17 @@ export class ProgramTimeline {
         bar.className = `program-bar${next ? " next" : ""}`;
         bar.style.left = `${(left - start) / (end - start) * 100}%`;
         bar.style.width = `${(right - left) / (end - start) * 100}%`;
-        const kind = this.card._t(status === "observed" ? "programObserved" : next ? "programNext" : "programCurrent");
         const candidate = next && status === "candidate" ? this.card._t("programCandidate") : "";
-        bar.setAttribute("aria-label", [row.service.name, kind, event.title, interval, candidate].filter(Boolean).join(" · "));
-        bar.title = [event.title, interval, candidate].filter(Boolean).join(" · ");
+        const indicator = document.createElement("span");
+        indicator.className = "program-recording";
+        indicator.setAttribute("aria-hidden", "true");
+        bar.append(indicator);
+        const recordingBar = {
+          bar, indicator, event, service: row.service.name, status, next, interval, candidate,
+          title: [event.title, interval, candidate].filter(Boolean).join(" · "),
+        };
+        this.recordingBars.push(recordingBar);
+        this._updateRecordingBar(recordingBar);
         const title = document.createElement("strong");
         title.textContent = `${event.title}${candidate ? " ?" : ""}`;
         bar.append(title);
@@ -120,6 +129,29 @@ export class ProgramTimeline {
       list.append(item);
     }
     this.updateNow();
+  }
+
+  /** Refresh recording indicators without replacing the timeline or dialog. */
+  updateRecordings() {
+    for (const bar of this.recordingBars) this._updateRecordingBar(bar);
+  }
+
+  /** Keep the visual icon and accessible program label in sync. */
+  _updateRecordingBar({ bar, indicator, event, service, status, next, interval, candidate, title }) {
+    const now = Date.now() / 1000;
+    const current = event.begin_timestamp <= now && now < event.end_timestamp;
+    const recording = event.recording === true && current;
+    const scheduled = event.scheduled_recording === true && event.begin_timestamp > now;
+    const kind = this._eventLabel(event, status, next, now);
+    const label = [service, kind, event.title, interval, candidate].filter(Boolean).join(" · ");
+    bar.setAttribute("data-current", String(current));
+    indicator.hidden = !recording && !scheduled;
+    indicator.textContent = recording ? "● REC" : "◷ REC";
+    indicator.setAttribute("data-scheduled", String(scheduled && !recording));
+    const suffix = recording ? ` · ${this.card._t("programRecording")}`
+      : scheduled ? ` · ${this.card._t("programRecordingScheduled")}` : "";
+    bar.setAttribute("aria-label", label + suffix);
+    bar.title = title + suffix;
   }
 
   _addNowMarker(parent, label) {
@@ -150,6 +182,7 @@ export class ProgramTimeline {
     if (visible) {
       this.nowLabel.textContent = `${this.card._t("programNow")} · ${this.card._dateFormatter("tick").format(new Date(now * 1000))}`;
     }
+    this.updateRecordings();
   }
 
   /** Detect gaps and overlaps without asserting that receiver data is complete. */
@@ -178,6 +211,11 @@ export class ProgramTimeline {
     if (same(row.current)) return { next: false, status: row.current_status };
     if (same(row.next)) return { next: true, status: row.next_status };
     return { next: true, status: "observed" };
+  }
+
+  _eventLabel(event, status, next, now = Date.now() / 1000) {
+    if (event && event.begin_timestamp <= now && now < event.end_timestamp) return this.card._t("programCurrent");
+    return this.card._t(status === "observed" || !next ? "programObserved" : "programNext");
   }
 
   /** Open one event or all observations for a channel. */
@@ -215,7 +253,8 @@ export class ProgramTimeline {
     card.className = "program-card";
     const kind = document.createElement("span");
     kind.className = "program-kind";
-    kind.textContent = this.card._t(status === "observed" ? "programObserved" : next ? "programNext" : "programCurrent");
+    kind.textContent = event ? this._eventLabel(event, status, next)
+      : this.card._t(next ? "programNext" : "programCurrent");
     card.append(kind);
     if (!event) {
       const message = document.createElement("span");

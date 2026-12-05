@@ -113,11 +113,21 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Reload data if Home Assistant reattaches an existing card. */
   connectedCallback() {
+    if (!this._recordingRefreshTimer) {
+      this._recordingRefreshTimer = window.setInterval(() => {
+        this._timeline.updateNow();
+        this._refreshBrowseRecordings();
+      }, 60000);
+    }
     this._loadIfReady();
   }
 
   /** Invalidate pending requests when the card leaves the dashboard. */
   disconnectedCallback() {
+    if (this._recordingRefreshTimer) {
+      window.clearInterval(this._recordingRefreshTimer);
+      this._recordingRefreshTimer = null;
+    }
     this._requestId += 1;
     this._loaded = false;
   }
@@ -169,7 +179,8 @@ class VuPlusManagerCard extends HTMLElement {
             <button type="submit" id="browse-submit" disabled>${this._t("browseLoad")}</button>
           </form>
           <p class="notice" id="browse-message" role="status">${this._t("browseChoose")}</p>
-          <div class="notice program-legend"><span>● ${this._t("programCurrent")}</span> · <span>○ ${this._t("programLater")}</span> · ${this._t("programHint")}</div>
+          <div class="notice program-legend"><span>● ${this._t("programCurrent")}</span> · <span>○ ${this._t("programLater")}</span> · <span>● REC ${this._t("programRecording")}</span> · <span>◷ REC ${this._t("programRecordingScheduled")}</span> · ${this._t("programHint")}</div>
+          <p class="notice" id="browse-recording-message" role="status"></p>
           <div class="timeline-scroll" role="region" aria-label="${this._t("timelineLabel")}" tabindex="0">
             <div class="timeline-header"><span class="timeline-label">${this._t("browseService")}</span><div id="browse-axis" class="timeline-axis"></div></div>
             <ul id="browse-events"></ul>
@@ -527,6 +538,66 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("browse-service").disabled = true;
     this._node("browse-filter").disabled = true;
     this._node("browse-message").textContent = this._t("browseChoose");
+    this._node("browse-recording-message").textContent = "";
+  }
+
+  /** Refresh recording badges across the selected EPG window. */
+  async _refreshBrowseRecordings() {
+    if (!this._browseLoaded || !this._hass || !this._config || this._recordingRefreshPending) return;
+    const requestId = this._requestId;
+    const sequence = this._browseSequence;
+    const bouquet = this._node("browse-bouquet").value;
+    const kind = this._node("browse-kind").value;
+    const selectedStart = Number(this._browseRequestedStart);
+    const start = selectedStart > Date.now() / 1000 + 5 ? selectedStart : "now";
+    this._recordingRefreshPending = true;
+    try {
+      const result = await this._hass.callWS({
+        type: "vuplus_manager/epg/current", entry_id: this._config.entry_id,
+        kind, bouquet, start_timestamp: start,
+      });
+      if (requestId !== this._requestId || sequence !== this._browseSequence || !this._browseLoaded) return;
+      if (!Array.isArray(result.programs) || typeof result.timers_stale !== "boolean"
+          || result.programs.some((row) => !Array.isArray(row.events))) {
+        throw new Error("Invalid recording status response");
+      }
+      const events = result.programs.flatMap((row) => row.events);
+      if (events.some((event) => !event || ![true, false, null].includes(event.recording)
+          || ![true, false, null].includes(event.scheduled_recording)
+          || (!result.timers_stale && (event.recording === null || event.scheduled_recording === null)))) {
+        throw new Error("Invalid recording status response");
+      }
+      const key = (event) => JSON.stringify([event.sref, event.id, event.begin_timestamp]);
+      const states = new Map(events.map((event) => [key(event), event]));
+      let missing = false;
+      for (const row of this._browsePrograms) {
+        for (const event of row.events || [row.current, row.next]) {
+          if (!event) continue;
+          const state = states.get(key(event));
+          if (!state && event.end_timestamp > Date.now() / 1000) missing = true;
+          event.recording = result.timers_stale ? null : state?.recording ?? null;
+          event.scheduled_recording = result.timers_stale ? null : state?.scheduled_recording ?? null;
+        }
+      }
+      this._timeline.updateRecordings();
+      this._node("browse-recording-message").textContent = result.timers_stale ? this._t("staleTimers")
+        : missing ? this._t("programRecordingUnavailable") : "";
+    } catch (error) {
+      if (requestId !== this._requestId || sequence !== this._browseSequence || !this._browseLoaded) return;
+      for (const row of this._browsePrograms) {
+        for (const event of row.events || [row.current, row.next]) {
+          if (event) {
+            event.recording = null;
+            event.scheduled_recording = null;
+          }
+        }
+      }
+      this._timeline.updateRecordings();
+      this._node("browse-recording-message").textContent = this._t("programRecordingUnavailable");
+      console.error("Could not refresh EPG recording status", error);
+    } finally {
+      this._recordingRefreshPending = false;
+    }
   }
 
   /** Load available bouquets for the chosen television or radio kind. */
@@ -702,6 +773,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("browse-service").disabled = true;
     this._node("browse-filter").disabled = true;
     this._node("browse-message").textContent = this._t("browseLoading");
+    this._node("browse-recording-message").textContent = "";
     this._node("browse-axis").replaceChildren();
     this._node("browse-events").replaceChildren();
     try {
@@ -717,6 +789,7 @@ class VuPlusManagerCard extends HTMLElement {
         throw new Error("Invalid current-program response");
       }
       this._browseLoaded = true;
+      this._browseRequestedStart = chosen;
       this._browsePrograms = result.programs;
       this._browseTimerAvailable = result.timer_create_available && !result.timers_stale;
       this._browseTimersStale = result.timers_stale;

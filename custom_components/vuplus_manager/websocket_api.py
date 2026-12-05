@@ -34,7 +34,7 @@ from .recordings import (
     recording_directory,
     resolve_recording_bookmark,
 )
-from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, timer_edit_unavailable_reason, valid_timer_edit_name, verified_minute_shift
+from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, recording_in_progress, recording_scheduled, timer_edit_unavailable_reason, valid_timer_edit_name, verified_minute_shift
 from .websocket_autotimer import websocket_autotimer_list, websocket_autotimer_manage
 from .websocket_auth import can_control_receiver, require_receiver_control
 from .websocket_recordings import action_enabled, load_recordings, recording_views, websocket_recording_manage
@@ -297,12 +297,15 @@ async def websocket_epg_browse(
         connection.send_error(msg["id"], "browse_error", "Could not load the bouquet EPG.")
         return
     stale = not coordinator.last_update_success
+    now = int(dt_util.utcnow().timestamp())
     if events:
         coordinator.timed_epg_supported = True
     connection.send_result(msg["id"], {
         "services": services,
         "events": [
-            {**event, "timer_status": "unknown" if stale else match_timer_status(event, coordinator.data.timers)}
+            {**event, "timer_status": "unknown" if stale else match_timer_status(event, coordinator.data.timers),
+             "recording": None if stale else recording_in_progress(event, coordinator.data.timers, now),
+             "scheduled_recording": None if stale else recording_scheduled(event, coordinator.data.timers, now)}
             for event in events
             if event["begin_timestamp"] < end and event["end_timestamp"] > start
         ],
@@ -408,7 +411,9 @@ async def websocket_epg_current(
         """Attach timer status without treating stale data as current."""
         if event is None:
             return None
-        return {**event, "timer_status": "unknown" if stale else match_timer_status(event, coordinator.data.timers)}
+        return {**event, "timer_status": "unknown" if stale else match_timer_status(event, coordinator.data.timers),
+                "recording": None if stale else recording_in_progress(event, coordinator.data.timers, now),
+                "scheduled_recording": None if stale else recording_scheduled(event, coordinator.data.timers, now)}
 
     connection.send_result(msg["id"], {
         "programs": [

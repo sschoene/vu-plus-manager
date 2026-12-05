@@ -86,12 +86,14 @@ export class CardLayout {
       .program-more { flex: none; width: 40px; min-height: 44px; padding: 0; border: 0; font-size: 1.15rem; }
       .program-content { flex: none; min-width: calc(100% - 150px); }
       .program-track { position: relative; height: 52px; background: var(--secondary-background-color, #f3f5f7); }
-      button.program-bar { position: absolute; top: 4px; height: 44px; min-height: 0; padding: 0 8px; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border: 1px solid var(--card-background-color, #fff); border-radius: 5px; font-size: .8rem; }
-      button.program-bar:hover { filter: brightness(.9); background: var(--primary-color, #03a9f4); }
-      button.program-bar.next { background: color-mix(in srgb, var(--primary-color, #03a9f4) 25%, var(--card-background-color, #fff)); color: var(--primary-text-color, #212121); }
-      button.program-bar.next:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 35%, var(--card-background-color, #fff)); }
+      button.program-bar { position: absolute; top: 4px; height: 44px; min-height: 0; padding: 0 8px; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121); border: 1px solid var(--divider-color, #ddd); border-radius: 5px; font-size: .8rem; }
+      button.program-bar:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, var(--card-background-color, #fff)); }
+      button.program-bar[data-current="true"] { background: color-mix(in srgb, var(--primary-color, #03a9f4) 25%, var(--card-background-color, #fff)); }
+      button.program-bar[data-current="true"]:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 35%, var(--card-background-color, #fff)); }
       button.program-bar[data-selected="true"] { z-index: 1; outline: 2px solid var(--primary-text-color, #212121); outline-offset: -2px; }
       button.program-bar:focus-visible { z-index: 3; outline-offset: -2px; }
+      .program-recording { display: inline-block; margin-inline-end: 6px; padding: 2px 4px; border-radius: 4px; background: #b71c1c; color: #fff; font-size: .7rem; font-weight: 700; line-height: 1.2; }
+      .program-recording[data-scheduled="true"] { background: #fff; color: #b71c1c; outline: 1px solid #b71c1c; outline-offset: -1px; }
       .program-bar-time { margin-inline-start: 8px; font-weight: normal; opacity: .8; }
       .timeline-now { position: absolute; top: 0; bottom: 0; width: 2px; z-index: 2; background: var(--warning-color, #e4a941); pointer-events: none; }
       .timeline-now-label { position: absolute; top: 0; transform: translateX(-50%); color: var(--primary-text-color, #212121); background: var(--warning-color, #e4a941); border-radius: 4px; padding: 1px 5px; font-size: .7rem; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 3; }

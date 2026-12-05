@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from custom_components.vuplus_manager.epg import parse_event, program_rows
 from custom_components.vuplus_manager.models import InvalidResponse
-from custom_components.vuplus_manager.timers import local_timer_timestamp, match_timer_status, parse_timer
+from custom_components.vuplus_manager.timers import local_timer_timestamp, match_timer_status, parse_timer, recording_in_progress, recording_scheduled
 
 
 @pytest.fixture
@@ -123,6 +123,54 @@ def test_timer_coverage_and_disabled_state(event):
     }
     assert match_timer_status(event, (timer,)) == "disabled"
     assert match_timer_status(event, (timer, {**timer, "disabled": 0})) == "active"
+
+
+def test_recording_indicator_requires_a_matching_running_recording(event):
+    """Distinguish a live recording from scheduled, disabled and zap timers."""
+    now = event["begin_timestamp"] + 60
+    timer = {
+        "serviceref": event["sref"], "eit": event["id"], "begin": now - 120,
+        "end": event["end_timestamp"] + 60, "state": 2, "disabled": 0,
+        "justplay": 0, "cancelled": False, "repeated": 0,
+    }
+    assert recording_in_progress(event, (timer,), now)
+    for change in (
+        {"state": 0}, {"state": 3}, {"disabled": 1}, {"justplay": 1},
+        {"cancelled": True}, {"cancelled": None}, {"serviceref": "other:"},
+        {"eit": event["id"] + 1, "begin": now}, {"begin": now + 1},
+        {"end": now}, {"begin": None},
+    ):
+        assert not recording_in_progress(event, ({**timer, **change},), now)
+    assert not recording_in_progress(event, (timer,), event["begin_timestamp"] - 1)
+    assert not recording_in_progress(event, (timer,), event["end_timestamp"])
+    covered = {**timer, "eit": 0, "begin": event["begin_timestamp"] - 60}
+    assert recording_in_progress(event, (covered,), now)
+    assert not recording_in_progress({**event, "id": 0}, ({**covered, "begin": now},), now)
+
+
+def test_scheduled_recording_indicator_requires_a_future_matching_recording(event):
+    """Distinguish scheduled recordings from zap, disabled and unrelated timers."""
+    now = event["begin_timestamp"] - 3600
+    timer = {
+        "serviceref": event["sref"], "eit": event["id"],
+        "begin": event["begin_timestamp"] - 60, "end": event["end_timestamp"] + 60,
+        "state": 0, "disabled": 0, "justplay": 0, "cancelled": False, "repeated": 0,
+    }
+    assert recording_scheduled(event, (timer,), now)
+    for change in (
+        {"state": 3}, {"state": None}, {"disabled": 1}, {"justplay": 1},
+        {"cancelled": True}, {"cancelled": None}, {"serviceref": "other:"},
+        {"begin": event["end_timestamp"]}, {"end": event["begin_timestamp"]},
+        {"eit": event["id"] + 1, "begin": event["begin_timestamp"], "end": event["end_timestamp"] - 60},
+    ):
+        assert not recording_scheduled(event, ({**timer, **change},), now)
+    assert not recording_scheduled(event, (timer,), event["begin_timestamp"])
+    assert recording_scheduled(event, ({**timer, "state": 1},), now)
+    assert recording_scheduled(event, ({**timer, "state": 2},), now)
+    assert recording_scheduled(event, ({**timer, "eit": 0},), now)
+    assert not recording_scheduled({**event, "id": 0}, ({**timer, "eit": 0, "begin": event["begin_timestamp"] + 60},), now)
+    assert recording_scheduled(event, ({**timer, "repeated": 1},), now)
+    assert not recording_scheduled(event, ({**timer, "repeated": 1, "begin": timer["begin"] - 7 * 86400, "end": timer["end"] - 7 * 86400},), now)
 
 
 def test_unusable_timer_data_is_unknown_not_none(event):

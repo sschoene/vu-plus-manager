@@ -115,13 +115,33 @@ next event is an observed candidate, not a guarantee of complete guide data.
 Receiver failures and invalid service/window data fail the request rather
 than proving an empty guide.
 
+Events from both window commands have a `recording` field: `true` only for
+an on-air event matched to a running, enabled recording timer, `false` when
+no such timer was observed, and `null` when the timer snapshot is stale.
+Matches require the same service and overlapping timer interval, plus the
+event ID or full event coverage. A zap timer or merely scheduled timer does
+not qualify.
+
+Events also have `scheduled_recording`: `true` for a future event matched to
+an enabled, non-cancelled recording timer in waiting, prepared or running
+state, `false` when none was observed, and `null` for a stale snapshot.
+Matching uses the same service, interval and event-identity rules as the
+running indicator. Recurring timers are matched only against their reported
+interval; later occurrences are not projected.
+
 The card selects real dates and two-hour clock slots in the HA time zone,
 offers a separate current-time choice for today, excludes past slots, skips
 nonexistent DST times and distinguishes repeated times by UTC offset. It clips
 timeline bars to the six-hour window. An on-demand channel dialog retains access
 to every observed event, including overlapping or short events, and reports
 gaps or overlaps. Tests cover the range edge, midnight, DST folds and gaps,
-multi-event rows and timer statuses. Frontend regression tests also verify that a
+multi-event rows and timer statuses. A red REC badge marks ongoing recordings,
+and an outlined clock/REC badge marks future scheduled recordings;
+the card refreshes badges across the selected six-hour window every minute without
+closing dialogs. The receiver snapshot is normally polled every five minutes,
+so changes can be delayed. If the selected start has passed, refresh uses a
+six-hour window starting now. Stale data, missing events or a failed refresh hides affected badges and
+displays a notice. Frontend regression tests also verify that a
 rendering failure clears partial EPG, timer, recording and AutoTimer lists
 instead of leaving their action controls visible.
 

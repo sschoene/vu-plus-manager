@@ -478,6 +478,134 @@ test("timeline keeps a common time scale and makes missing and candidate data ex
   assert.equal(descendants(nodes.get("program-dialog-body"), (node) => /ambiguous/.test(node.textContent)).length, 1);
 });
 
+test("timeline updates running and scheduled recording badges without disrupting the open dialog", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  const now = Math.floor(Date.now() / 1000);
+  const current = { id: 1, sref: "s:", title: "Live", begin_timestamp: now - 60, end_timestamp: now + 60, recording: false, scheduled_recording: false };
+  const next = { id: 2, sref: "s:", title: "Later", begin_timestamp: now + 10800, end_timestamp: now + 14400, recording: false, scheduled_recording: true };
+  const row = { service: { ref: "s:", name: "Station" }, current, next,
+    current_status: "available", next_status: "candidate", events: [current, next] };
+  const responseFor = (events, stale = false) => ({ programs: [{ events }], timers_stale: stale });
+  let response = responseFor([{ ...current, recording: true }, next]);
+  card._hass = { language: "de", config: { time_zone: "UTC" }, async callWS(message) {
+    assert.equal(message.type, "vuplus_manager/epg/current");
+    assert.equal(message.start_timestamp, "now");
+    if (response instanceof Error) throw response;
+    return response;
+  } };
+  nodes.get("browse-bouquet").value = "bouquet:";
+  card._browseLoaded = true;
+  card._browsePrograms = [row];
+  card._timeline.render([row], now - 60, now + 21600, false, false);
+  const bars = descendants(nodes.get("browse-events"), (node) => node.className?.startsWith("program-bar") && node.type === "button");
+  const icon = bars[0].children[0];
+  assert.equal(icon.hidden, true);
+  assert.equal(bars[1].children[0].hidden, false);
+  assert.match(bars[1]["aria-label"], /Aufnahme geplant/);
+  bars[0].listeners.click();
+  await card._refreshBrowseRecordings();
+  assert.equal(icon.hidden, false);
+  assert.equal(icon.textContent, "● REC");
+  assert.match(bars[0]["aria-label"], /Wird aufgenommen/);
+  assert.equal(bars[1].children[0].hidden, false);
+  assert.equal(bars[1].children[0].textContent, "◷ REC");
+  assert.equal(bars[1].children[0]["data-scheduled"], "true");
+  assert.equal(nodes.get("program-dialog").open, true);
+  response = responseFor([{ ...current, recording: false }, { ...next, scheduled_recording: false }]);
+  await card._refreshBrowseRecordings();
+  assert.equal(icon.hidden, true);
+  assert.doesNotMatch(bars[0]["aria-label"], /Wird aufgenommen/);
+  assert.equal(bars[1].children[0].hidden, true);
+  response = responseFor([{ ...current, recording: null, scheduled_recording: null }, { ...next, recording: null, scheduled_recording: null }], true);
+  await card._refreshBrowseRecordings();
+  assert.equal(icon.hidden, true);
+  assert.match(nodes.get("browse-recording-message").textContent, /veraltet/);
+  response = responseFor([{ ...current, recording: true, scheduled_recording: false },
+    { ...next, recording: false, scheduled_recording: true }]);
+  await card._refreshBrowseRecordings();
+  assert.equal(icon.hidden, false);
+  response = responseFor([{ ...current, recording: true, scheduled_recording: false }]);
+  await card._refreshBrowseRecordings();
+  assert.equal(bars[1].children[0].hidden, true);
+  assert.match(nodes.get("browse-recording-message").textContent, /nicht aktualisiert/);
+  response = new Error("offline");
+  await card._refreshBrowseRecordings();
+  assert.equal(icon.hidden, true);
+  assert.equal(bars[1].children[0].hidden, true);
+  assert.match(nodes.get("browse-recording-message").textContent, /nicht aktualisiert/);
+});
+
+test("a scheduled badge switches to recording only after recording begins", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { language: "de", config: { time_zone: "UTC" } };
+  const now = Date.now() / 1000;
+  const event = { id: 1, title: "Program", begin_timestamp: now + 60,
+    end_timestamp: now + 3600, recording: false, scheduled_recording: true };
+  card._timeline.render([{ service: { name: "Station" }, events: [event] }], now, now + 7200, false, false);
+  const bar = descendants(nodes.get("browse-events"), (node) => node.className?.startsWith("program-bar") && node.type === "button")[0];
+  assert.equal(bar.children[0].textContent, "◷ REC");
+  event.begin_timestamp = now - 1;
+  card._timeline.updateNow();
+  assert.equal(bar.children[0].hidden, true);
+  event.recording = true;
+  card._timeline.updateRecordings();
+  assert.equal(bar.children[0].textContent, "● REC");
+  assert.match(bar["aria-label"], /Wird aufgenommen/);
+});
+
+test("scheduled recording refresh uses the selected future six-hour window", async () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  const start = Math.ceil(Date.now() / 7200000) * 7200 + 7200;
+  const event = { id: 1, sref: "s:", title: "Future", begin_timestamp: start + 10800,
+    end_timestamp: start + 14400, recording: false, scheduled_recording: true };
+  const row = { service: { name: "Station" }, events: [event] };
+  let request;
+  card._hass = { config: { time_zone: "UTC" }, async callWS(message) {
+    request = message;
+    return { programs: [{ events: [{ ...event, scheduled_recording: false }] }], timers_stale: false };
+  } };
+  card._browseRequestedStart = String(start);
+  card._browsePrograms = [row];
+  card._browseLoaded = true;
+  nodes.get("browse-bouquet").value = "bouquet:";
+  card._timeline.render([row], start, start + 21600, false, false);
+  await card._refreshBrowseRecordings();
+  assert.equal(request.start_timestamp, start);
+  assert.equal(event.scheduled_recording, false);
+  assert.equal(descendants(nodes.get("browse-events"), (node) => node.className === "program-recording")[0].hidden, true);
+});
+
+test("recording refresh follows card lifecycle and ignores obsolete responses", async () => {
+  let interval;
+  let cancelled;
+  const browser = {
+    confirm() { return true; },
+    setInterval(callback, delay) { interval = { callback, delay }; return 23; },
+    clearInterval(id) { cancelled = id; },
+  };
+  const { card, nodes } = loadCard(browser);
+  card.setConfig({ entry_id: "entry" });
+  let finish;
+  card._hass = { config: { time_zone: "UTC" }, callWS: () => new Promise((resolve) => { finish = resolve; }) };
+  const event = { id: 1, sref: "s:", title: "Live", begin_timestamp: 100, end_timestamp: 200, recording: false };
+  card._browsePrograms = [{ service: { name: "Station" }, events: [event] }];
+  card._browseLoaded = true;
+  card._loaded = true;
+  nodes.get("browse-bouquet").value = "bouquet:";
+  card.connectedCallback();
+  assert.equal(interval.delay, 60000);
+  const pending = card._refreshBrowseRecordings();
+  card._clearBrowse();
+  finish({ programs: [{ events: [{ ...event, recording: true, scheduled_recording: false }] }], timers_stale: false });
+  await pending;
+  assert.equal(event.recording, false);
+  card.disconnectedCallback();
+  assert.equal(cancelled, 23);
+});
+
 test("timeline clips bars and keeps off-screen and short events accessible through details", () => {
   const { card, nodes } = loadCard();
   card.setConfig({ entry_id: "entry" });
@@ -527,6 +655,38 @@ test("timeline shows the current-time marker only within the selected window", (
   card._timeline.end = now + 7300;
   card._timeline.updateNow();
   assert.equal(marker.hidden, true);
+});
+
+test("timeline highlights only events on air and updates when time advances", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { language: "en", config: { time_zone: "UTC" } };
+  const now = Date.now() / 1000;
+  const events = [
+    { id: 1, title: "First", begin_timestamp: now - 60, end_timestamp: now + 60 },
+    { id: 2, title: "Second", begin_timestamp: now + 60, end_timestamp: now + 120 },
+  ];
+  const row = { service: { name: "Station" }, current: events[0], next: events[1],
+    current_status: "available", next_status: "candidate", events };
+  card._timeline.render([row], now - 60, now + 180, false, false);
+  const bars = descendants(nodes.get("browse-events"), (node) => node.type === "button" && node.className?.startsWith("program-bar"));
+  assert.equal(bars[0]["data-current"], "true");
+  assert.equal(bars[1]["data-current"], "false");
+  events[0].end_timestamp = now - 1;
+  events[1].begin_timestamp = now - 1;
+  card._timeline.updateNow();
+  assert.equal(bars[0]["data-current"], "false");
+  assert.equal(bars[1]["data-current"], "true");
+  assert.match(bars[1]["aria-label"], /Current/);
+
+  const future = { id: 3, title: "Tomorrow", begin_timestamp: now + 86400, end_timestamp: now + 90000 };
+  card._timeline.render([{ service: { name: "Station" }, current: future, current_status: "available",
+    next: null, next_status: "incomplete", events: [future] }], now + 86400, now + 93600, false, false);
+  const futureBar = descendants(nodes.get("browse-events"), (node) => node.type === "button" && node.className?.startsWith("program-bar"))[0];
+  assert.equal(futureBar["data-current"], "false");
+  assert.doesNotMatch(futureBar["aria-label"], /Current/);
+  futureBar.listeners.click();
+  assert.notEqual(nodes.get("program-dialog-body").children[0].children[0].textContent, "Current");
 });
 
 test("failed list rendering removes partial results and write controls", async () => {

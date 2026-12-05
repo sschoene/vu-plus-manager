@@ -417,7 +417,13 @@ EPG opens on **Current Program** and automatically loads the first TV bouquet.
 Each channel has one compact timeline row; scroll horizontally when needed.
 Select a program for its details and timer status, or use the channel's
 ellipsis button for both observations, including very short or off-screen
-programs. A line marks the current time when it falls within the window.
+programs. A line marks the current time when it falls within the window, and
+only programs currently on air receive the blue background.
+An REC badge identifies on-air programmes with a matching running recording;
+an outlined clock/REC badge marks future programmes with a matching enabled
+recording timer. Zap and disabled timers are not marked as recordings.
+Badge updates use the receiver snapshot, normally refreshed every five minutes.
+Recurring timers are marked only where their reported interval matches the programme.
 The next program is the earliest observed candidate, not a completeness
 guarantee. Missing or ambiguous data is labeled explicitly. The timer control
 offers creation only when eligible. Event intervals use Home Assistant's configured time zone, with
