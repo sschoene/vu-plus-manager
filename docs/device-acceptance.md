@@ -12,6 +12,40 @@ On 2026-12-03 the user accepted closing plan B with its documented timer
 profile restrictions and deferring real HA acceptance. This decision does not
 establish dashboard-to-receiver behavior or complete the all-timer editing goal.
 
+## Read-only release preflight (2026-12-07)
+
+- On the test system running Home Assistant 2026.11.3, the manager refreshed
+  its receiver snapshot and listed 24 default-folder recordings, zero timers
+  and four AutoTimer rules. EPG timeline details and an AutoTimer rule's
+  details opened successfully. A recording title search returned three
+  matches; clearing it restored the full list.
+- Selecting either configured recording folder produced a loading error and
+  a folder-navigation warning. Subsequent read-only WebSocket requests again
+  failed to list both folders after approximately 15–16 seconds. Folder
+  discovery for one root also failed after about 16 seconds; discovery for
+  the other succeeded after about 10 seconds. The cause was not established.
+  The default folder was restored and its 24 recordings were visible.
+- The independent search card initially failed to load bouquets, then returned
+  one matching event after a manual refresh. At a simulated 390-pixel viewport,
+  this card had no horizontal overflow. Intermittent failures have not been
+  diagnosed.
+- The local five-minute search-card refresh was not deployed and was not
+  tested on this system. No receiver timers, recordings or AutoTimer rules
+  were modified during the read-only preflight. Fresh installation, update
+  and restart were not exercised; the overall release acceptance remains open.
+
+## Approved manual timer release check (2026-12-07)
+
+- With separate approval for creation and cleanup, the card created one
+  disabled, non-recurring five-minute test timer on Das Erste HD. The card
+  reported creation verified; the HA timer list showed the intended name,
+  channel, interval and disabled state.
+- The exact test timer was then deleted through the card, which reported
+  verification. A fresh HA timer-list request showed zero timers, matching
+  the initial list. No recording or AutoTimer rule was changed.
+- This confirms only the observed timer profile and does not establish
+  behavior for recurring, active or other receiver timer profiles.
+
 ## Historical acceptance record: AutoTimer dashboard check (2026-12-04; earlier plan C4)
 
 - The real HA card listed four enabled rules and reported AutoTimer API 1.3.
