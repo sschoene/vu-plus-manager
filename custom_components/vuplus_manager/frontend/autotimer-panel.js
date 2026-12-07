@@ -23,7 +23,10 @@ export class AutoTimerPanel {
         <label id="auto-active-option" hidden><input id="auto-active" type="checkbox">${t("autoCreateActive")}</label>
         <button type="submit">${t("autoCreate")}</button>
       </form></details>
-      <ul id="auto-rules"></ul>`;
+      <div class="recordings-layout">
+        <ul id="auto-rules"></ul>
+        <aside id="auto-rules-detail" class="collection-side" aria-label="${t("autoDetails")}" aria-live="polite" hidden></aside>
+      </div>`;
   }
 
   /** Bind the shell's refresh and rule creation controls. */
@@ -48,6 +51,7 @@ export class AutoTimerPanel {
     card._node("auto-message").textContent = card._t("autoLoading");
     card._node("auto-create").hidden = true;
     card._node("auto-create-section").hidden = true;
+    card._clearCollection("auto-rules");
     card._node("auto-rules").replaceChildren();
     try {
       const result = await card._hass.callWS({ type: "vuplus_manager/autotimer/list", entry_id: card._config.entry_id });
@@ -66,6 +70,7 @@ export class AutoTimerPanel {
       for (const rule of result.rules) this.appendRule(rule);
     } catch (error) {
       if (requestId !== card._requestId || sequence !== this.sequence) return;
+      card._clearCollection("auto-rules");
       card._node("auto-rules").replaceChildren();
       card._node("auto-create").hidden = true;
       card._node("auto-create-section").hidden = true;
@@ -77,7 +82,7 @@ export class AutoTimerPanel {
   /** Insert path-free rule metadata and server-authorized actions. */
   appendRule(rule) {
     const card = this.card;
-    const item = card._appendItem("auto-rules", rule.name, [], {
+    const item = card._appendItem("auto-rules", rule.name, [`${card._t("autoMatch")}: ${rule.match}`], {
       label: rule.enabled ? card._t("autoEnabled") : card._t("autoDisabled"),
       state: rule.enabled ? "active" : "disabled",
     });

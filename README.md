@@ -434,13 +434,18 @@ again to browse a future window. The separate search remains available.
 Switching views preserves loaded results, filters and unfinished input without
 making write requests.
 Selections are local to the current card, not stored in the browser.
-In **Recordings**, the filters are initially hidden; use **Filters** to show
-or hide them without changing the selections or the results.
+In **Recordings**, use **Filters** to show or hide search, folder and sort
+controls without changing selections or results. A dot marks an applied search,
+folder or non-default sort. When sorting by date, recordings are grouped by
+their local recording day on the current page. Select a row to see its
+description and eligible actions alongside the list, or inline on narrow cards.
 
-Lists show compact title/channel/time/status summaries. Eligible timer and
-recording deletion controls appear in the row header; their confirmations
-remain mandatory. Expand **Details and actions** for recording descriptions,
-timer editing and AutoTimer criteria/editing. Search-result EPG descriptions
+Timer and AutoTimer rows also show compact summaries and status. Select a row
+to view criteria and eligible actions beside the list, or inline on narrow
+cards. Draft edits remain in place when switching rows, tabs or card widths,
+but are discarded when the corresponding list is refreshed. Eligible deletion
+controls retain their mandatory confirmations.
+Search-result EPG descriptions
 expand under **Details**; timeline descriptions appear in the selected
 program's dialog. Capability help and rule creation are also collapsed
 until requested.

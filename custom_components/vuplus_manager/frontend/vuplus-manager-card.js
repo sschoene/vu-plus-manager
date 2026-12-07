@@ -42,6 +42,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._selectedBrowseService = "";
     this._radioEnabled = false;
     this._recordingFiltersOpen = false;
+    this._collections = {};
   }
 
   /** Validate and apply the Home Assistant card configuration. */
@@ -78,9 +79,8 @@ class VuPlusManagerCard extends HTMLElement {
       this._selectedManualBouquet = this._node("manual-bouquet").value || this._selectedManualBouquet;
       const offset = this._offset;
       const timerOffset = this._timerOffset;
-      const recordingState = ["recording-query", "recording-sort", "recording-service", "recording-folder"].map((id) => [id, this._node(id).value]);
+      const recordingState = ["recording-query", "recording-sort", "recording-folder"].map((id) => [id, this._node(id).value]);
       const folderOptions = [...this._node("recording-folder").children].slice(1);
-      const serviceOptions = [...this._node("recording-service").children];
       this._renderShell();
       this._node("query").value = query;
       this._node("browse-filter").value = browseFilter;
@@ -93,8 +93,6 @@ class VuPlusManagerCard extends HTMLElement {
         this._node("browse-hours").value = browseHours;
       }
       this._node("recording-folder").append(...folderOptions);
-      if (serviceOptions.length) serviceOptions[0].textContent = this._t("recordingAllServices");
-      this._node("recording-service").append(...serviceOptions);
       for (const [id, value] of recordingState) this._node(id).value = value;
       if (this._loaded) {
         this._requestId += 1;
@@ -114,6 +112,7 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Reload data if Home Assistant reattaches an existing card. */
   connectedCallback() {
+    this._connectCollectionResize();
     if (!this._recordingRefreshTimer) {
       this._recordingRefreshTimer = window.setInterval(() => {
         this._timeline.updateNow();
@@ -125,6 +124,10 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Invalidate pending requests when the card leaves the dashboard. */
   disconnectedCallback() {
+    this._collectionObserver?.disconnect();
+    this._collectionObserver = null;
+    if (this._collectionResizeHandler) window.removeEventListener?.("resize", this._collectionResizeHandler);
+    this._collectionResizeHandler = null;
     if (this._recordingRefreshTimer) {
       window.clearInterval(this._recordingRefreshTimer);
       this._recordingRefreshTimer = null;
@@ -145,6 +148,7 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Build the fixed layout; receiver data is inserted only as text. */
   _renderShell() {
+    this._collections = {};
     this.shadowRoot.innerHTML = `
       ${this._layout.styles()}
       <ha-card>
@@ -193,30 +197,32 @@ class VuPlusManagerCard extends HTMLElement {
           </section>
           </section>
           <section id="panel-recordings" role="tabpanel" aria-labelledby="tab-recordings" tabindex="0" hidden>
-          <div class="section-heading">
+          <div class="section-heading recording-heading">
             <h2>${this._t("recordings")}</h2>
-            <button type="button" id="recording-filters-toggle" aria-controls="recordings-form" aria-expanded="${this._recordingFiltersOpen}">${this._layout.icon("filter")}${this._t("recordingFilters")}</button>
+            <p class="notice" id="recordings-message" role="status">${this._t("loadingRecordings")}</p>
+            <button type="button" id="recording-filters-toggle" aria-controls="recordings-form" aria-expanded="${this._recordingFiltersOpen}">${this._layout.icon("filter")}${this._t("recordingFilters")}<span id="recording-filters-active" class="recording-filter-indicator" aria-hidden="true" hidden>&#9679;</span></button>
           </div>
           <form id="recordings-form" ${this._recordingFiltersOpen ? "" : "hidden"}>
-            <label>${this._t("recordingFolder")}<select id="recording-folder" aria-label="${this._t("recordingFolder")}"></select></label>
-            <label>${this._t("recordingQuery")}<input id="recording-query" type="search" aria-label="${this._t("recordingQuery")}" placeholder="${this._t("recordingQuery")}" maxlength="200"></label>
-            <label>${this._t("recordingService")}<select id="recording-service" aria-label="${this._t("recordingService")}"></select></label>
-            <label>${this._t("recordingSort")}<select id="recording-sort" aria-label="${this._t("recordingSort")}">
+            <div class="recording-search">${this._layout.icon("search")}<input id="recording-query" type="search" aria-label="${this._t("recordingQuery")}" placeholder="${this._t("recordingQuery")}" maxlength="200"></div>
+            <select id="recording-folder" aria-label="${this._t("recordingFolder")}"></select>
+            <select id="recording-sort" aria-label="${this._t("recordingSort")}">
               <option value="date_desc">${this._t("recordingNewest")}</option>
               <option value="date_asc">${this._t("recordingOldest")}</option>
               <option value="title">${this._t("recordingTitle")}</option>
-            </select></label>
+            </select>
             <button type="submit">${this._t("search")}</button>
           </form>
           <p class="notice" id="recording-folders-message" role="status"></p>
-          <p class="notice collection-status" id="recordings-message" role="status">${this._t("loadingRecordings")}</p>
-          <details class="help"><summary>${this._t("featureLimits")}</summary><p class="notice">${this._t("recordingHelp")}</p></details>
           <p class="notice" id="recording-action-message" role="status"></p>
-          <ul id="recordings"></ul>
+          <div class="recordings-layout">
+            <ul id="recordings"></ul>
+            <aside id="recording-detail" class="recording-detail" aria-label="${this._t("recordingDetails")}" aria-live="polite" hidden></aside>
+          </div>
           <div class="pages">
             <button type="button" id="previous" disabled>${this._t("previous")}</button>
             <button type="button" id="next" disabled>${this._t("next")}</button>
           </div>
+          <details class="help"><summary>${this._t("featureLimits")}</summary><p class="notice">${this._t("recordingHelp")}</p></details>
           </section>
           <section id="panel-timers" role="tabpanel" aria-labelledby="tab-timers" tabindex="0" hidden>
           <div class="section-heading">
@@ -246,7 +252,10 @@ class VuPlusManagerCard extends HTMLElement {
           </dialog>
           <p class="notice" id="timer-action-message" role="status"></p>
           <p class="notice collection-status" id="timers-message" role="status">${this._t("loadingTimers")}</p>
-          <ul id="timers"></ul>
+          <div class="recordings-layout">
+            <ul id="timers"></ul>
+            <aside id="timers-detail" class="collection-side" aria-label="${this._t("timerDetails")}" aria-live="polite" hidden></aside>
+          </div>
           <div class="pages">
             <button type="button" id="timers-previous" disabled>${this._t("previous")}</button>
             <button type="button" id="timers-next" disabled>${this._t("next")}</button>
@@ -267,7 +276,6 @@ class VuPlusManagerCard extends HTMLElement {
     this._browsePrograms = [];
     this._node("recording-sort").value = "date_desc";
     this._node("recording-folder").value = "";
-    this._node("recording-service").value = "";
     const defaultFolder = document.createElement("option");
     defaultFolder.value = "";
     defaultFolder.textContent = this._t("recordingDefault");
@@ -281,11 +289,9 @@ class VuPlusManagerCard extends HTMLElement {
       this._loadRecordings(0);
     });
     this._node("recording-folder").addEventListener("change", () => {
-      this._node("recording-service").value = "";
       this._loadRecordings(0);
       this._loadRecordingFolders();
     });
-    this._node("recording-service").addEventListener("change", () => this._loadRecordings(0));
     this._node("recording-sort").addEventListener("change", () => this._loadRecordings(0));
     this._autoTimer.bind();
     this._node("browse-kind").value = "tv";
@@ -898,6 +904,7 @@ class VuPlusManagerCard extends HTMLElement {
     const requestId = this._requestId;
     const sequence = this._timerSequence = (this._timerSequence || 0) + 1;
     this._node("timers-message").textContent = this._t("loadingTimers");
+    this._clearCollection("timers");
     this._node("timers").replaceChildren();
     this._node("timers-previous").disabled = true;
     this._node("timers-next").disabled = true;
@@ -1024,6 +1031,7 @@ class VuPlusManagerCard extends HTMLElement {
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._timerSequence) return;
       this._layout.setManualAvailable(false);
+      this._clearCollection("timers");
       this._node("timers").replaceChildren();
       this._node("timers-message").textContent = this._t("timersError");
       console.error("Could not load timers", error);
@@ -1182,75 +1190,200 @@ class VuPlusManagerCard extends HTMLElement {
     const sequence = this._recordingSequence = (this._recordingSequence || 0) + 1;
     this._node("recordings-message").textContent = this._t("loadingRecordings");
     this._node("recordings").replaceChildren();
+    this._node("recording-detail").replaceChildren();
+    this._node("recording-detail").hidden = true;
+    this._selectedRecording = null;
+    this._recordingRows = [];
     this._recordingActionButtons = [];
     this._node("previous").disabled = true;
     this._node("next").disabled = true;
     try {
-      const result = await this._hass.callWS({
+      const request = {
         type: "vuplus_manager/recordings/list",
         entry_id: this._config.entry_id,
         offset,
         limit: 50,
         query: this._node("recording-query").value.trim(),
         sort: this._node("recording-sort").value,
-        ...(this._node("recording-service").value ? { service: this._node("recording-service").value } : {}),
         ...(this._node("recording-folder").value ? { folder_id: this._node("recording-folder").value } : {}),
-      });
+      };
+      const result = await this._hass.callWS(request);
       if (requestId !== this._requestId || sequence !== this._recordingSequence) return;
       this._offset = offset;
-      const service = this._node("recording-service");
-      const selectedService = service.value;
-      const allServices = document.createElement("option");
-      allServices.value = "";
-      allServices.textContent = this._t("recordingAllServices");
-      service.replaceChildren(allServices);
-      for (const name of result.services || []) {
-        const option = document.createElement("option");
-        option.value = name;
-        option.textContent = name;
-        service.append(option);
-      }
-      service.value = (result.services || []).includes(selectedService) ? selectedService : "";
+      const filtersActive = Boolean(request.query || request.folder_id || request.sort !== "date_desc");
+      this._node("recording-filters-active").hidden = !filtersActive;
+      this._node("recording-filters-toggle").setAttribute("aria-label", this._t(filtersActive ? "recordingFiltersActive" : "recordingFilters"));
       this._node("recordings-message").textContent = result.stale
         ? this._t("staleRecordings")
         : result.total ? this._t("recordingsCount").replace("{count}", String(result.total)) : this._t("noRecordings");
       if (result.actions_uncertain) {
         this._node("recording-action-message").textContent = this._t("recordingActionUncertain");
       }
+      const sortedByDate = this._node("recording-sort").value !== "title";
+      const locale = (this._hass.language || "en").replaceAll("_", "-");
+      const timeZone = this._hass.config.time_zone;
+      const dayFormat = new Intl.DateTimeFormat(locale, { timeZone, weekday: "long", year: "numeric", month: "long", day: "numeric" });
+      const timeFormat = new Intl.DateTimeFormat(locale, { timeZone, hour: "2-digit", minute: "2-digit" });
+      let previousDay;
       for (const recording of result.recordings) {
-        const item = this._appendItem("recordings", recording.title || this._t("noTitle"), [
+        const date = recording.recording_time === null ? null : new Date(recording.recording_time * 1000);
+        const day = date ? dayFormat.format(date) : this._t("unknownDate");
+        if (sortedByDate && day !== previousDay) {
+          const heading = document.createElement("li");
+          heading.className = "recording-day";
+          heading.textContent = day;
+          this._node("recordings").append(heading);
+          previousDay = day;
+        }
+        const item = document.createElement("li");
+        item.className = "recording-item";
+        const select = document.createElement("button");
+        select.type = "button";
+        select.className = "recording-row";
+        select.setAttribute("aria-pressed", "false");
+        const icon = document.createElement("span");
+        icon.className = "recording-icon";
+        icon.innerHTML = this._layout.icon("recordings");
+        icon.setAttribute("aria-hidden", "true");
+        const summary = document.createElement("span");
+        summary.className = "recording-summary";
+        const title = document.createElement("strong");
+        title.textContent = recording.title || this._t("noTitle");
+        const metadata = document.createElement("span");
+        metadata.className = "recording-meta";
+        metadata.textContent = [
           recording.service || this._t("unknownService"),
-          recording.recording_time === null ? this._t("unknownDate") : this._formatDate(recording.recording_time),
-          recording.length || "",
-        ]);
+          date ? (sortedByDate ? timeFormat.format(date) : this._formatDate(recording.recording_time)) : this._t("unknownDate"),
+          this._formatRecordingLength(recording.length),
+        ].filter(Boolean).join(" · ");
+        select.setAttribute("aria-label", [
+          title.textContent,
+          recording.service || this._t("unknownService"),
+          date ? this._formatDate(recording.recording_time) : this._t("unknownDate"),
+          this._formatRecordingLength(recording.length),
+        ].filter(Boolean).join(" · "));
+        summary.append(title, metadata);
         if (recording.description) {
-          const description = document.createElement("p");
-          description.textContent = recording.description;
-          this._itemDetails(item).append(description);
+          const preview = document.createElement("span");
+          preview.className = "recording-preview";
+          preview.textContent = recording.description.trim().split(/\r?\n/)[0];
+          summary.append(preview);
         }
-        if (!result.stale && recording.action_token && ["delete", "stop_delete"].includes(recording.action)) {
-          const button = document.createElement("button");
-          button.type = "button";
-          this._layout.appendDeleteIcon(
-            button,
-            this._t(recording.action === "delete" ? "recordingDelete" : "recordingStopDelete"),
-          );
-          button.disabled = Boolean(this._recordingActionBusy);
-          button.className = "danger";
-          const folderId = this._node("recording-folder").value;
-          button.addEventListener("click", () => this._manageRecording(recording, folderId));
-          this._recordingActionButtons.push(button);
-          this._itemHeaderActions(item).append(button);
-        }
+        const arrow = document.createElement("span");
+        arrow.className = "recording-arrow";
+        arrow.setAttribute("aria-hidden", "true");
+        arrow.textContent = "›";
+        select.append(icon, summary, arrow);
+        const inline = document.createElement("div");
+        inline.className = "recording-detail recording-inline-detail";
+        inline.id = `recording-inline-${this._recordingRows.length}`;
+        select.setAttribute("aria-controls", `recording-detail ${inline.id}`);
+        inline.hidden = true;
+        const row = { recording, select, inline, stale: result.stale, folderId: this._node("recording-folder").value };
+        select.addEventListener("click", () => this._selectRecording(row));
+        item.append(select, inline);
+        this._node("recordings").append(item);
+        this._recordingRows.push(row);
       }
+      if (this._recordingRows.length) this._showRecordingPlaceholder();
       this._node("previous").disabled = offset === 0;
       this._node("next").disabled = offset + result.recordings.length >= result.total;
     } catch (error) {
       if (requestId !== this._requestId || sequence !== this._recordingSequence) return;
       this._node("recordings").replaceChildren();
+      this._node("recording-detail").replaceChildren();
+      this._node("recording-detail").hidden = true;
+      this._selectedRecording = null;
+      this._recordingRows = [];
       this._recordingActionButtons = [];
       this._node("recordings-message").textContent = this._t("recordingsError");
       console.error("Could not load recordings", error);
+    }
+  }
+
+  /** Format receiver minute:second durations without changing unknown formats. */
+  _formatRecordingLength(length) {
+    if (!length) return "";
+    const match = /^(\d+):([0-5]\d)$/.exec(length);
+    if (!match) return length;
+    const minutes = Number(match[1]);
+    if (!Number.isSafeInteger(minutes)) return length;
+    return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}:${match[2]}`;
+  }
+
+  /** Display one selected recording alongside the list or inline on narrow cards. */
+  _selectRecording(selected) {
+    const close = this._selectedRecording === selected;
+    this._selectedRecording = close ? null : selected;
+    this._recordingActionButtons = [];
+    for (const row of this._recordingRows) {
+      const active = row === this._selectedRecording;
+      row.select.setAttribute("aria-pressed", String(active));
+      row.inline.hidden = !active;
+      row.inline.replaceChildren();
+    }
+    const detail = this._node("recording-detail");
+    detail.replaceChildren();
+    detail.hidden = false;
+    if (this._selectedRecording) {
+      this._renderRecordingDetail(detail, selected);
+      this._renderRecordingDetail(selected.inline, selected);
+    } else this._showRecordingPlaceholder();
+  }
+
+  /** Explain the empty detail area until a recording is selected. */
+  _showRecordingPlaceholder() {
+    const detail = this._node("recording-detail");
+    const hint = document.createElement("p");
+    hint.className = "notice";
+    hint.textContent = this._t("recordingChoose");
+    detail.replaceChildren(hint);
+    detail.hidden = false;
+  }
+
+  /** Populate a recording detail panel using receiver-provided text only. */
+  _renderRecordingDetail(panel, row) {
+    const { recording } = row;
+    const heading = document.createElement("h3");
+    heading.textContent = this._t("recordingDetails");
+    const title = document.createElement("strong");
+    title.className = "recording-detail-title";
+    title.textContent = recording.title || this._t("noTitle");
+    panel.append(heading, title);
+    for (const [label, value] of [
+      [this._t("recordingService"), recording.service || this._t("unknownService")],
+      [this._t("recordingDate"), recording.recording_time === null ? this._t("unknownDate") : this._formatDate(recording.recording_time)],
+      [this._t("recordingDuration"), this._formatRecordingLength(recording.length)],
+    ]) {
+      if (!value) continue;
+      const fact = document.createElement("div");
+      fact.className = "recording-fact";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const content = document.createElement("span");
+      content.textContent = value;
+      fact.append(name, content);
+      panel.append(fact);
+    }
+    if (recording.description) {
+      const description = document.createElement("p");
+      description.className = "recording-description";
+      description.textContent = recording.description;
+      panel.append(description);
+    }
+    if (!row.stale && recording.action_token && ["delete", "stop_delete"].includes(recording.action)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "danger";
+      button.disabled = Boolean(this._recordingActionBusy);
+      this._layout.appendDeleteIcon(button, this._t(recording.action === "delete" ? "recordingDelete" : "recordingStopDelete"));
+      button.addEventListener("click", () => this._manageRecording(recording, row.folderId));
+      this._recordingActionButtons.push(button);
+      panel.append(button);
+      const hint = document.createElement("p");
+      hint.className = "notice recording-delete-hint";
+      hint.textContent = this._t("recordingDeleteHint");
+      panel.append(hint);
     }
   }
 
@@ -1300,6 +1433,114 @@ class VuPlusManagerCard extends HTMLElement {
     this._node("action-notice").textContent = message;
   }
 
+  /** Follow card width changes without recreating editable detail controls. */
+  _connectCollectionResize() {
+    if (this._collectionObserver || this._collectionResizeHandler) return;
+    if (typeof window.ResizeObserver === "function") {
+      this._collectionObserver = new window.ResizeObserver(() => this._placeCollectionDetails());
+      this._collectionObserver.observe(this);
+    } else if (typeof window.addEventListener === "function") {
+      this._collectionResizeHandler = () => this._placeCollectionDetails();
+      window.addEventListener("resize", this._collectionResizeHandler);
+    }
+  }
+
+  /** Clear a collection's selection before replacing its server snapshot. */
+  _clearCollection(listId) {
+    const side = this._node(`${listId}-detail`);
+    const placeholder = document.createElement("p");
+    placeholder.className = "recording-detail notice";
+    placeholder.textContent = this._t(listId === "timers" ? "timerChoose" : "autoChoose");
+    side.replaceChildren(placeholder);
+    side.hidden = true;
+    this._collections[listId] = { rows: [], selected: null, placeholder };
+  }
+
+  /** Place selected details in the side panel or directly below the row. */
+  _placeCollectionDetails() {
+    const wide = this.clientWidth >= 850;
+    for (const [listId, state] of Object.entries(this._collections)) {
+      const side = this._node(`${listId}-detail`);
+      for (const row of state.rows) {
+        const selected = row === state.selected;
+        const target = selected && wide ? side : row.item;
+        if (row.panel.parentNode !== target) {
+          const focused = this.shadowRoot.activeElement;
+          const restoreFocus = focused && row.panel.contains(focused);
+          target.append(row.panel);
+          if (restoreFocus) focused.focus();
+        }
+        row.panel.hidden = !selected;
+        row.button.setAttribute("aria-pressed", String(selected));
+        row.button.setAttribute("aria-expanded", String(selected));
+      }
+      state.placeholder.hidden = !!state.selected;
+      side.hidden = !wide || !state.rows.length;
+    }
+  }
+
+  /** Select or close one timer or rule without discarding its edit inputs. */
+  _selectCollectionItem(listId, row) {
+    const state = this._collections[listId];
+    state.selected = state.selected === row ? null : row;
+    this._placeCollectionDetails();
+  }
+
+  /** Add a compact, keyboard-operable row and its single editable detail panel. */
+  _appendCollectionItem(listId, title, details, status) {
+    if (!this._collections[listId]) this._clearCollection(listId);
+    const state = this._collections[listId];
+    const item = document.createElement("li");
+    item.className = "recording-item";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "recording-row";
+    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-expanded", "false");
+    const icon = document.createElement("span");
+    icon.className = "recording-icon";
+    icon.innerHTML = this._layout.icon(listId === "timers" ? "timers" : "autotimer");
+    icon.setAttribute("aria-hidden", "true");
+    const summary = document.createElement("span");
+    summary.className = "recording-summary";
+    const heading = document.createElement("strong");
+    heading.textContent = title;
+    const metadata = document.createElement("span");
+    metadata.className = "recording-meta";
+    metadata.textContent = details.filter(Boolean).join(" · ");
+    summary.append(heading, metadata);
+    const badge = document.createElement("span");
+    badge.className = "collection-status-badge";
+    badge.textContent = status.label;
+    badge.setAttribute("data-state", status.state);
+    button.append(icon, summary, badge);
+    const panel = document.createElement("div");
+    panel.className = "recording-detail collection-detail";
+    panel.id = `${listId}-item-${state.rows.length}`;
+    panel.hidden = true;
+    button.setAttribute("aria-controls", panel.id);
+    const panelHeading = document.createElement("h3");
+    panelHeading.textContent = this._t(listId === "timers" ? "timerDetails" : "autoDetails");
+    const panelTitle = document.createElement("strong");
+    panelTitle.className = "recording-detail-title";
+    panelTitle.textContent = title;
+    const panelMetadata = document.createElement("p");
+    panelMetadata.className = "notice";
+    panelMetadata.textContent = metadata.textContent;
+    const body = document.createElement("div");
+    body.className = "item-body";
+    panel.append(panelHeading, panelTitle, panelMetadata, body);
+    item._detailsBody = body;
+    item._selectionBody = body;
+    const row = { item, button, panel };
+    state.rows.push(row);
+    button.addEventListener("click", () => this._selectCollectionItem(listId, row));
+    item.append(button, panel);
+    this._node(listId).append(item);
+    this._node(`${listId}-detail`).hidden = this.clientWidth < 850;
+    return item;
+  }
+
   /** Add a single collapsed container for secondary metadata and controls. */
   _itemDetails(item, summaryKey = "detailsActions") {
     if (!item._detailsBody) {
@@ -1320,14 +1561,20 @@ class VuPlusManagerCard extends HTMLElement {
     if (!item._headerActions) {
       item._headerActions = document.createElement("div");
       item._headerActions.className = "item-header-actions";
-      item.className += " has-header-actions";
-      item.append(item._headerActions);
+      if (item._selectionBody) item._selectionBody.append(item._headerActions);
+      else {
+        item.className += " has-header-actions";
+        item.append(item._headerActions);
+      }
     }
     return item._headerActions;
   }
 
   /** Render aligned metadata and an optional state badge using text-only receiver data. */
   _appendItem(listId, title, details, status, headerStatus = false) {
+    if (listId === "timers" || listId === "auto-rules") {
+      return this._appendCollectionItem(listId, title, details, status);
+    }
     const item = document.createElement("li");
     item.className = "item-row";
     const heading = document.createElement("strong");

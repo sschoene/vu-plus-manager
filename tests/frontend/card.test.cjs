@@ -27,12 +27,25 @@ class Element {
 
   /** Replace the element's children. */
   replaceChildren(...children) {
-    this.children = children;
+    for (const child of this.children) child.parentNode = null;
+    this.children = [];
+    this.append(...children);
   }
 
   /** Append child nodes. */
   append(...children) {
-    this.children.push(...children);
+    for (const child of children) {
+      if (child.parentNode) {
+        const index = child.parentNode.children.indexOf(child);
+        if (index !== -1) child.parentNode.children.splice(index, 1);
+      }
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+
+  contains(child) {
+    return this === child || this.children.some((node) => node.contains(child));
   }
 
   /** Store accessibility attributes used by dynamically rendered controls. */
@@ -1257,11 +1270,9 @@ test("recording actions confirm destructive scope and never send receiver paths"
   await new Promise((resolve) => setImmediate(resolve));
   nodes.get("recording-folder").value = "opaque-folder";
   await card._loadRecordings(0);
-  const row = nodes.get("recordings").children[0];
-  const header = row.children.find((child) => child.className === "item-header-actions");
-  assert.ok(header);
-  const button = header.children[0];
-  assert.equal(row._detailsBody, undefined);
+  const row = descendants(nodes.get("recordings"), (child) => child.className === "recording-row")[0];
+  row.listeners.click();
+  const button = descendants(nodes.get("recording-detail"), (child) => child.className === "danger")[0];
   assert.equal(visibleText(button), "Stop and delete");
   assertDeleteIcon(button);
   await button.listeners.click();
@@ -1280,6 +1291,47 @@ test("recording actions confirm destructive scope and never send receiver paths"
   assert.match(confirmations.at(-1), /Stop the running recording.*one-time timer.*permanent/);
   assert.equal(nodes.get("recordings").children.length, 0);
   assert.match(nodes.get("recording-action-message").textContent, /deleted.*verified/);
+});
+
+test("recording rows group by local date and show one selected detail panel", async () => {
+  const { card, nodes } = loadCard();
+  const recordings = [
+    { title: "First", service: "One", recording_time: Date.parse("2026-01-02T00:20:00Z") / 1000,
+      length: "169:59", description: "First line\nMore details", action: "delete", action_token: "opaque" },
+    { title: "Second", service: "One", recording_time: Date.parse("2026-01-01T23:30:00Z") / 1000 },
+    { title: "Unknown", service: null, recording_time: null },
+  ];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = { language: "en", config: { time_zone: "Europe/Berlin" }, async callWS(message) {
+    if (message.type.endsWith("/status")) return { stale: false };
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+    if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+    if (message.type.endsWith("/recordings/list")) return { recordings, total: recordings.length };
+    return { folders: [], rules: [] };
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const list = nodes.get("recordings");
+  const groups = descendants(list, (item) => item.className === "recording-day");
+  assert.equal(groups.length, 2);
+  assert.match(groups[0].textContent, /January 2, 2026/);
+  const rows = descendants(list, (item) => item.className === "recording-row");
+  assert.equal(descendants(rows[0], (item) => item.className === "recording-preview")[0].textContent, "First line");
+  assert.match(descendants(rows[0], (item) => item.className === "recording-meta")[0].textContent, /2:49:59/);
+  assert.match(nodes.get("recording-detail").children[0].textContent, /Select a recording/);
+  rows[0].listeners.click();
+  assert.equal(rows[0]["aria-pressed"], "true");
+  assert.equal(nodes.get("recording-detail").hidden, false);
+  assert.equal(descendants(nodes.get("recording-detail"), (item) => item.className === "recording-description")[0].textContent, "First line\nMore details");
+  assert.equal(descendants(list, (item) => item.className === "recording-detail recording-inline-detail")[0].hidden, false);
+  rows[1].listeners.click();
+  assert.equal(rows[0]["aria-pressed"], "false");
+  assert.equal(rows[1]["aria-pressed"], "true");
+  assert.equal(descendants(nodes.get("recording-detail"), (item) => item.className === "danger").length, 0);
+  rows[1].listeners.click();
+  assert.match(nodes.get("recording-detail").children[0].textContent, /Select a recording/);
+  nodes.get("recording-sort").value = "title";
+  await card._loadRecordings(0);
+  assert.equal(descendants(list, (item) => item.className === "recording-day").length, 0);
 });
 
 test("recording partial failure stays visible after refresh and stale data has no actions", async () => {
@@ -1303,10 +1355,11 @@ test("recording partial failure stays visible after refresh and stale data has n
   assert.match(nodes.get("recording-action-message").textContent, /stopped, but deletion failed.*reload/);
   stale = true;
   await card._loadRecordings(0);
-  assert.equal(descendants(nodes.get("recordings"), (node) => node.type === "button").length, 0);
+  descendants(nodes.get("recordings"), (node) => node.className === "recording-row")[0].listeners.click();
+  assert.equal(descendants(nodes.get("recording-detail"), (node) => node.className === "danger").length, 0);
 });
 
-test("finished recording deletion stays in the header and retains its distinct confirmation", async () => {
+test("finished recording deletion is in the details and retains its distinct confirmation", async () => {
   let approved = false;
   let stale = false;
   let token = "recording-token";
@@ -1329,13 +1382,13 @@ test("finished recording deletion stays in the header and retains its distinct c
     },
   };
   await new Promise((resolve) => setImmediate(resolve));
-  const row = nodes.get("recordings").children[0];
-  const header = row.children.find((child) => child.className === "item-header-actions");
-  const button = header.children[0];
+  const row = descendants(nodes.get("recordings"), (child) => child.className === "recording-row")[0];
+  row.listeners.click();
+  const detail = nodes.get("recording-detail");
+  const button = descendants(detail, (child) => child.className === "danger")[0];
   assert.equal(visibleText(button), "Delete recording");
   assertDeleteIcon(button);
-  assert.equal(row._detailsBody.children[0].textContent, "Description");
-  assert.equal(descendants(row._detailsBody, (child) => child.type === "button").length, 0);
+  assert.equal(descendants(detail, (child) => child.className === "recording-description")[0].textContent, "Description");
   await button.listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/recordings/manage")).length, 0);
   assert.match(confirmations[0], /Delete recording.*Test.*Station.*companion files.*permanent/);
@@ -1347,11 +1400,13 @@ test("finished recording deletion stays in the header and retains its distinct c
   assert.equal(request.confirm, true);
   stale = true;
   await card._loadRecordings(0);
-  assert.equal(descendants(nodes.get("recordings"), (child) => child.type === "button").length, 0);
+  descendants(nodes.get("recordings"), (child) => child.className === "recording-row")[0].listeners.click();
+  assert.equal(descendants(nodes.get("recording-detail"), (child) => child.className === "danger").length, 0);
   stale = false;
   token = null;
   await card._loadRecordings(0);
-  assert.equal(descendants(nodes.get("recordings"), (child) => child.type === "button").length, 0);
+  descendants(nodes.get("recordings"), (child) => child.className === "recording-row")[0].listeners.click();
+  assert.equal(descendants(nodes.get("recording-detail"), (child) => child.className === "danger").length, 0);
 });
 
 test("card displays receiver data as text and flags stale results", async () => {
@@ -1376,7 +1431,7 @@ test("card displays receiver data as text and flags stale results", async () => 
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(nodes.get("status").textContent, /stale/);
   assert.match(nodes.get("recordings-message").textContent, /stale/);
-  assert.equal(nodes.get("recordings").children[0].children[0].textContent, "<img src=x>");
+  assert.equal(descendants(nodes.get("recordings"), (child) => child.tagName === "strong")[0].textContent, "<img src=x>");
   assert.equal(nodes.get("next").disabled, true);
 });
 
@@ -1584,8 +1639,8 @@ test("card displays paginated timer data and its freshness", async () => {
   };
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(nodes.get("timers-message").textContent, /stale/);
-  assert.equal(nodes.get("timers").children[0].children[0].textContent, "<b>Test</b>");
-  const badge = descendants(nodes.get("timers"), (node) => node.className === "status-badge")[0];
+  assert.equal(nodes.get("timers").children[0].children[0].children[1].children[0].textContent, "<b>Test</b>");
+  const badge = descendants(nodes.get("timers"), (node) => node.className === "collection-status-badge")[0];
   assert.equal(badge.textContent, "Timer disabled");
   assert.equal(badge["data-state"], "unknown");
   assert.equal(nodes.get("timers-next").disabled, false);
@@ -1624,8 +1679,8 @@ for (const [language, labels] of [
   };
   await new Promise((resolve) => setImmediate(resolve));
   for (const [index, item] of nodes.get("timers").children.entries()) {
-    assert.equal(descendants(item, (node) => node.textContent === labels[Math.min(index, 5)]).length, 1);
-    assert.equal(descendants(item, (child) => child.type === "button").length, 0);
+    assert.match(item.children[0].children[1].children[1].textContent, new RegExp(labels[Math.min(index, 5)]));
+    assert.equal(descendants(item._detailsBody, (child) => child.type === "button").length, 0);
   }
 });
 
@@ -1649,10 +1704,11 @@ test("timer badges distinguish enabled, disabled and unknown states without hidi
   const rows = nodes.get("timers").children;
   for (const [index, state] of ["active", "disabled", "unknown"].entries()) {
     const row = rows[index];
-    assert.equal(row.children[0].textContent, "<Timer>");
-    assert.equal(descendants(row, (node) => node.className === "status-badge")[0]["data-state"], state);
-    assert.equal(descendants(row, (node) => node.textContent === "Station").length, 1);
-    assert.equal(descendants(row, (node) => node.textContent === "Repeats on: Monday").length, 1);
+    assert.equal(row.children[0].children[1].children[0].textContent, "<Timer>");
+    assert.equal(descendants(row, (node) => node.className === "collection-status-badge")[0]["data-state"], state);
+    const metadata = row.children[0].children[1].children[1].textContent;
+    assert.match(metadata, /Station/);
+    assert.match(metadata, /Repeats on: Monday/);
   }
 });
 
@@ -1862,12 +1918,12 @@ test("card offers confirmed actions only for manageable fresh timers", async () 
   };
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes.get("manual-form").hidden, false);
-  const actions = descendants(nodes.get("timers"), (child) => child.type === "button");
-  assert.deepEqual(actions.map(visibleText).sort(), ["Delete", "Enable"]);
   const row = nodes.get("timers").children[0];
-  const header = row.children.find((child) => child.className === "item-header-actions");
-  assert.deepEqual(header.children.map(visibleText), ["Timer disabled", "Delete"]);
-  assertDeleteIcon(header.children[1]);
+  const actions = descendants(row._detailsBody, (child) => child.type === "button");
+  assert.deepEqual(actions.map(visibleText).sort(), ["Delete", "Enable"]);
+  const header = row._headerActions;
+  assert.deepEqual(header.children.map(visibleText), ["Delete"]);
+  assertDeleteIcon(header.children[0]);
   assert.equal(row._detailsBody.children[0].textContent, "Enable");
   await actions.find((button) => button.textContent === "Enable").listeners.click();
   const request = calls.find((call) => call.type.endsWith("/timer/manage"));
@@ -1878,7 +1934,7 @@ test("card offers confirmed actions only for manageable fresh timers", async () 
   stale = true;
   await card._loadTimers(0);
   assert.equal(nodes.get("manual-form").hidden, true);
-  assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
+  assert.equal(descendants(nodes.get("timers").children[0]._detailsBody, (child) => child.type === "button").length, 0);
 });
 
 test("card explains why a recurring timer cannot be toggled", async () => {
@@ -1901,8 +1957,8 @@ test("card explains why a recurring timer cannot be toggled", async () => {
     },
   };
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
   const row = nodes.get("timers").children[0];
+  assert.equal(descendants(row._detailsBody, (child) => child.type === "button").length, 0);
   assert.equal(row._detailsBody.children[0].textContent,
     "Recurring timers cannot be enabled or disabled here.");
 });
@@ -1958,7 +2014,7 @@ test("card explains an ambiguous or unresolved timer edit", async () => {
     "This timer is ambiguous or has an unresolved edit result. Check the receiver.");
 });
 
-test("card offers guarded header deletion for an eligible EPG timer", async () => {
+test("card offers guarded detail deletion for an eligible EPG timer", async () => {
   let approved = false;
   const confirmations = [];
   const { card, nodes } = loadCard({ confirm(text) { confirmations.push(text); return approved; } });
@@ -1981,19 +2037,17 @@ test("card offers guarded header deletion for an eligible EPG timer", async () =
     },
   };
   await new Promise((resolve) => setImmediate(resolve));
-  const actions = descendants(nodes.get("timers"), (child) => child.type === "button");
-  assert.deepEqual(actions.map(visibleText), ["Delete"]);
   const row = nodes.get("timers").children[0];
-  const header = row.children.find((child) => child.className === "item-header-actions");
-  assert.deepEqual(header.children.map(visibleText), ["Timer enabled", "Delete"]);
-  assertDeleteIcon(header.children[1]);
-  assert.equal(row._detailsBody, undefined);
+  const actions = descendants(row._detailsBody, (child) => child.type === "button");
+  assert.deepEqual(actions.map(visibleText), ["Delete"]);
+  const header = row._headerActions;
+  assertDeleteIcon(header.children[0]);
   await actions[0].listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/timer/manage")).length, 0);
   assert.match(confirmations[0], /Delete.*Test/);
   card._timerBusy = true;
   await card._loadTimers(0);
-  const busyButton = descendants(nodes.get("timers"), (child) => child.type === "button")[0];
+  const busyButton = descendants(nodes.get("timers").children[0]._detailsBody, (child) => child.type === "button")[0];
   assert.equal(busyButton.disabled, true);
   approved = true;
   await busyButton.listeners.click();
@@ -2006,11 +2060,11 @@ test("card offers guarded header deletion for an eligible EPG timer", async () =
   assert.equal(request.confirm, true);
   stale = true;
   await card._loadTimers(0);
-  assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
+  assert.equal(descendants(nodes.get("timers").children[0]._detailsBody, (child) => child.type === "button").length, 0);
   stale = false;
   token = null;
   await card._loadTimers(0);
-  assert.equal(descendants(nodes.get("timers"), (child) => child.type === "button").length, 0);
+  assert.equal(descendants(nodes.get("timers").children[0]._detailsBody, (child) => child.type === "button").length, 0);
 });
 
 test("card offers rename only for fresh eligible timers and requires confirmation", async () => {
@@ -2302,6 +2356,7 @@ test("recording filters open and close without changing results or selections", 
   card.setConfig({ entry_id: "entry" });
   assert.match(card.shadowRoot.innerHTML, /<button type="button" id="recording-filters-toggle"[^>]*aria-controls="recordings-form"/);
   assert.match(card.shadowRoot.innerHTML, /<form id="recordings-form" hidden>/);
+  assert.doesNotMatch(card.shadowRoot.innerHTML, /id="recording-service"/);
   const button = nodes.get("recording-filters-toggle");
   const form = nodes.get("recordings-form");
   assert.equal(form.hidden, true);
@@ -2329,7 +2384,6 @@ test("recording filters open and close without changing results or selections", 
   assert.equal(button["aria-expanded"], "true");
   nodes.get("recording-folder").value = "opaque";
   nodes.get("recording-query").value = "Series";
-  nodes.get("recording-service").value = "Station";
   nodes.get("recording-sort").value = "title";
   const results = nodes.get("recordings").children;
   const callCount = calls.length;
@@ -2341,8 +2395,8 @@ test("recording filters open and close without changing results or selections", 
   button.listeners.click();
   assert.equal(form.hidden, false);
   assert.deepEqual(
-    ["recording-folder", "recording-query", "recording-service", "recording-sort"].map((id) => nodes.get(id).value),
-    ["opaque", "Series", "Station", "title"],
+    ["recording-folder", "recording-query", "recording-sort"].map((id) => nodes.get(id).value),
+    ["opaque", "Series", "title"],
   );
   card.hass = { ...card._hass, language: "de" };
   assert.equal(nodes.get("recordings-form").hidden, false);
@@ -2370,23 +2424,39 @@ test("recording controls send opaque folders, filters, sorting and pagination", 
     },
   };
   await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("recording-filters-active").hidden, true);
   assert.equal(nodes.get("recording-folder").children[1].textContent, "<Archive>");
   nodes.get("recording-folder").value = "opaque";
   await nodes.get("recording-folder").listeners.change();
   await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nodes.get("recording-filters-active").hidden, false);
   nodes.get("recording-query").value = " Series ";
-  nodes.get("recording-service").value = "Station";
   nodes.get("recording-sort").value = "title";
   await card._loadRecordings(50);
   const request = calls.filter((call) => call.type.endsWith("/recordings/list")).at(-1);
   assert.equal(request.folder_id, "opaque");
   assert.equal(request.query, "Series");
-  assert.equal(request.service, "Station");
+  assert.equal("service" in request, false);
   assert.equal(request.sort, "title");
   assert.equal(request.offset, 50);
+  assert.equal(nodes.get("recording-filters-active").hidden, false);
+  assert.equal(nodes.get("recording-filters-toggle")["aria-label"], "Filters or sorting active");
   await nodes.get("recording-sort").listeners.change();
   assert.equal(calls.filter((call) => call.type.endsWith("/recordings/list")).at(-1).offset, 0);
   assert.equal(calls.some((call) => "dirname" in call), false);
+  nodes.get("recording-folder").value = "";
+  nodes.get("recording-query").value = "";
+  nodes.get("recording-sort").value = "date_desc";
+  await card._loadRecordings(0);
+  assert.equal(nodes.get("recording-filters-active").hidden, true);
+  assert.equal(nodes.get("recording-filters-toggle")["aria-label"], "Filters");
+  nodes.get("recording-query").value = "Series";
+  await card._loadRecordings(0);
+  assert.equal(nodes.get("recording-filters-active").hidden, false);
+  nodes.get("recording-query").value = "";
+  nodes.get("recording-sort").value = "date_asc";
+  await card._loadRecordings(0);
+  assert.equal(nodes.get("recording-filters-active").hidden, false);
 });
 
 test("recording folder failures stay visible without switching to the default snapshot", async () => {
@@ -2457,13 +2527,14 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(nodes.get("auto-create").hidden, false);
   const active = nodes.get("auto-rules").children[0];
-  assert.equal(active.children[0].textContent, "<Active>");
-  assert.match(active.children[1].textContent, /automatic recordings/);
+  assert.equal(active.children[0].children[1].children[0].textContent, "<Active>");
+  assert.match(active.children[0].children[2].textContent, /automatic recordings/);
+  assert.match(active.children[0].children[1].children[1].textContent, /<script>/);
   assert.match(active._detailsBody.children[0].textContent, /Time range unknown/);
   assert.match(active._detailsBody.children[0].textContent, /Unknown or unresolved/);
   assert.match(active._detailsBody.children[0].textContent, /Name lookup unavailable/);
   assert.match(active._detailsBody.children[0].textContent, /Filter reference missing/);
-  assert.equal(active.children.length, 3);
+  assert.equal(active.children.length, 2);
   const disabled = nodes.get("auto-rules").children[1];
   assert.match(disabled._detailsBody.children[0].textContent, /Any time/);
   assert.match(disabled._detailsBody.children[0].textContent, /No channel or bouquet filters/);
@@ -2481,6 +2552,80 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   assert.equal(request.token, "rule-token");
   assert.equal(request.confirm, true);
   assert.equal("enabled" in request, false);
+});
+
+test("timer and AutoTimer selections preserve drafts across rows, tabs and card widths", async () => {
+  let resize;
+  let observed;
+  const browser = {
+    confirm() { return false; },
+    ResizeObserver: class {
+      constructor(callback) { resize = callback; }
+      observe(node) { observed = node; }
+      disconnect() {}
+    },
+  };
+  const { card, nodes } = loadCard(browser);
+  card.clientWidth = 1000;
+  card._connectCollectionResize();
+  assert.equal(observed, card);
+  card.setConfig({ entry_id: "entry" });
+  card.hass = {
+    config: { time_zone: "UTC" },
+    async callWS(message) {
+      if (message.type.endsWith("/status")) return { stale: false };
+      if (message.type.endsWith("/timers/list")) return {
+        stale: false, edit_available: true, total: 2,
+        timers: ["First", "Second"].map((title) => ({
+          title, service: "Station", begin: 100, end: 200, enabled: true, repeat: 0, edit_token: title,
+        })),
+      };
+      if (message.type.endsWith("/recordings/list")) return { total: 0, recordings: [] };
+      if (message.type.endsWith("/autotimer/list")) return {
+        rules: ["One", "Two"].map((name) => ({
+          id: name, name, match: "Series", enabled: false, token: name, edit_available: true,
+          criteria: {}, filters: [], time_range: { status: "none" }, channel_filters: [],
+        })),
+      };
+      return { bouquets: [], folders: [] };
+    },
+  };
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const listId of ["timers", "auto-rules"]) {
+    const [first, second] = nodes.get(listId).children;
+    const selectFirst = first.children[0];
+    const panel = first.children[1];
+    const input = descendants(first._detailsBody, (node) => node.tagName === "input")[0];
+    assert.equal(nodes.get(`${listId}-detail`).hidden, false);
+    selectFirst.listeners.click();
+    assert.equal(selectFirst["aria-expanded"], "true");
+    assert.equal(panel.parentNode, nodes.get(`${listId}-detail`));
+    input.value = `Draft ${listId}`;
+    card.shadowRoot.activeElement = input;
+    card.clientWidth = 400;
+    resize();
+    assert.equal(panel.parentNode, first);
+    assert.equal(input.value, `Draft ${listId}`);
+    assert.equal(input.focused, true);
+    assert.equal(nodes.get(`${listId}-detail`).hidden, true);
+    second.children[0].listeners.click();
+    assert.equal(panel.hidden, true);
+    selectFirst.listeners.click();
+    assert.equal(panel.hidden, false);
+    assert.equal(input.value, `Draft ${listId}`);
+    card._layout.select("epg");
+    card._layout.select(listId === "timers" ? "timers" : "autotimer");
+    assert.equal(input.value, `Draft ${listId}`);
+    card.clientWidth = 1000;
+    resize();
+    assert.equal(panel.parentNode, nodes.get(`${listId}-detail`));
+    assert.equal(input.value, `Draft ${listId}`);
+    selectFirst.listeners.click();
+    assert.equal(panel.hidden, true);
+    assert.equal(selectFirst["aria-expanded"], "false");
+  }
+  await card._loadTimers(0);
+  assert.equal(nodes.get("timers-detail").children.length, 1);
 });
 
 test("AutoTimer uncertainty hides write controls rather than showing success", async () => {

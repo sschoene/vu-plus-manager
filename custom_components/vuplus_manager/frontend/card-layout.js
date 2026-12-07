@@ -32,7 +32,7 @@ export class CardLayout {
       .section-heading { margin-bottom: 16px; flex-wrap: wrap; }
       form, .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; min-width: 0; }
       .filters { margin-top: 12px; }
-      #recordings-form, #browse-form { padding: 16px; border: 1px solid var(--manager-border); border-radius: 12px; }
+      #browse-form { padding: 16px; border: 1px solid var(--manager-border); border-radius: 12px; }
       label { display: flex; flex-direction: column; gap: 7px; color: var(--manager-muted); font-size: .85rem; min-width: 0; flex: 1 1 150px; }
       input, select, button { font: inherit; border: 1px solid var(--manager-border); border-radius: 9px; }
       input, select { background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121); flex: 1 1 150px; min-width: 0; max-width: 100%; padding: 10px 12px; min-height: 44px; font-size: .95rem; }
@@ -72,6 +72,44 @@ export class CardLayout {
       .item-row > details > summary { color: var(--manager-muted); font-size: .85rem; }
       .item-body { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 12px; border: 1px solid var(--manager-border); border-radius: 10px; min-width: 0; }
       .item-body p, .item-body .notice { flex: 1 0 100%; margin: 0 0 8px; white-space: pre-wrap; }
+      .recording-heading { justify-content: flex-start; align-items: center; margin-bottom: 0; }
+      .recording-heading p { margin: 0; font-size: .85rem; }
+      #recording-filters-toggle { margin-left: auto; }
+      .recording-filter-indicator { color: var(--primary-color, #03a9f4); font-size: .7rem; }
+      #recordings-form { align-items: center; gap: 10px; margin-top: 12px; }
+      #recordings-form > select { flex: 0 1 auto; }
+      .recording-search { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; padding-left: 12px; border: 1px solid var(--manager-border); border-radius: 9px; color: var(--manager-muted); background: var(--card-background-color, #fff); }
+      .recording-search input { width: 100%; border: 0; background: transparent; }
+      .recordings-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 20px; align-items: start; }
+      .recording-day { color: var(--manager-muted); font-size: .8rem; font-weight: 600; padding: 14px 6px 6px; }
+      .recording-item { border-bottom: 1px solid var(--manager-border); }
+      button.recording-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; border: 1px solid transparent; }
+      button.recording-row[aria-pressed="true"] { background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--card-background-color, #fff)); border-color: var(--primary-color, #03a9f4); }
+      .recording-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 9px; background: var(--secondary-background-color, #f3f5f7); color: var(--manager-muted); }
+      .recording-summary { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+      .recording-summary strong { overflow-wrap: anywhere; }
+      .recording-meta, .recording-preview { color: var(--manager-muted); font-size: .85rem; }
+      .recording-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .recording-arrow { color: var(--manager-muted); font-size: 1.4rem; }
+      .recording-detail { min-width: 0; padding: 18px; border: 1px solid var(--manager-border); border-radius: 12px; background: var(--secondary-background-color, #f3f5f7); overflow-wrap: anywhere; }
+      .recording-detail h3 { color: var(--manager-muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+      .recording-detail-title { display: block; margin-bottom: 16px; font-size: 1.05rem; }
+      .recording-fact { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0; font-size: .9rem; }
+      .recording-fact span:first-child { color: var(--manager-muted); }
+      .recording-fact span:last-child { text-align: right; }
+      .recording-description { white-space: pre-wrap; border-top: 1px solid var(--manager-border); padding-top: 14px; }
+      .recording-detail button.danger { width: 100%; }
+      .recording-delete-hint { font-size: .8rem; margin-bottom: 0; }
+      .recording-inline-detail { margin: 0 0 10px; }
+      #recording-detail { display: none; }
+      .collection-detail { margin: 0 0 10px; }
+      .collection-detail .item-body { border: 0; padding: 0; }
+      .collection-detail .item-body > label, .collection-detail .item-body > input { flex: 1 0 100%; }
+      .collection-detail .item-header-actions { display: flex; flex: 1 0 100%; order: 10; }
+      .collection-side { display: none; min-width: 0; }
+      .collection-status-badge { border: 1px solid currentColor; border-radius: 20px; padding: 3px 8px; color: var(--manager-muted); font-size: .8rem; }
+      .collection-status-badge[data-state="active"] { color: var(--success-color, #2e7d32); }
+      .collection-status-badge[data-state="unknown"] { color: var(--warning-color, #b26a00); }
       .timeline-scroll { overflow-x: auto; max-width: 100%; min-width: 0; border-top: 1px solid var(--manager-border); }
       .program-legend { margin: 12px 0; font-size: .8rem; }
       .timeline-scroll:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: -2px; }
@@ -124,6 +162,13 @@ export class CardLayout {
       #status[data-loading="false"][data-stale="true"]::before { background: currentColor; }
       @container (min-width: 560px) {
         .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      }
+      @container (min-width: 850px) {
+        .recordings-layout { grid-template-columns: minmax(0, 1fr) minmax(270px, 330px); }
+        #recording-detail { display: block; }
+        .recording-inline-detail { display: none; }
+        .collection-side { display: block; }
+        .collection-side .collection-detail { margin: 0; }
       }
       @container (max-width: 420px) {
         .content { padding: 16px; }
