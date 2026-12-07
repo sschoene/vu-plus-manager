@@ -1541,12 +1541,16 @@ class VuPlusManagerCard extends HTMLElement {
     const panelTitle = document.createElement("strong");
     panelTitle.className = "recording-detail-title";
     panelTitle.textContent = title;
-    const panelMetadata = document.createElement("p");
-    panelMetadata.className = "notice";
-    panelMetadata.textContent = metadata.textContent;
     const body = document.createElement("div");
     body.className = "item-body";
-    panel.append(panelHeading, panelTitle, panelMetadata, body);
+    panel.append(panelHeading, panelTitle);
+    if (listId === "timers") {
+      const panelMetadata = document.createElement("p");
+      panelMetadata.className = "notice";
+      panelMetadata.textContent = metadata.textContent;
+      panel.append(panelMetadata);
+    }
+    panel.append(body);
     item._detailsBody = body;
     item._selectionBody = body;
     const row = { item, button, panel };

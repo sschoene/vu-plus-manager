@@ -260,7 +260,9 @@ not survive a reload or restart.
 ### AutoTimer rules
 
 The card discovers AutoTimer on demand and displays names, match text,
-selected criteria, channel/bouquet counts and enabled state. An enabled rule
+selected criteria, channel/bouquet counts and enabled state. The rule name
+identifies the rule in the list; its match text determines what AutoTimer
+searches for in the EPG. These fields can differ. An enabled rule
 can create future recording timers automatically through the receiver plugin.
 The integration does not run scans or provide an independent duplicate or
 conflict guarantee; those behaviors belong to the plugin and its settings.

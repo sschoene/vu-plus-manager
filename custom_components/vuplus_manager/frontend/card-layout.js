@@ -105,6 +105,7 @@ export class CardLayout {
       .collection-detail { margin: 0 0 10px; }
       .collection-detail .item-body { border: 0; padding: 0; }
       .collection-detail .item-body > label, .collection-detail .item-body > input { flex: 1 0 100%; }
+      .auto-field-hint { font-size: .78rem; line-height: 1.4; }
       .collection-detail .item-header-actions { display: flex; flex: 1 0 100%; order: 10; }
       .collection-side { display: none; min-width: 0; }
       .collection-status-badge { border: 1px solid currentColor; border-radius: 20px; padding: 3px 8px; color: var(--manager-muted); font-size: .8rem; }

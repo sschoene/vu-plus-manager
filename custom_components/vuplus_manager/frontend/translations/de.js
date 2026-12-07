@@ -115,6 +115,8 @@ export const de = {
   autoHelp: "Aktivierte Regeln können automatisch Aufnahmen erzeugen. Änderungen können verborgene VPS-Einstellungen beliebiger Regeln verlieren; der Admin muss dieses Risiko akzeptieren. Nur sichtbare Einstellungen lassen sich prüfen. Automatische Suchläufe werden hier nicht ausgelöst.",
   autoName: "Regelname (ASCII)",
   autoMatch: "Suchtext (ASCII)",
+  autoNameHint: "Unter diesem Namen wird die Regel angezeigt.",
+  autoMatchHint: "Nach diesem Text sucht AutoTimer im EPG; weitere Kriterien grenzen die Suche ein.",
   autoCreate: "Regel erstellen",
   autoCreateActive: "Aktiviert erstellen (kann Aufnahmen erzeugen)",
   autoUnsupported: "Dieses AutoTimer-API- oder Konfigurationsprofil wird für Änderungen nicht unterstützt.",

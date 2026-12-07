@@ -18,8 +18,8 @@ export class AutoTimerPanel {
       <p class="notice" role="status" id="auto-action-message"></p>
       <details id="auto-create-section" hidden><summary>${t("ruleCreate")}</summary>
       <form id="auto-create" hidden>
-        <input id="auto-name" aria-label="${t("autoName")}" placeholder="${t("autoName")}" maxlength="200" required>
-        <input id="auto-match" aria-label="${t("autoMatch")}" placeholder="${t("autoMatch")}" maxlength="200" required>
+        <label>${t("autoName")}<input id="auto-name" aria-label="${t("autoName")}" aria-describedby="auto-name-hint" maxlength="200" required><span id="auto-name-hint" class="auto-field-hint">${t("autoNameHint")}</span></label>
+        <label>${t("autoMatch")}<input id="auto-match" aria-label="${t("autoMatch")}" aria-describedby="auto-match-hint" maxlength="200" required><span id="auto-match-hint" class="auto-field-hint">${t("autoMatchHint")}</span></label>
         <label id="auto-active-option" hidden><input id="auto-active" type="checkbox">${t("autoCreateActive")}</label>
         <button type="submit">${t("autoCreate")}</button>
       </form></details>
@@ -118,18 +118,34 @@ export class AutoTimerPanel {
     body.append(criteria);
     if (rule.token && !this.busy) {
       if (rule.edit_available) {
+        const nameLabel = document.createElement("label");
+        nameLabel.textContent = card._t("autoName");
         const name = document.createElement("input");
         name.value = rule.name;
         name.maxLength = 200;
         name.setAttribute("aria-label", card._t("autoName"));
+        name.setAttribute("aria-describedby", `auto-rule-name-hint-${rule.id}`);
+        const nameHint = document.createElement("span");
+        nameHint.className = "auto-field-hint";
+        nameHint.id = `auto-rule-name-hint-${rule.id}`;
+        nameHint.textContent = card._t("autoNameHint");
+        nameLabel.append(name, nameHint);
+        const matchLabel = document.createElement("label");
+        matchLabel.textContent = card._t("autoMatch");
         const match = document.createElement("input");
         match.value = rule.match;
         match.maxLength = 200;
         match.setAttribute("aria-label", card._t("autoMatch"));
+        match.setAttribute("aria-describedby", `auto-rule-match-hint-${rule.id}`);
+        const matchHint = document.createElement("span");
+        matchHint.className = "auto-field-hint";
+        matchHint.id = `auto-rule-match-hint-${rule.id}`;
+        matchHint.textContent = card._t("autoMatchHint");
+        matchLabel.append(match, matchHint);
         const save = document.createElement("button");
         save.textContent = card._t("autoSave");
         save.addEventListener("click", () => this.manage({ action: "edit", token: rule.token, name: name.value.trim(), match: match.value.trim() }));
-        body.append(name, match, save);
+        body.append(nameLabel, matchLabel, save);
       }
       if (rule.toggle_available) {
         const toggle = document.createElement("button");

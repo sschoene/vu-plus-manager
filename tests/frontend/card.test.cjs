@@ -2556,7 +2556,16 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   assert.equal(disabled._detailsBody.children.length, 5);
   assert.equal(visibleText(disabled._detailsBody.children[4]), "Delete");
   assertDeleteIcon(disabled._detailsBody.children[4]);
-  disabled._detailsBody.children[1].value = "Renamed";
+  const nameLabel = disabled._detailsBody.children[1];
+  const matchLabel = disabled._detailsBody.children[2];
+  assert.equal(nameLabel.textContent, "Rule name (ASCII)");
+  assert.equal(matchLabel.textContent, "Match text (ASCII)");
+  assert.equal(nameLabel.children[0]["aria-describedby"], nameLabel.children[1].id);
+  assert.equal(matchLabel.children[0]["aria-describedby"], matchLabel.children[1].id);
+  assert.match(nameLabel.children[1].textContent, /name.*display the rule/i);
+  assert.match(matchLabel.children[1].textContent, /searches the EPG/i);
+  nameLabel.children[0].value = "Renamed";
+  matchLabel.children[0].value = "New search";
   await disabled._detailsBody.children[3].listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/autotimer/manage")).length, 0);
   confirmed = true;
@@ -2564,6 +2573,7 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   const request = calls.find((call) => call.type.endsWith("/autotimer/manage"));
   assert.equal(request.action, "edit");
   assert.equal(request.name, "Renamed");
+  assert.equal(request.match, "New search");
   assert.equal(request.token, "rule-token");
   assert.equal(request.confirm, true);
   assert.equal("enabled" in request, false);

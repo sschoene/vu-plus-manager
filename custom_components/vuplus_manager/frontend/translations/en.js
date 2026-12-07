@@ -115,6 +115,8 @@ export const english = {
   autoHelp: "Enabled rules may automatically create recordings. Changes can lose hidden VPS settings in any rule; the administrator must accept this risk. Only visible settings can be verified. Automatic scanning is not triggered here.",
   autoName: "Rule name (ASCII)",
   autoMatch: "Match text (ASCII)",
+  autoNameHint: "The name used to display the rule.",
+  autoMatchHint: "AutoTimer searches the EPG for this text; other criteria narrow the search.",
   autoCreate: "Create rule",
   autoCreateActive: "Create enabled (may generate recordings)",
   autoUnsupported: "This AutoTimer API or configuration profile is not supported for changes.",
