@@ -242,6 +242,8 @@ class VuPlusSearchCard extends HTMLElement {
     this._sequence += 1;
     this._loaded = false;
     this._loading = false;
+    this._backgroundLoading = false;
+    this._error = "";
     this._notice = "";
     this._events = [];
     this._render();
@@ -256,14 +258,22 @@ class VuPlusSearchCard extends HTMLElement {
   }
 
   connectedCallback() {
+    if (this._refreshTimer == null) {
+      this._refreshTimer = window.setInterval(() => this._load(true, true), 300000);
+    }
     this._loadIfReady();
   }
 
   disconnectedCallback() {
+    if (this._refreshTimer != null) {
+      window.clearInterval(this._refreshTimer);
+      this._refreshTimer = null;
+    }
     this._descriptionObserver?.disconnect();
     this._sequence += 1;
     this._loaded = false;
     this._loading = false;
+    this._backgroundLoading = false;
   }
 
   _valid() {
@@ -280,13 +290,17 @@ class VuPlusSearchCard extends HTMLElement {
     if (this._hass && this._valid() && !this._loaded && !this._loading) this._load(false);
   }
 
-  async _load(refresh) {
-    if (!this._hass || !this._valid() || this._loading) return;
+  async _load(refresh, background = false) {
+    if (!this._hass || !this._valid() || this._loading || (background && this._busy)) return;
     const sequence = ++this._sequence;
     const config = { ...this._config };
     this._loading = true;
-    this._error = "";
-    this._render();
+    this._backgroundLoading = background;
+    if (background) this._syncControls();
+    else {
+      this._error = "";
+      this._render();
+    }
     try {
       if (refresh) {
         const result = await this._hass.callWS({ type: "vuplus_manager/refresh", entry_id: config.entry_id });
@@ -328,17 +342,23 @@ class VuPlusSearchCard extends HTMLElement {
       }).sort((a, b) => a.begin_timestamp - b.begin_timestamp || a.title.localeCompare(b.title));
       this._serviceNames = serviceNames;
       this._stale = result.timers_stale;
+      this._error = "";
       this._loaded = true;
     } catch (error) {
       if (sequence !== this._sequence) return;
-      this._events = [];
+      if (background) this._stale = true;
+      else this._events = [];
       this._error = text(this._hass, "searchCardLoadError");
       this._loaded = true;
       console.error("Could not load the search card", error);
     } finally {
       if (sequence === this._sequence) {
         this._loading = false;
-        this._render();
+        this._backgroundLoading = false;
+        if (background) {
+          this._syncControls();
+          this._renderResults();
+        } else this._render();
       }
     }
   }
@@ -414,28 +434,47 @@ class VuPlusSearchCard extends HTMLElement {
     }
   }
 
+  _syncControls() {
+    if (!this._status || !this._refreshButton) return;
+    const t = (key) => text(this._hass, key);
+    this._refreshButton.disabled = !this._valid() || this._loading || this._busy;
+    this._status.textContent = !this._valid() ? t("searchCardConfigure")
+      : this._loading && !this._backgroundLoading ? t("browseLoading")
+        : this._error || [this._notice, this._stale ? t("staleTimers") : ""].filter(Boolean).join(" ");
+    for (const button of this._actionButtons || []) button.disabled = this._busy || this._loading;
+  }
+
   _render() {
-    this._descriptionObserver?.disconnect();
-    this._descriptionObserver = null;
-    this._descriptions = [];
     const t = (key) => text(this._hass, key);
     const style = node("style", "ha-card { padding: 16px; } header { display: flex; justify-content: space-between; align-items: center; gap: 8px; } h2 { margin: 0; font-size: 1.2em; } h3 { margin: 16px 0 6px; } ul { list-style: none; margin: 0; padding: 0; } li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--divider-color, #ddd); padding: 10px 0; } .details { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; } .meta, .status { color: var(--secondary-text-color, #666); font-size: .9em; } .description-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .description-full { white-space: pre-wrap; overflow-wrap: anywhere; } button { font: inherit; padding: 8px; color: var(--primary-text-color, #212121); background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #ddd); border-radius: 4px; cursor: pointer; } button:disabled { opacity: .5; cursor: default; } button.description-toggle { align-self: flex-start; padding: 0; border: 0; color: var(--primary-color, #03a9f4); } .actions { flex: 0 1 auto; max-width: 45%; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; } [hidden] { display: none !important; }");
     const card = node("ha-card");
     const header = node("header");
     header.append(node("h2", t("searchCardTitle")));
-    const refresh = node("button", t("refresh"));
-    refresh.type = "button";
-    refresh.disabled = !this._valid() || this._loading || this._busy;
-    refresh.addEventListener("click", () => this._load(true));
-    header.append(refresh);
-    card.append(header);
-    const status = node("p", !this._valid() ? t("searchCardConfigure")
-      : this._loading ? t("browseLoading") : this._error || [this._notice, this._stale ? t("staleTimers") : ""].filter(Boolean).join(" "));
-    status.className = "status";
-    status.setAttribute("role", "status");
-    card.append(status);
+    this._refreshButton = node("button", t("refresh"));
+    this._refreshButton.type = "button";
+    this._refreshButton.addEventListener("click", () => this._load(true));
+    header.append(this._refreshButton);
+    this._status = node("p");
+    this._status.className = "status";
+    this._status.setAttribute("role", "status");
+    this._results = node("div");
+    card.append(header, this._status, this._results);
+    this.shadowRoot.replaceChildren(style, card);
+    this._renderResults();
+    this._syncControls();
+  }
+
+  _renderResults() {
+    const focused = [...(this._focusTargets || [])].find(([, element]) => element === this.shadowRoot.activeElement)?.[0];
+    this._descriptionObserver?.disconnect();
+    this._descriptionObserver = null;
+    this._descriptions = [];
+    this._focusTargets = new Map();
+    this._actionButtons = [];
+    const t = (key) => text(this._hass, key);
+    const results = node("div");
     const visibleEvents = this._events.filter((event) => event.begin_timestamp > Date.now() / 1000);
-    if (!this._loading && !this._error && this._loaded && !visibleEvents.length) card.append(node("p", t("noEvents")));
+    if (!this._loading && !this._error && this._loaded && !visibleEvents.length) results.append(node("p", t("noEvents")));
     if (this._hass && visibleEvents.length) {
       const locale = (this._hass.language || "en").replaceAll("_", "-");
       const timeZone = this._hass.config.time_zone;
@@ -446,9 +485,9 @@ class VuPlusSearchCard extends HTMLElement {
       for (const event of visibleEvents) {
         const group = day.format(new Date(event.begin_timestamp * 1000));
         if (group !== previous) {
-          card.append(node("h3", group));
+          results.append(node("h3", group));
           list = node("ul");
-          card.append(list);
+          results.append(list);
           previous = group;
         }
         const item = node("li");
@@ -480,6 +519,7 @@ class VuPlusSearchCard extends HTMLElement {
             else this._expandedDescriptions.add(key);
             update();
           });
+          this._focusTargets.set(`${key}:description`, toggle);
           details.append(preview, full, toggle);
           this._descriptions.push({ preview, toggle, multiline: description.includes("\n"), key, details });
           update();
@@ -498,6 +538,8 @@ class VuPlusSearchCard extends HTMLElement {
           button.disabled = this._busy || this._loading;
           button.setAttribute("aria-label", `${button.textContent}: ${event.title} · ${service} · ${group} · ${interval}`);
           button.addEventListener("click", () => this._action(event, action));
+          this._actionButtons.push(button);
+          this._focusTargets.set(`${JSON.stringify([this._config.entry_id, serviceKey(event.sref), event.id, event.begin_timestamp])}:${action}`, button);
           actions.append(button);
         } else if (!this._stale && !uncertain && ["active", "disabled"].includes(state)) {
           const hint = node("span", t("searchCardDeleteUnavailable"), "status");
@@ -509,12 +551,13 @@ class VuPlusSearchCard extends HTMLElement {
         list.append(item);
       }
     }
-    this.shadowRoot.replaceChildren(style, card);
+    this._results.replaceChildren(...results.children);
     this._updateDescriptions();
     if (this._descriptions.length && typeof window.ResizeObserver === "function") {
       this._descriptionObserver = new window.ResizeObserver(() => this._updateDescriptions());
       for (const { details } of this._descriptions) this._descriptionObserver.observe(details);
     }
+    if (focused) (this._focusTargets.get(focused) || this._refreshButton).focus();
   }
 }
 

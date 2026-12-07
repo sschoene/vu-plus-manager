@@ -462,11 +462,15 @@ days or all results available from the receiver. The default is seven days.
 The all-channels option also includes channels added to the bouquet later.
 Each card has its own dashboard configuration.
 
-Results are loaded when the card opens and on **Refresh**; there is no
-automatic timer creation. Only future title matches in the selected bouquet
-and period are shown, grouped by the broadcast date in Home Assistant's time
-zone. Search results depend on the receiver's available EPG and may be
-incomplete. Refresh also updates the receiver timer snapshot.
+Results are loaded when the card opens, every five minutes in the background,
+and on **Refresh**. Refreshing updates the receiver timer snapshot and the
+list without reloading the dashboard; expanded descriptions remain open.
+If a background refresh fails, the previous results remain visible, an error
+is shown, and timer actions are unavailable until a successful refresh. There
+is no automatic timer creation. Only future title matches in the selected
+bouquet and period are shown, grouped by the broadcast date in Home Assistant's
+time zone. Search results depend on the receiver's available EPG and may be
+incomplete.
 
 When available, program descriptions are shown as a single-line preview;
 additional or truncated text can be expanded.
