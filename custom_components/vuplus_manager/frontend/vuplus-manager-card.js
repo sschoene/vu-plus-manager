@@ -933,6 +933,7 @@ class VuPlusManagerCard extends HTMLElement {
         ], {
           label: timer.enabled === true ? this._t("timerEnabled") : timer.enabled === false ? this._t("timerDisabled") : this._t("timerUnknown"),
           state: result.stale ? "unknown" : timer.enabled === true ? "active" : timer.enabled === false ? "disabled" : "unknown",
+          note: result.stale ? this._t("staleTimers") : "",
         }, true);
         if (result.management_available && !result.stale) {
           for (const action of ["toggle", "delete"]) {
@@ -1511,7 +1512,23 @@ class VuPlusManagerCard extends HTMLElement {
     summary.append(heading, metadata);
     const badge = document.createElement("span");
     badge.className = "collection-status-badge";
-    badge.textContent = status.label;
+    badge.title = [status.label, status.note].filter(Boolean).join(" · ");
+    const statusIcon = document.createElement("span");
+    statusIcon.className = "collection-status-icon";
+    statusIcon.setAttribute("aria-hidden", "true");
+    statusIcon.innerHTML = this._layout.icon(
+      status.state === "active" ? "statusActive" : status.state === "disabled" ? "statusDisabled" : "statusUnknown",
+    );
+    const statusLabel = document.createElement("span");
+    statusLabel.className = "collection-status-label";
+    statusLabel.textContent = status.label;
+    badge.append(statusIcon, statusLabel);
+    if (status.note) {
+      const note = document.createElement("span");
+      note.className = "collection-status-note";
+      note.textContent = `. ${status.note}`;
+      badge.append(note);
+    }
     badge.setAttribute("data-state", status.state);
     button.append(icon, summary, badge);
     const panel = document.createElement("div");

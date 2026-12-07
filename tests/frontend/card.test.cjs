@@ -1641,8 +1641,10 @@ test("card displays paginated timer data and its freshness", async () => {
   assert.match(nodes.get("timers-message").textContent, /stale/);
   assert.equal(nodes.get("timers").children[0].children[0].children[1].children[0].textContent, "<b>Test</b>");
   const badge = descendants(nodes.get("timers"), (node) => node.className === "collection-status-badge")[0];
-  assert.equal(badge.textContent, "Timer disabled");
+  assert.equal(visibleText(badge), "Timer disabled. Timer data is stale.");
   assert.equal(badge["data-state"], "unknown");
+  assert.equal(badge.title, "Timer disabled · Timer data is stale.");
+  assert.match(badge.children[0].innerHTML, /M9\.5 9a2\.5/);
   assert.equal(nodes.get("timers-next").disabled, false);
   await nodes.get("timers-next").listeners.click();
   assert.deepEqual(offsets, [0, 50]);
@@ -1705,7 +1707,11 @@ test("timer badges distinguish enabled, disabled and unknown states without hidi
   for (const [index, state] of ["active", "disabled", "unknown"].entries()) {
     const row = rows[index];
     assert.equal(row.children[0].children[1].children[0].textContent, "<Timer>");
-    assert.equal(descendants(row, (node) => node.className === "collection-status-badge")[0]["data-state"], state);
+    const badge = descendants(row, (node) => node.className === "collection-status-badge")[0];
+    assert.equal(badge["data-state"], state);
+    assert.equal(badge.title, ["Timer enabled", "Timer disabled", "Timer status unknown"][index]);
+    assert.equal(badge.children[0]["aria-hidden"], "true");
+    assert.match(badge.children[0].innerHTML, [/m8 12 3 3 5-6/, /M10 8v8m4-8v8/, /M9\.5 9a2\.5/][index]);
     const metadata = row.children[0].children[1].children[1].textContent;
     assert.match(metadata, /Station/);
     assert.match(metadata, /Repeats on: Monday/);
@@ -2528,7 +2534,11 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   assert.equal(nodes.get("auto-create").hidden, false);
   const active = nodes.get("auto-rules").children[0];
   assert.equal(active.children[0].children[1].children[0].textContent, "<Active>");
-  assert.match(active.children[0].children[2].textContent, /automatic recordings/);
+  const activeBadge = active.children[0].children[2];
+  assert.match(visibleText(activeBadge), /automatic recordings/);
+  assert.equal(activeBadge.title, "Enabled (automatic recordings)");
+  assert.equal(activeBadge.children[0]["aria-hidden"], "true");
+  assert.match(activeBadge.children[0].innerHTML, /m8 12 3 3 5-6/);
   assert.match(active.children[0].children[1].children[1].textContent, /<script>/);
   assert.match(active._detailsBody.children[0].textContent, /Time range unknown/);
   assert.match(active._detailsBody.children[0].textContent, /Unknown or unresolved/);
@@ -2536,6 +2546,11 @@ test("AutoTimer displays active-rule warnings and confirms disabled-rule actions
   assert.match(active._detailsBody.children[0].textContent, /Filter reference missing/);
   assert.equal(active.children.length, 2);
   const disabled = nodes.get("auto-rules").children[1];
+  const disabledBadge = disabled.children[0].children[2];
+  assert.equal(visibleText(disabledBadge), "Disabled");
+  assert.equal(disabledBadge.title, "Disabled");
+  assert.equal(disabledBadge.children[0]["aria-hidden"], "true");
+  assert.match(disabledBadge.children[0].innerHTML, /M10 8v8m4-8v8/);
   assert.match(disabled._detailsBody.children[0].textContent, /Any time/);
   assert.match(disabled._detailsBody.children[0].textContent, /No channel or bouquet filters/);
   assert.equal(disabled._detailsBody.children.length, 5);

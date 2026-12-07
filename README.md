@@ -442,7 +442,8 @@ description and eligible actions alongside the list, or inline on narrow cards.
 
 Timer and AutoTimer rows also show compact summaries and status. Select a row
 to view criteria and eligible actions beside the list, or inline on narrow
-cards. Draft edits remain in place when switching rows, tabs or card widths,
+cards. On narrow cards, timer and AutoTimer status use icons with accessible text.
+Draft edits remain in place when switching rows, tabs or card widths,
 but are discarded when the corresponding list is refreshed. Eligible deletion
 controls retain their mandatory confirmations.
 Search-result EPG descriptions

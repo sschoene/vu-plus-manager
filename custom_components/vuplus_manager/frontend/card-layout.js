@@ -110,6 +110,8 @@ export class CardLayout {
       .collection-status-badge { border: 1px solid currentColor; border-radius: 20px; padding: 3px 8px; color: var(--manager-muted); font-size: .8rem; }
       .collection-status-badge[data-state="active"] { color: var(--success-color, #2e7d32); }
       .collection-status-badge[data-state="unknown"] { color: var(--warning-color, #b26a00); }
+      .collection-status-icon { display: none; }
+      .collection-status-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       .timeline-scroll { overflow-x: auto; max-width: 100%; min-width: 0; border-top: 1px solid var(--manager-border); }
       .program-legend { margin: 12px 0; font-size: .8rem; }
       .timeline-scroll:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: -2px; }
@@ -181,6 +183,11 @@ export class CardLayout {
         .filters > *, form > label { flex-basis: 100%; }
         .item-body > button { flex: 1 1 120px; }
       }
+      @container (max-width: 560px) {
+        .collection-status-badge { border: 0; padding: 0; }
+        .collection-status-icon { display: flex; }
+        .collection-status-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      }
       @media (max-width: 600px) {
         #program-dialog { inset: auto 0 0; transform: none; width: 100%; max-height: 75dvh; border-radius: 14px 14px 0 0; }
       }
@@ -194,6 +201,9 @@ export class CardLayout {
       timers: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6m-3 0v3m6 1 2-2"/>',
       recordings: '<path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M8 12h8m-8 4h5"/>',
       autotimer: '<path d="M20 9a8 8 0 0 0-14-3L3 9m0-6v6h6M4 15a8 8 0 0 0 14 3l3-3m0 6v-6h-6"/>',
+      statusActive: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+      statusDisabled: '<circle cx="12" cy="12" r="9"/><path d="M10 8v8m4-8v8"/>',
+      statusUnknown: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1.2-1.5 2.5M12 17h.01"/>',
       refresh: '<path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/>',
       search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
       filter: '<path d="M3 4h18l-7 8v7l-4 2v-9L3 4Z"/>',
