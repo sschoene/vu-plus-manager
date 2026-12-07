@@ -97,8 +97,8 @@ but timer-management and timer-edit HA acceptance remains open; see
 ### HACS custom repository
 
 The user reports a successful update through this HACS custom repository on
-a test instance. A fresh installation and the official HACS validator have
-not yet been verified.
+a test instance. The official HACS validator passed for an earlier commit;
+a fresh installation and validation of the intended release commit remain open.
 
 1. In Home Assistant, open **HACS** and select the three-dot menu.
 2. Select **Custom repositories**.
@@ -725,23 +725,23 @@ Prepared receiver API checks and safety instructions are available in
 
 ### Release acceptance
 
-The current local release checks pass with **169 Python tests** and
-**49 Node tests** (including release safety), zero failures or skips. They
-include authenticated Home Assistant test WebSockets, local receiver HTTP
-stubs and bundled frontend
-delivery. Metadata/JSON, tracked package assets and source syntax also pass
-local checks, as does GitHub workflow linting. Official HACS/Hassfest actions
-are configured but have not yet been executed for this change; these local
-checks are not official validation or production acceptance.
-The first HACS run also requires a repository description and topics to be
-entered in GitHub settings; see the release guide.
+On 2026-12-07, local checks at commit `4c39645` passed **313 Python tests**,
+**97 Node tests** (including release safety) and source-package validation.
+They include authenticated Home Assistant test WebSockets, local receiver
+HTTP stubs and bundled frontend delivery. These checks are not production
+acceptance.
+
+The [GitHub validation run](https://github.com/sschoene/vu-plus-manager/actions/runs/47906936979)
+passed Python/frontend/package checks, Hassfest and HACS for commit `fc7e131`.
+That commit predates `4c39645`; all checks must pass again for the exact
+release commit.
 
 The validation runtime is Python **3.13.0**, Home Assistant **2025.4.4**,
 `pytest-homeassistant-custom-component` **0.13.236** and Node **24.22.1**.
 The user-reported target **HA 2026.11.3** has not been tested by this local
 suite. A fresh HACS installation, a repeat update of the current package,
-official HACS validation and real-HA desktop/mobile journeys through to the
-receiver remain outstanding. Prior successful HACS updates and isolated
+validation of the release commit, and real-HA desktop/mobile journeys through
+to the receiver remain outstanding. Prior successful HACS updates and isolated
 receiver probes do not replace those checks.
 
 Saved searches and their unresolved per-user storage decision are deferred
