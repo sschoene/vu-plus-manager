@@ -72,6 +72,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 False,
             ),
             StaticPathConfig(
+                "/vuplus_manager/movie-info.js",
+                str(Path(__file__).parent / "frontend" / "movie-info.js"),
+                False,
+            ),
+            StaticPathConfig(
+                "/vuplus_manager/tmdb-logo.svg",
+                str(Path(__file__).parent / "frontend" / "tmdb-logo.svg"),
+                False,
+            ),
+            StaticPathConfig(
                 "/vuplus_manager/autotimer-panel.js",
                 str(Path(__file__).parent / "frontend" / "autotimer-panel.js"),
                 False,

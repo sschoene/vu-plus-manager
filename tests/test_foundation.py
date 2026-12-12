@@ -211,6 +211,12 @@ async def test_card_resource_survives_reload(hass, hass_client):
         response = await client.get("/vuplus_manager/program-timeline.js")
         assert response.status == 200
         assert "export class ProgramTimeline" in await response.text()
+        response = await client.get("/vuplus_manager/movie-info.js")
+        assert response.status == 200
+        assert "export class MovieInfo" in await response.text()
+        response = await client.get("/vuplus_manager/tmdb-logo.svg")
+        assert response.status == 200
+        assert "<svg" in await response.text()
         assert await hass.config_entries.async_reload(entry.entry_id)
         assert sum(item["url"] == "/vuplus_manager/vuplus-manager-card.js" for item in resources.async_items()) == 1
         response = await client.get("/vuplus_manager/vuplus-manager-card.js")

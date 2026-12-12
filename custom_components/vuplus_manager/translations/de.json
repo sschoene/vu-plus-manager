@@ -36,9 +36,12 @@
     "step": {
       "init": {
         "title": "Receiver-Funktionen",
-        "description": "Radio-Browsing ist schreibgeschützt. Schreibaktionen nur nach isolierten Tests und bestätigter Bereinigung auf diesem Receiver aktivieren. Freigegebene Aktionen stehen Nutzern mit HA-weiten Steuerungsrechten zur Verfügung, nicht jedoch Nutzern mit reinen Leserechten. Das Löschen von Aufnahmen kann endgültig sein und folgt den Papierkorbeinstellungen des Receivers.",
+        "description": "Radio-Browsing ist schreibgeschützt. Ist TMDB aktiviert, wird beim Öffnen der Details einer Aufnahme oder Sendung deren Titel automatisch an TMDB übertragen. Das Token-Feld leer lassen, um das gespeicherte Token zu behalten. Schreibaktionen nur nach isolierten Tests und bestätigter Bereinigung auf diesem Receiver aktivieren. Freigegebene Aktionen stehen Nutzern mit HA-weiten Steuerungsrechten zur Verfügung, nicht jedoch Nutzern mit reinen Leserechten. Das Löschen von Aufnahmen kann endgültig sein und folgt den Papierkorbeinstellungen des Receivers.",
         "data": {
           "include_radio": "Radio in die schreibgeschützte Programmauswahl aufnehmen",
+          "enable_tmdb": "Optionale TMDB-Filminformationen aktivieren",
+          "tmdb_token": "TMDB API Read Access Token",
+          "remove_tmdb_token": "Gespeichertes TMDB-Token entfernen (TMDB zuvor deaktivieren)",
           "enable_epg_timer_create": "Ich habe die EPG-Timererstellung geprüft",
           "enable_timer_management": "Ich habe manuelle Timererstellung, Umschalten und Timerlöschen geprüft",
           "enable_timer_edit": "Ich habe das Umbenennen noch nicht laufender Timer mit Standardeinstellungen geprüft",
@@ -50,6 +53,9 @@
           "enable_recording_stop_delete": "Ich habe Stoppen und Löschen laufender TS-Aufnahmen ohne Wiederholung geprüft"
         }
       }
+    },
+    "error": {
+      "invalid_tmdb_config": "Zum Aktivieren von TMDB ein gültiges Token angeben. Zum Entfernen des Tokens TMDB deaktivieren."
     }
   }
 }

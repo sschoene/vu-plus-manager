@@ -9,11 +9,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from .client import AuthenticationError, OpenWebifClient, OpenWebifError
-from .const import DOMAIN, UPDATE_INTERVAL
+from .const import CONF_ENABLE_TMDB, CONF_TMDB_TOKEN, DOMAIN, UPDATE_INTERVAL
 from .models import ReceiverData
+from .tmdb import TmdbClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,6 +43,24 @@ class VuPlusCoordinator(DataUpdateCoordinator[ReceiverData]):
         self.autotimer_lock = asyncio.Lock()
         self.autotimer_uncertain = False
         self.timer_action_secret = secrets.token_bytes(32)
+        self._tmdb_client: TmdbClient | None = None
+        self._tmdb_token: str | None = None
+
+    def tmdb(self) -> TmdbClient | None:
+        """Return the optional client, dropping cached data when disabled or reconfigured."""
+        token = self.config_entry.data.get(CONF_TMDB_TOKEN)
+        if self.config_entry.options.get(CONF_ENABLE_TMDB) is not True or not isinstance(token, str) or not token:
+            self._tmdb_client = None
+            self._tmdb_token = None
+            return None
+        if self._tmdb_client is None or token != self._tmdb_token:
+            self._tmdb_client = TmdbClient(
+                async_get_clientsession(self.hass), token,
+                enabled=lambda: self.config_entry.options.get(CONF_ENABLE_TMDB) is True
+                and self.config_entry.data.get(CONF_TMDB_TOKEN) == token,
+            )
+            self._tmdb_token = token
+        return self._tmdb_client
 
     async def _async_update_data(self) -> ReceiverData:
         """Fetch current receiver data or make the failure visible to HA."""

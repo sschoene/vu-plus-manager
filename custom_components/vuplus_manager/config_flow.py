@@ -20,6 +20,8 @@ from .const import (
     CONF_ENABLE_RECORDING_DELETE,
     CONF_ENABLE_RECORDING_STOP_DELETE,
     CONF_INCLUDE_RADIO,
+    CONF_ENABLE_TMDB,
+    CONF_TMDB_TOKEN,
     CONF_SCHEME,
     DEFAULT_PORT,
     DOMAIN,
@@ -135,15 +137,42 @@ class VuPlusOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
         """Enable EPG timer creation only after administrator confirmation."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            new_token = user_input.pop(CONF_TMDB_TOKEN, "").strip()
+            remove_token = user_input.pop("remove_tmdb_token", False)
+            token = "" if remove_token else new_token or self.config_entry.data.get(CONF_TMDB_TOKEN, "")
+            if (new_token and (remove_token or len(new_token) > 2048 or any(
+                not 33 <= ord(char) <= 126 for char in new_token
+            ))) or (
+                user_input.get(CONF_ENABLE_TMDB) and not token
+            ):
+                errors["base"] = "invalid_tmdb_config"
+            else:
+                data = dict(self.config_entry.data)
+                if token:
+                    data[CONF_TMDB_TOKEN] = token
+                else:
+                    data.pop(CONF_TMDB_TOKEN, None)
+                if data != dict(self.config_entry.data):
+                    self.hass.config_entries.async_update_entry(self.config_entry, data=data)
+                return self.async_create_entry(title="", data=user_input)
         return self.async_show_form(
             step_id="init",
+            errors=errors,
             data_schema=vol.Schema({
                 vol.Required(
                     CONF_INCLUDE_RADIO,
                     default=self.config_entry.options.get(CONF_INCLUDE_RADIO, True),
                 ): bool,
+                vol.Required(
+                    CONF_ENABLE_TMDB,
+                    default=self.config_entry.options.get(CONF_ENABLE_TMDB, False),
+                ): bool,
+                vol.Optional(CONF_TMDB_TOKEN): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
+                vol.Required("remove_tmdb_token", default=False): bool,
                 vol.Required(
                     CONF_ENABLE_EPG_TIMER_CREATE,
                     default=self.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE, False),

@@ -5,6 +5,7 @@ export class ProgramTimeline {
     this.nowMarkers = [];
     this.recordingBars = [];
     this.opener = null;
+    this.movieLookups = [];
   }
 
   /** Bind the on-demand program details dialog to the current card shell. */
@@ -22,6 +23,7 @@ export class ProgramTimeline {
     });
     dialog.addEventListener("close", () => {
       if (dialog.open) return;
+      this.clearMovieLookups();
       if (this.opener) {
         this.opener.setAttribute("data-selected", "false");
         if (this.opener.isConnected !== false) this.opener.focus();
@@ -33,6 +35,12 @@ export class ProgramTimeline {
   close() {
     const dialog = this.card._node("program-dialog");
     if (dialog.open) dialog.close();
+  }
+
+  /** Invalidate pending movie lookups when the selected program changes. */
+  clearMovieLookups() {
+    for (const info of this.movieLookups) info.cancel();
+    this.movieLookups = [];
   }
 
   /** Render a shared time scale and one compact row per selected service. */
@@ -220,6 +228,7 @@ export class ProgramTimeline {
 
   /** Open one event or all observations for a channel. */
   open(row, selected, available, stale, opener) {
+    this.clearMovieLookups();
     const dialog = this.card._node("program-dialog");
     if (this.opener && this.opener !== opener) this.opener.setAttribute("data-selected", "false");
     this.opener = opener;
@@ -239,16 +248,16 @@ export class ProgramTimeline {
       }
       for (const event of events) {
         const { next, status } = this._eventKind(row, event);
-        body.append(this._eventCard(event, status, next, available, stale));
+        body.append(this._eventCard(event, status, next, available, stale, Boolean(selected)));
       }
     } else {
-      if (selected !== true) body.append(this._eventCard(row.current, row.current_status, false, available, stale));
-      if (selected !== false) body.append(this._eventCard(row.next, row.next_status, true, available, stale));
+      if (selected !== true) body.append(this._eventCard(row.current, row.current_status, false, available, stale, selected === false));
+      if (selected !== false) body.append(this._eventCard(row.next, row.next_status, true, available, stale, selected === true));
     }
     if (!dialog.open) dialog.showModal();
   }
 
-  _eventCard(event, status, next, available, stale) {
+  _eventCard(event, status, next, available, stale, selected = false) {
     const card = document.createElement("article");
     card.className = "program-card";
     const kind = document.createElement("span");
@@ -279,6 +288,21 @@ export class ProgramTimeline {
       const description = document.createElement("p");
       description.textContent = [event.shortdesc, event.longdesc !== event.shortdesc ? event.longdesc : ""].filter(Boolean).join("\n\n");
       card.append(description);
+    }
+    if (this.card._tmdbEnabled && event.title) {
+      const info = this.card._movieInfo(event.title);
+      this.movieLookups.push(info);
+      if (selected) {
+        card.append(info.createView());
+        info.load();
+      } else {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = this.card._t("movieSection");
+        details.append(summary, info.createView());
+        details.addEventListener("toggle", () => { if (details.open) info.load(); else info.cancel(); });
+        card.append(details);
+      }
     }
     card.append(this.card._timerControl(event, available, event.title, stale));
     return card;

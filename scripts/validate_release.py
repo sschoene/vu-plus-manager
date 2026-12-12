@@ -31,7 +31,8 @@ def validate_release(root: Path, expected_version: str | None = None) -> tuple[s
         raise ValueError("HACS content_in_root must be false for this package layout")
     for relative in (
         "__init__.py", "config_flow.py", "strings.json", "translations/en.json",
-        "translations/de.json", "frontend/vuplus-manager-card.js", "brand/icon.png",
+        "translations/de.json", "frontend/vuplus-manager-card.js", "frontend/movie-info.js",
+        "frontend/tmdb-logo.svg", "tmdb.py", "brand/icon.png",
     ):
         if not (integration / relative).is_file():
             raise ValueError(f"Missing package file: {relative}")

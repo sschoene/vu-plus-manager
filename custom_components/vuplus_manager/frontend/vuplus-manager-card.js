@@ -4,6 +4,7 @@ import { VuPlusManagerCardEditor } from "./card-editor.js";
 import { AutoTimerPanel } from "./autotimer-panel.js";
 import { CardLayout } from "./card-layout.js";
 import { ProgramTimeline } from "./program-timeline.js";
+import { MovieInfo } from "./movie-info.js";
 import "./epg-search-card.js";
 
 /** A dashboard card for Vu+ EPG, timers and recording metadata. */
@@ -41,6 +42,8 @@ class VuPlusManagerCard extends HTMLElement {
     this._selectedBrowseBouquet = "";
     this._selectedBrowseService = "";
     this._radioEnabled = false;
+    this._tmdbEnabled = false;
+    this._eventMovieInfos = [];
     this._recordingFiltersOpen = false;
     this._collections = {};
   }
@@ -57,6 +60,7 @@ class VuPlusManagerCard extends HTMLElement {
     }
     this._requestId += 1;
     this._config = { entry_id: config.entry_id.trim() };
+    this._tmdbEnabled = false;
     this._loaded = false;
     this._renderShell();
     this._loadIfReady();
@@ -124,6 +128,7 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Invalidate pending requests when the card leaves the dashboard. */
   disconnectedCallback() {
+    this._cancelMovieLookups();
     this._collectionObserver?.disconnect();
     this._collectionObserver = null;
     if (this._collectionResizeHandler) window.removeEventListener?.("resize", this._collectionResizeHandler);
@@ -148,6 +153,7 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Build the fixed layout; receiver data is inserted only as text. */
   _renderShell() {
+    this._cancelMovieLookups();
     this._collections = {};
     this.shadowRoot.innerHTML = `
       ${this._layout.styles()}
@@ -410,6 +416,7 @@ class VuPlusManagerCard extends HTMLElement {
       });
       if (requestId !== this._requestId) return;
       this._applyRadioEnabled(result.radio_enabled === true);
+      this._tmdbEnabled = result.tmdb_enabled === true;
       this._node("status").setAttribute("data-loading", "false");
       this._node("status").setAttribute("data-stale", String(Boolean(result.stale)));
       this._node("status").textContent = result.stale
@@ -421,6 +428,7 @@ class VuPlusManagerCard extends HTMLElement {
     } catch (error) {
       if (requestId !== this._requestId) return;
       this._applyRadioEnabled(false);
+      this._tmdbEnabled = false;
       this._node("status").setAttribute("data-loading", "false");
       this._node("status").textContent = this._t("statusError");
       this._node("status").setAttribute("data-stale", "true");
@@ -446,6 +454,8 @@ class VuPlusManagerCard extends HTMLElement {
 
   /** Search the EPG and show eligible timer actions. */
   async _search() {
+    for (const info of this._eventMovieInfos) info.cancel();
+    this._eventMovieInfos = [];
     const query = this._node("query").value.trim();
     const sequence = this._searchSequence = (this._searchSequence || 0) + 1;
     this._node("events").replaceChildren();
@@ -462,6 +472,7 @@ class VuPlusManagerCard extends HTMLElement {
         query,
       });
       if (requestId !== this._requestId || sequence !== this._searchSequence) return;
+      this._tmdbEnabled = result.tmdb_enabled === true;
       let timerNotice = "";
       if (result.service_kind_verification_failed) {
         timerNotice = this._t("timerServiceUnverified");
@@ -496,13 +507,35 @@ class VuPlusManagerCard extends HTMLElement {
       event.sname || this._t("unknownService"),
       this._formatEventInterval(event.begin_timestamp, event.end_timestamp),
     ]);
-    if (event.longdesc || event.shortdesc) {
+    if (event.longdesc || event.shortdesc || (this._tmdbEnabled && event.title)) {
       const details = this._itemDetails(item, "eventDetails");
-      const description = document.createElement("p");
-      description.textContent = [event.shortdesc, event.longdesc !== event.shortdesc ? event.longdesc : ""].filter(Boolean).join("\n\n");
-      details.append(description);
+      if (event.longdesc || event.shortdesc) {
+        const description = document.createElement("p");
+        description.textContent = [event.shortdesc, event.longdesc !== event.shortdesc ? event.longdesc : ""].filter(Boolean).join("\n\n");
+        details.append(description);
+      }
+      if (this._tmdbEnabled && event.title) {
+        const info = this._movieInfo(event.title);
+        this._eventMovieInfos.push(info);
+        details.append(info.createView());
+        const container = details.parentNode;
+        container.addEventListener("toggle", () => { if (container.open) info.load(); else info.cancel(); });
+      }
     }
     item.append(this._timerControl(event, available, query, stale));
+  }
+
+  _movieInfo(title) {
+    return new MovieInfo(this._hass, this._config.entry_id, title, (key) => this._t(key));
+  }
+
+  /** Cancel in-flight lookups before their associated views are discarded. */
+  _cancelMovieLookups() {
+    this._recordingInfo?.cancel();
+    this._recordingInfo = null;
+    for (const info of this._eventMovieInfos) info.cancel();
+    this._eventMovieInfos = [];
+    this._timeline.clearMovieLookups();
   }
 
   /** Combine timer status and eligible creation in one compact control. */
@@ -1189,6 +1222,8 @@ class VuPlusManagerCard extends HTMLElement {
   async _loadRecordings(offset) {
     const requestId = this._requestId;
     const sequence = this._recordingSequence = (this._recordingSequence || 0) + 1;
+    this._recordingInfo?.cancel();
+    this._recordingInfo = null;
     this._node("recordings-message").textContent = this._t("loadingRecordings");
     this._node("recordings").replaceChildren();
     this._node("recording-detail").replaceChildren();
@@ -1210,6 +1245,7 @@ class VuPlusManagerCard extends HTMLElement {
       };
       const result = await this._hass.callWS(request);
       if (requestId !== this._requestId || sequence !== this._recordingSequence) return;
+      if (typeof result.tmdb_enabled === "boolean") this._tmdbEnabled = result.tmdb_enabled;
       this._offset = offset;
       const filtersActive = Boolean(request.query || request.folder_id || request.sort !== "date_desc");
       this._node("recording-filters-active").hidden = !filtersActive;
@@ -1315,6 +1351,8 @@ class VuPlusManagerCard extends HTMLElement {
   /** Display one selected recording alongside the list or inline on narrow cards. */
   _selectRecording(selected) {
     const close = this._selectedRecording === selected;
+    this._recordingInfo?.cancel();
+    this._recordingInfo = null;
     this._selectedRecording = close ? null : selected;
     this._recordingActionButtons = [];
     for (const row of this._recordingRows) {
@@ -1327,8 +1365,11 @@ class VuPlusManagerCard extends HTMLElement {
     detail.replaceChildren();
     detail.hidden = false;
     if (this._selectedRecording) {
-      this._renderRecordingDetail(detail, selected);
-      this._renderRecordingDetail(selected.inline, selected);
+      const info = this._tmdbEnabled && selected.recording.title ? this._movieInfo(selected.recording.title) : null;
+      this._recordingInfo = info;
+      this._renderRecordingDetail(detail, selected, info);
+      this._renderRecordingDetail(selected.inline, selected, info);
+      if (info) info.load();
     } else this._showRecordingPlaceholder();
   }
 
@@ -1343,7 +1384,7 @@ class VuPlusManagerCard extends HTMLElement {
   }
 
   /** Populate a recording detail panel using receiver-provided text only. */
-  _renderRecordingDetail(panel, row) {
+  _renderRecordingDetail(panel, row, info = null) {
     const { recording } = row;
     const heading = document.createElement("h3");
     heading.textContent = this._t("recordingDetails");
@@ -1372,6 +1413,7 @@ class VuPlusManagerCard extends HTMLElement {
       description.textContent = recording.description;
       panel.append(description);
     }
+    if (info) panel.append(info.createView());
     if (!row.stale && recording.action_token && ["delete", "stop_delete"].includes(recording.action)) {
       const button = document.createElement("button");
       button.type = "button";

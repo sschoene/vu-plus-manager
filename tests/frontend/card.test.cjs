@@ -131,9 +131,10 @@ function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   const panel = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/autotimer-panel.js"), "utf8");
   const layout = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/card-layout.js"), "utf8");
   const timeline = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/program-timeline.js"), "utf8");
+  const movie = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/movie-info.js"), "utf8");
   const searchCard = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/epg-search-card.js"), "utf8");
   const withoutImports = (module) => module.replace(/^import .*;\n/gm, "");
-  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(searchCard)}\n${withoutImports(source)}`;
+  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${movie.replace("export class MovieInfo", "class MovieInfo")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(searchCard)}\n${withoutImports(source)}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(name, component) { registry.set(name, component); if (name === "vuplus-manager-card") Card = component; } },
@@ -149,6 +150,169 @@ function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   });
   return { card: new Card(), nodes, Card, registry };
 }
+
+test("TMDB automatically loads one complete exact match and renders safe links", async () => {
+  const { card } = loadCard();
+  const calls = [];
+  card._config = { entry_id: "entry" };
+  card._hass = { language: "en", async callWS(message) {
+    calls.push(message);
+    if (message.type.endsWith("/search")) return { complete: true, matches: [
+      { id: 1, title: "Another", year: "2000" },
+      { id: 2, title: "Test", year: "2020" },
+    ] };
+    return { movie: { id: 2, title: "<Film>", year: "2020", overview: "<unsafe>", rating: 7.5, votes: 42, imdb_id: "tt1234567" } };
+  } };
+  const info = card._movieInfo("Test");
+  const widget = info.createView();
+  assert.equal(calls.length, 0);
+  await info.load();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].title, "Test");
+  assert.equal(calls[1].movie_id, 2);
+  assert.equal(descendants(widget, (item) => item.tagName === "strong")[0].textContent, "<Film> (2020)");
+  assert.equal(descendants(widget, (item) => item.tagName === "p" && item.textContent === "<unsafe>").length, 1);
+  const links = descendants(widget, (item) => item.tagName === "a");
+  assert.deepEqual(links.map((item) => item.href), [
+    "https://www.themoviedb.org/movie/2", "https://www.imdb.com/title/tt1234567/",
+  ]);
+  assert.equal(descendants(widget, (item) => item.tagName === "img")[0].src, "/vuplus_manager/tmdb-logo.svg");
+});
+
+test("ambiguous or incomplete searches require a movie selection", async () => {
+  for (const result of [
+    { complete: true, matches: [{ id: 1, title: "Test" }, { id: 2, title: "Test" }] },
+    { complete: false, matches: [{ id: 1, title: "Test" }] },
+    { complete: true, matches: [{ id: 1, title: "Test sequel" }] },
+  ]) {
+    const { card } = loadCard();
+    const calls = [];
+    card._config = { entry_id: "entry" };
+    card._hass = { language: "en", async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/search")) return result;
+      return { movie: { id: message.movie_id, title: "Test", votes: 0 } };
+    } };
+    const info = card._movieInfo("Test");
+    const widget = info.createView();
+    await info.load();
+    assert.equal(calls.length, 1);
+    const choices = descendants(widget, (item) => item.type === "button" && item.textContent.startsWith("Test"));
+    assert.equal(choices.length, result.matches.length);
+    await choices[0].listeners.click();
+    assert.equal(calls.length, 2);
+  }
+});
+
+test("recording selection starts one shared lookup for both responsive views", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card.hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    calls.push(message);
+    if (message.type.endsWith("/status")) return { stale: false, tmdb_enabled: true };
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+    if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+    if (message.type.endsWith("/recordings/list")) return { recordings: [{ title: "Film", recording_time: 100 }], total: 1 };
+    if (message.type.endsWith("/tmdb/search")) return { matches: [{ id: 2, title: "Film", year: "2020" }], complete: true };
+    if (message.type.endsWith("/tmdb/details")) return { movie: { id: 2, title: "Film", votes: 0 } };
+    return { folders: [], rules: [] };
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.filter((message) => message.type.includes("/tmdb/")).length, 0);
+  descendants(nodes.get("recordings"), (item) => item.className === "recording-row")[0].listeners.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(descendants(nodes.get("recording-detail"), (item) => item.className === "movie-info").length, 1);
+  assert.equal(descendants(nodes.get("recordings"), (item) => item.textContent === "No TMDB rating available.").length, 1);
+  assert.equal(descendants(nodes.get("recording-detail"), (item) => item.textContent === "No TMDB rating available.").length, 1);
+  assert.equal(calls.filter((message) => message.type.includes("/tmdb/")).length, 2);
+});
+
+test("closing a recording prevents a pending search from requesting movie details", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  let resolveSearch;
+  card.setConfig({ entry_id: "entry" });
+  card.hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    calls.push(message);
+    if (message.type.endsWith("/status")) return { stale: false, tmdb_enabled: true };
+    if (message.type.endsWith("/recordings/list")) return { recordings: [{ title: "Film", recording_time: 100 }], total: 1 };
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [] };
+    if (message.type.endsWith("/timers/list")) return { timers: [], total: 0 };
+    if (message.type.endsWith("/tmdb/search")) return new Promise((resolve) => { resolveSearch = resolve; });
+    return { folders: [], rules: [] };
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const row = descendants(nodes.get("recordings"), (item) => item.className === "recording-row")[0];
+  row.listeners.click();
+  row.listeners.click();
+  resolveSearch({ complete: true, matches: [{ id: 2, title: "Film" }] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.filter((message) => message.type.endsWith("/tmdb/search")).length, 1);
+  assert.equal(calls.filter((message) => message.type.endsWith("/tmdb/details")).length, 0);
+});
+
+test("EPG details load only the individually opened event", async () => {
+  const { card, nodes } = loadCard();
+  const calls = [];
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    calls.push(message);
+    return message.type.endsWith("/search")
+      ? { matches: [], complete: true } : { movie: { id: 1, title: "Film", votes: 0 } };
+  } };
+  card._tmdbEnabled = true;
+  const event = { title: "Film", sref: "s:", id: 1, begin_timestamp: 100, end_timestamp: 1900 };
+  card._appendEvent("events", event, false, "Film", false);
+  const details = descendants(nodes.get("events"), (item) => item.tagName === "details")[0];
+  assert.equal(calls.length, 0);
+  details.open = true;
+  await details.listeners.toggle();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  await details.listeners.toggle();
+  assert.equal(calls.length, 1);
+  const program = card._timeline._eventCard(event, "available", false, false, false);
+  assert.equal(calls.length, 1);
+  const groupDetails = descendants(program, (item) => item.tagName === "details")[0];
+  groupDetails.open = true;
+  groupDetails.listeners.toggle();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 2);
+  card._timeline._eventCard(event, "available", false, false, false, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 3);
+});
+
+test("search card preserves selected TMDB details during background refresh", async () => {
+  const { registry } = loadCard();
+  const card = new (registry.get("vuplus-search-card"))();
+  const calls = [];
+  const now = Math.floor(Date.now() / 1000);
+  const event = { id: 1, sref: "s:", title: "Film", begin_timestamp: now + 3600, end_timestamp: now + 5400, timer_status: "none" };
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "Film" });
+  card.hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    calls.push(message);
+    if (message.type.endsWith("/refresh")) return { available: true, stale: false };
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Favorites" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [{ ref: "s:", name: "Station" }] };
+    if (message.type.endsWith("/epg/search")) return { events: [event], timers_stale: false, tmdb_enabled: true };
+    if (message.type.endsWith("/tmdb/search")) return { matches: [{ id: 2, title: "Film", year: "2020" }], complete: true };
+    return { movie: { id: 2, title: "Film", votes: 0 } };
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const root = card.shadowRoot.children[1];
+  const widget = descendants(root, (item) => item.className === "movie-info")[0];
+  assert.equal(calls.filter((message) => message.type.includes("/tmdb/")).length, 0);
+  const wrapper = widget.parentNode;
+  wrapper.open = true;
+  wrapper.listeners.toggle();
+  await new Promise((resolve) => setImmediate(resolve));
+  await card._load(true, true);
+  assert.equal(descendants(root, (item) => item.className === "movie-info")[0], widget);
+  assert.equal(descendants(widget, (item) => item.textContent === "No TMDB rating available.").length, 1);
+  assert.equal(calls.filter((message) => message.type.includes("/tmdb/")).length, 2);
+});
 
 test("card picker and visual editor select the configured integration", async () => {
   const browser = { confirm() { return true; } };

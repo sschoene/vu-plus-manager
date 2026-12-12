@@ -1,5 +1,6 @@
 import { de } from "./translations/de.js";
 import { english } from "./translations/en.js";
+import { MovieInfo } from "./movie-info.js";
 
 const text = (hass, key) => (hass?.language?.toLowerCase().startsWith("de") ? de : english)[key];
 const serviceKey = (ref) => ref.replace(/:+$/, "");
@@ -234,6 +235,7 @@ class VuPlusSearchCard extends HTMLElement {
     this._events = [];
     this._expandedDescriptions = new Set();
     this._descriptions = [];
+    this._movieInfos = new Map();
   }
 
   setConfig(config) {
@@ -246,12 +248,18 @@ class VuPlusSearchCard extends HTMLElement {
     this._error = "";
     this._notice = "";
     this._events = [];
+    for (const { info } of this._movieInfos.values()) info.cancel();
+    this._movieInfos.clear();
     this._render();
     this._loadIfReady();
   }
 
   set hass(hass) {
     const changed = this._hass?.language !== hass.language || this._hass?.config?.time_zone !== hass.config.time_zone;
+    if (this._hass?.language !== hass.language) {
+      for (const { info } of this._movieInfos.values()) info.cancel();
+      this._movieInfos.clear();
+    }
     this._hass = hass;
     if (changed) this._render();
     this._loadIfReady();
@@ -265,6 +273,7 @@ class VuPlusSearchCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    for (const { info } of this._movieInfos.values()) info.cancel();
     if (this._refreshTimer != null) {
       window.clearInterval(this._refreshTimer);
       this._refreshTimer = null;
@@ -340,7 +349,16 @@ class VuPlusSearchCard extends HTMLElement {
           && event.begin_timestamp > now && event.begin_timestamp < end
           && event.title.toLocaleLowerCase().includes(query);
       }).sort((a, b) => a.begin_timestamp - b.begin_timestamp || a.title.localeCompare(b.title));
+      const movieKeys = new Set(this._events.map((event) =>
+        JSON.stringify([config.entry_id, serviceKey(event.sref), event.id, event.begin_timestamp, event.title])));
+      for (const key of this._movieInfos.keys()) {
+        if (!movieKeys.has(key) || result.tmdb_enabled !== true) {
+          this._movieInfos.get(key).info.cancel();
+          this._movieInfos.delete(key);
+        }
+      }
       this._serviceNames = serviceNames;
+      this._tmdbEnabled = result.tmdb_enabled === true;
       this._stale = result.timers_stale;
       this._error = "";
       this._loaded = true;
@@ -499,6 +517,18 @@ class VuPlusSearchCard extends HTMLElement {
         const interval = `${time.format(new Date(event.begin_timestamp * 1000))} – ${endTime}${day.format(endDate) !== group ? ` (${day.format(endDate)})` : ""}`;
         details.append(node("span", `${service} · ${interval}`, "meta"));
         const description = eventDescription(event);
+        let movieDetails;
+        if (this._tmdbEnabled && event.title) {
+          const key = JSON.stringify([this._config.entry_id, serviceKey(event.sref), event.id, event.begin_timestamp, event.title]);
+          if (!this._movieInfos.has(key)) {
+            const info = new MovieInfo(this._hass, this._config.entry_id, event.title, t);
+            const wrapper = node("details");
+            wrapper.append(node("summary", t("movieSection")), info.createView());
+            wrapper.addEventListener("toggle", () => { if (wrapper.open) info.load(); else info.cancel(); });
+            this._movieInfos.set(key, { wrapper, info });
+          }
+          movieDetails = this._movieInfos.get(key);
+        }
         if (description) {
           const key = JSON.stringify([this._config.entry_id, serviceKey(event.sref), event.id, event.begin_timestamp]);
           const preview = node("span", description.split("\n")[0], "description-preview");
@@ -516,7 +546,13 @@ class VuPlusSearchCard extends HTMLElement {
           };
           toggle.addEventListener("click", () => {
             if (this._expandedDescriptions.has(key)) this._expandedDescriptions.delete(key);
-            else this._expandedDescriptions.add(key);
+            else {
+              this._expandedDescriptions.add(key);
+              if (movieDetails) {
+                movieDetails.wrapper.open = true;
+                movieDetails.info.load();
+              }
+            }
             update();
           });
           this._focusTargets.set(`${key}:description`, toggle);
@@ -524,6 +560,7 @@ class VuPlusSearchCard extends HTMLElement {
           this._descriptions.push({ preview, toggle, multiline: description.includes("\n"), key, details });
           update();
         }
+        if (movieDetails) details.append(movieDetails.wrapper);
         const actions = node("div", undefined, "actions");
         const uncertain = this._uncertain.has(this._key(event));
         const state = this._stale || uncertain ? "unknown" : event.timer_status;

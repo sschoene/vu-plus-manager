@@ -26,6 +26,7 @@ from .const import (
 )
 from .client import ApiError, OpenWebifError
 from .coordinator import VuPlusCoordinator
+from .tmdb import TmdbError
 from .epg import Event, parse_event, parse_integer, parse_named_reference, program_rows
 from .models import InvalidResponse
 from .recordings import (
@@ -469,6 +470,7 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         {
             "available": coordinator.last_update_success,
             "radio_enabled": _radio_enabled(coordinator),
+            "tmdb_enabled": coordinator.tmdb() is not None,
             "last_success": coordinator.last_success.isoformat() if coordinator.last_success else None,
             "stale": not coordinator.last_update_success,
             "capabilities": {
@@ -1166,6 +1168,7 @@ async def websocket_epg_search(
             "timers_stale": stale,
             "timer_create_available": timer_create_available,
             "service_kind_verification_failed": service_kind_verification_failed,
+            "tmdb_enabled": coordinator.tmdb() is not None,
             "timers_last_success": (
                 coordinator.last_success.isoformat() if coordinator.last_success else None
             ),
@@ -1392,10 +1395,71 @@ async def websocket_recordings_list(
             "offset": offset,
             "services": services,
             "actions_uncertain": coordinator.recording_uncertain,
+            "tmdb_enabled": coordinator.tmdb() is not None,
             "stale": not coordinator.last_update_success if folder_id is None else False,
             "last_success": dt_util.utcnow().isoformat() if folder_id is not None else coordinator.last_success.isoformat() if coordinator.last_success else None,
         },
     )
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/tmdb/search",
+    vol.Required("entry_id"): str,
+    vol.Required("title"): vol.All(str, vol.Strip, vol.Length(min=1, max=200)),
+    vol.Required("language"): vol.In(("de", "en")),
+})
+@websocket_api.async_response
+async def websocket_tmdb_search(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Search TMDB only when explicitly enabled and requested."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    client = coordinator.tmdb()
+    if client is None:
+        connection.send_error(msg["id"], "tmdb_disabled", "TMDB is not enabled.")
+        return
+    if any(ord(char) < 32 or ord(char) == 127 for char in msg["title"]):
+        connection.send_error(msg["id"], "invalid_title", "Invalid movie title.")
+        return
+    try:
+        result = await client.search(msg["title"], msg["language"])
+    except TmdbError:
+        connection.send_error(msg["id"], "tmdb_error", "TMDB lookup failed.")
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/tmdb/details",
+    vol.Required("entry_id"): str,
+    vol.Required("movie_id"): vol.All(int, vol.Range(min=1, max=2_147_483_647)),
+    vol.Required("language"): vol.In(("de", "en")),
+})
+@websocket_api.async_response
+async def websocket_tmdb_details(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Fetch details for an explicitly selected TMDB result."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    client = coordinator.tmdb()
+    if client is None:
+        connection.send_error(msg["id"], "tmdb_disabled", "TMDB is not enabled.")
+        return
+    if type(msg["movie_id"]) is not int:
+        connection.send_error(msg["id"], "invalid_movie", "Invalid movie ID.")
+        return
+    try:
+        movie = await client.details(msg["movie_id"], msg["language"])
+    except TmdbError:
+        connection.send_error(msg["id"], "tmdb_error", "TMDB lookup failed.")
+        return
+    connection.send_result(msg["id"], {"movie": movie})
 
 
 @callback
@@ -1419,3 +1483,5 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_recording_manage)
     websocket_api.async_register_command(hass, websocket_autotimer_list)
     websocket_api.async_register_command(hass, websocket_autotimer_manage)
+    websocket_api.async_register_command(hass, websocket_tmdb_search)
+    websocket_api.async_register_command(hass, websocket_tmdb_details)

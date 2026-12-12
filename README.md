@@ -25,6 +25,9 @@ from a Vu+ receiver through its local OpenWebif interface.
   channel filtering, sorting, and pagination directly in the card.
 - Report connection freshness and unavailable capabilities.
 - Display EPG search results and recording metadata in a dashboard card.
+- Optionally look up movie information for a selected recording or EPG event
+  using TMDB. An exact, unambiguous title is selected automatically; otherwise
+  choose a movie. TMDB ratings and an optional IMDb link are shown when available.
 - Create EPG timers after an administrator explicitly enables the verified
   capability for this receiver. This is disabled by default.
 - With separate administrator opt-in, create disabled manual timers, including
@@ -48,7 +51,9 @@ from a Vu+ receiver through its local OpenWebif interface.
 
 The card uses Home Assistant's authenticated WebSocket API; the integration
 does not currently provide entities.
-Receiver data remains on the receiver; no external cloud service is required.
+No external cloud service is required for the receiver features. The optional
+TMDB lookup is disabled by default. When enabled, opening an individual
+recording or program's details automatically sends its title to TMDB.
 
 For API contracts, receiver endpoints and safety limits, see the
 [interface documentation](docs/interfaces/README.md).
@@ -91,6 +96,28 @@ implementation has local tests and profile-specific receiver observations,
 but timer-management and timer-edit HA acceptance remains open; see
 [safety and evidence](docs/interfaces/safety-and-evidence.md) and
 [receiver acceptance](docs/device-acceptance.md).
+
+### Optional TMDB movie information
+
+Obtain a TMDB API Read Access Token from your own TMDB account. In the
+integration's options, enable TMDB and enter the token. Home Assistant stores
+the token with the integration configuration; it is not shown again in the
+options form. Leave the token field empty to retain it, enter a new token to
+replace it, or disable TMDB and select the removal option to delete it.
+
+Open a recording's details or an individual EPG event's details to send its
+title and language to TMDB. A single exact title match is selected automatically
+only when the entire search result set fits on the first page. Otherwise,
+choose from the displayed candidates. The chosen movie ID is then sent to TMDB
+to retrieve details. You can choose another movie if an automatic match is
+incorrect; a recording date is never treated as a release year.
+Successful results are cached in memory for up to 24 hours, with at most
+256 cached entries. Turning the option off prevents further lookups.
+TMDB's own terms and privacy policy apply; its free API has usage conditions,
+including non-commercial use. No IMDb rating is requested.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+The bundled logo is supplied by [TMDB](https://www.themoviedb.org/about/logos-attribution).
 
 ## Installation
 
