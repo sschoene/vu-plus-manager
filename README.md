@@ -53,7 +53,8 @@ The card uses Home Assistant's authenticated WebSocket API; the integration
 does not currently provide entities.
 No external cloud service is required for the receiver features. The optional
 TMDB lookup is disabled by default. When enabled, opening an individual
-recording or program's details automatically sends its title to TMDB.
+recording or program's details automatically sends its title to TMDB; available
+posters are loaded directly from TMDB by the viewer's browser.
 
 For API contracts, receiver endpoints and safety limits, see the
 [interface documentation](docs/interfaces/README.md).
@@ -111,10 +112,15 @@ only when the entire search result set fits on the first page. Otherwise,
 choose from the displayed candidates. The chosen movie ID is then sent to TMDB
 to retrieve details. You can choose another movie if an automatic match is
 incorrect; a recording date is never treated as a release year.
+When a poster is available, the browser loads it from `image.tmdb.org`, exposing
+the viewer's IP address to TMDB. No API token is sent to the browser. A missing
+or unavailable poster does not prevent the other movie details from being shown.
 Successful results are cached in memory for up to 24 hours, with at most
 256 cached entries. Turning the option off prevents further lookups.
 TMDB's own terms and privacy policy apply; its free API has usage conditions,
-including non-commercial use. No IMDb rating is requested.
+including non-commercial use. While TMDB is enabled, its attribution appears
+once in the footer of each manager or standalone search card. No IMDb rating is
+requested.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 The bundled logo is supplied by [TMDB](https://www.themoviedb.org/about/logos-attribution).

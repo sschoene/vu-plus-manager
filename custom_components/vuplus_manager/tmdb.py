@@ -16,6 +16,7 @@ _CACHE_SECONDS = 86400
 _MAX_CACHE = 256
 _MAX_RESPONSE = 1_000_000
 _IMDB_ID = re.compile(r"tt[0-9]{7,10}")
+_POSTER_PATH = re.compile(r"/[A-Za-z0-9_-]{1,128}\.(?:jpg|jpeg|png|webp)")
 
 
 class TmdbError(Exception):
@@ -119,7 +120,7 @@ class TmdbClient:
         return result
 
     async def details(self, movie_id: int, language: str) -> dict[str, Any]:
-        """Return a path-free subset of movie information."""
+        """Return a validated subset of movie information."""
         async with self._lock:
             if not self._enabled():
                 raise TmdbError("TMDB is disabled")
@@ -139,6 +140,9 @@ class TmdbClient:
                 or type(votes) is not int or votes < 0):
             raise TmdbError("Invalid TMDB movie details")
         imdb = external.get("imdb_id")
+        poster = payload.get("poster_path")
+        if poster is not None and (not isinstance(poster, str) or not _POSTER_PATH.fullmatch(poster)):
+            raise TmdbError("Invalid TMDB poster path")
         date, overview = payload.get("release_date"), payload.get("overview")
         result = {
             "id": movie_id, "title": payload["title"],
@@ -146,6 +150,7 @@ class TmdbClient:
             "overview": overview if isinstance(overview, str) else "",
             "rating": rating, "votes": votes,
             "imdb_id": imdb if isinstance(imdb, str) and _IMDB_ID.fullmatch(imdb) else None,
+            "poster_path": poster,
         }
         self._store(key, result)
         return result

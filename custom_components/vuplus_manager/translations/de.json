@@ -36,7 +36,7 @@
     "step": {
       "init": {
         "title": "Receiver-Funktionen",
-        "description": "Radio-Browsing ist schreibgeschützt. Ist TMDB aktiviert, wird beim Öffnen der Details einer Aufnahme oder Sendung deren Titel automatisch an TMDB übertragen. Das Token-Feld leer lassen, um das gespeicherte Token zu behalten. Schreibaktionen nur nach isolierten Tests und bestätigter Bereinigung auf diesem Receiver aktivieren. Freigegebene Aktionen stehen Nutzern mit HA-weiten Steuerungsrechten zur Verfügung, nicht jedoch Nutzern mit reinen Leserechten. Das Löschen von Aufnahmen kann endgültig sein und folgt den Papierkorbeinstellungen des Receivers.",
+        "description": "Radio-Browsing ist schreibgeschützt. Ist TMDB aktiviert, wird beim Öffnen der Details einer Aufnahme oder Sendung deren Titel automatisch an TMDB übertragen; verfügbare Poster lädt der Browser direkt von TMDB, wobei seine IP-Adresse übermittelt wird. Das Token-Feld leer lassen, um das gespeicherte Token zu behalten. Schreibaktionen nur nach isolierten Tests und bestätigter Bereinigung auf diesem Receiver aktivieren. Freigegebene Aktionen stehen Nutzern mit HA-weiten Steuerungsrechten zur Verfügung, nicht jedoch Nutzern mit reinen Leserechten. Das Löschen von Aufnahmen kann endgültig sein und folgt den Papierkorbeinstellungen des Receivers.",
         "data": {
           "include_radio": "Radio in die schreibgeschützte Programmauswahl aufnehmen",
           "enable_tmdb": "Optionale TMDB-Filminformationen aktivieren",

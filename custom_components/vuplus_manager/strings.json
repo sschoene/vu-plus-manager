@@ -36,7 +36,7 @@
     "step": {
       "init": {
         "title": "Receiver capabilities",
-        "description": "Radio browsing is read-only. If TMDB is enabled, opening recording or program details automatically sends that title to TMDB. Leave the token blank to keep the current token. Enable write actions only after isolated tests and cleanup on this receiver. Enabled actions are available to users with HA-wide control permissions, not read-only users. Recording deletion may be permanent and follows receiver trash settings.",
+        "description": "Radio browsing is read-only. If TMDB is enabled, opening recording or program details automatically sends that title to TMDB; available posters are loaded directly from TMDB by the viewer's browser, revealing its IP address. Leave the token blank to keep the current token. Enable write actions only after isolated tests and cleanup on this receiver. Enabled actions are available to users with HA-wide control permissions, not read-only users. Recording deletion may be permanent and follows receiver trash settings.",
         "data": {
           "include_radio": "Include Radio in read-only program browsing",
           "enable_tmdb": "Enable optional TMDB movie information",

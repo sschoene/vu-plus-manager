@@ -53,6 +53,10 @@ class Element {
     this[name] = value;
   }
 
+  getAttribute(name) {
+    return this[name] ?? null;
+  }
+
   /** Track programmatic focus for keyboard and dialog return-focus checks. */
   focus() {
     this.focused = true;
@@ -134,7 +138,7 @@ function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   const movie = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/movie-info.js"), "utf8");
   const searchCard = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/epg-search-card.js"), "utf8");
   const withoutImports = (module) => module.replace(/^import .*;\n/gm, "");
-  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${movie.replace("export class MovieInfo", "class MovieInfo")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(searchCard)}\n${withoutImports(source)}`;
+  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${movie.replace("export class MovieInfo", "class MovieInfo")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(searchCard).replace("export function hasDeleteDetails", "function hasDeleteDetails")}\n${withoutImports(source)}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(name, component) { registry.set(name, component); if (name === "vuplus-manager-card") Card = component; } },
@@ -176,7 +180,100 @@ test("TMDB automatically loads one complete exact match and renders safe links",
   assert.deepEqual(links.map((item) => item.href), [
     "https://www.themoviedb.org/movie/2", "https://www.imdb.com/title/tt1234567/",
   ]);
-  assert.equal(descendants(widget, (item) => item.tagName === "img")[0].src, "/vuplus_manager/tmdb-logo.svg");
+  assert.deepEqual(links.map((item) => item.textContent), ["TMDB ↗", "IMDb ↗"]);
+  assert.equal(descendants(widget, (item) => item.className === "tmdb-credit").length, 0);
+  assert.doesNotMatch(visibleText(widget), /not endorsed or certified by TMDB/);
+});
+
+test("TMDB posters use only validated paths and show a useful error if loading fails", async () => {
+  for (const [posterPath, expected] of [
+    ["/safe_poster.jpg", "https://image.tmdb.org/t/p/w185/safe_poster.jpg"],
+    [null, null],
+    ["//attacker.example/poster.jpg", null],
+    ["/../poster.jpg", null],
+  ]) {
+    const { card } = loadCard();
+    card._config = { entry_id: "entry" };
+    card._hass = { language: "en", async callWS(message) {
+      if (message.type.endsWith("/search")) return { complete: true, matches: [{ id: 2, title: "Test" }] };
+      return { movie: { id: 2, title: "Test", votes: 42, rating: 7.151, poster_path: posterPath } };
+    } };
+    const info = card._movieInfo("Test");
+    const widget = info.createView();
+    await info.load();
+    const images = descendants(widget, (item) => item.tagName === "img");
+    const poster = images.find((item) => item.src.startsWith("https://image.tmdb.org/"));
+    assert.equal(poster?.src ?? null, expected);
+    if (poster) {
+      assert.equal(poster.referrerPolicy, "no-referrer");
+      assert.match(visibleText(widget), /7\.2 \/ 10/);
+      poster.listeners.error();
+      assert.equal(poster.hidden, true);
+      assert.match(visibleText(widget), /Could not load the movie poster/);
+    }
+  }
+});
+
+test("manager footer follows the TMDB option and survives status errors", async () => {
+  const { card, nodes } = loadCard();
+  let enabled = false;
+  let fail = false;
+  card.setConfig({ entry_id: "entry" });
+  card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS() {
+    if (fail) throw new Error("offline");
+    return { stale: false, tmdb_enabled: enabled };
+  } };
+  const footer = nodes.get("tmdb-footer");
+  await card._loadStatus();
+  assert.equal(footer.children.length, 0);
+  enabled = true;
+  await card._loadStatus();
+  assert.equal(footer.children.length, 1);
+  assert.equal(footer.children[0].tagName, "footer");
+  assert.equal(descendants(footer, (item) => item.tagName === "img")[0].src, "/vuplus_manager/tmdb-logo.svg");
+  assert.match(visibleText(footer), /not endorsed or certified by TMDB/);
+  fail = true;
+  await card._loadStatus();
+  assert.equal(footer.children.length, 1);
+  fail = false;
+  enabled = false;
+  await card._loadStatus();
+  assert.equal(footer.children.length, 0);
+});
+
+test("standalone search footer follows the TMDB option on background refresh", async () => {
+  const { registry } = loadCard();
+  const card = new (registry.get("vuplus-search-card"))();
+  let enabled = true;
+  card.setConfig({ entry_id: "entry", bouquet: "bouquet:", query: "Film" });
+  card.hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    if (message.type.endsWith("/refresh")) return { available: true, stale: false };
+    if (message.type.endsWith("/epg/bouquets")) return { bouquets: [{ ref: "bouquet:", name: "Favorites" }] };
+    if (message.type.endsWith("/epg/services")) return { services: [] };
+    return { events: [], timers_stale: false, tmdb_enabled: enabled };
+  } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const root = card.shadowRoot.children[1];
+  assert.equal(descendants(root, (item) => item.className === "tmdb-credit").length, 1);
+  assert.match(visibleText(root), /not endorsed or certified by TMDB/);
+  enabled = false;
+  await card._load(true, true);
+  assert.equal(descendants(root, (item) => item.className === "tmdb-credit").length, 0);
+});
+
+test("long descriptions remain available through the show-more control", async () => {
+  const { card } = loadCard();
+  const description = "A".repeat(220);
+  const view = card._description(description);
+  const paragraph = descendants(view, (item) => item.tagName === "p")[0];
+  const toggle = descendants(view, (item) => item.tagName === "button")[0];
+  assert.equal(paragraph["data-collapsed"], "true");
+  toggle.listeners.click();
+  assert.equal(paragraph["data-collapsed"], "false");
+  assert.equal(toggle["aria-expanded"], "true");
+  assert.equal(paragraph.textContent, description);
+  toggle.listeners.click();
+  assert.equal(paragraph["data-collapsed"], "true");
 });
 
 test("ambiguous or incomplete searches require a movie selection", async () => {
@@ -816,6 +913,14 @@ test("EPG intervals use the requested local dates and 24-hour times", () => {
   assert.equal(card._formatEventInterval(seconds("2026-12-31T22:30:00Z"), seconds("2026-12-31T23:30:00Z")), "31.12.26 23:30 - 01.01.27 00:30");
 });
 
+test("compact program details retain the end date across midnight", () => {
+  const { card } = loadCard();
+  card._hass = { language: "de", config: { time_zone: "Europe/Berlin" } };
+  const start = Date.parse("2026-12-03T22:30:00Z") / 1000;
+  assert.equal(card._formatProgramDetailInterval(start, start + 1800), "Do., 03.12. · 23:30 – Fr., 04.12. · 00:00");
+  assert.equal(card._formatProgramDetailInterval(start, start + 1200), "Do., 03.12. · 23:30 – 23:50");
+});
+
 test("date formatters are reused and refreshed when language or time zone changes", () => {
   const calls = [];
   const intl = { DateTimeFormat: function(locale, options) {
@@ -1413,7 +1518,7 @@ test("combined timer control never offers creation for stale or unavailable stat
   const event = { title: "Program", timer_status: "none" };
   const eligible = card._timerControl(event, true, "Program", false);
   assert.equal(eligible.type, "button");
-  assert.equal(eligible.textContent, "No timer · Create");
+  assert.equal(eligible.textContent, "Create timer");
   assert.match(eligible["aria-label"], /Create timer: Program/);
   card._timerBusy = true;
   assert.equal(card._timerControl(event, true, "Program", false).disabled, true);
@@ -1612,7 +1717,7 @@ test("recording rows group by local date and show one selected detail panel", as
   rows[0].listeners.click();
   assert.equal(rows[0]["aria-pressed"], "true");
   assert.equal(nodes.get("recording-detail").hidden, false);
-  assert.equal(descendants(nodes.get("recording-detail"), (item) => item.className === "recording-description")[0].textContent, "First line\nMore details");
+  assert.equal(descendants(nodes.get("recording-detail"), (item) => item.className === "detail-description")[0].children[1].textContent, "First line\nMore details");
   assert.equal(descendants(list, (item) => item.className === "recording-detail recording-inline-detail")[0].hidden, false);
   rows[1].listeners.click();
   assert.equal(rows[0]["aria-pressed"], "false");
@@ -1679,7 +1784,7 @@ test("finished recording deletion is in the details and retains its distinct con
   const button = descendants(detail, (child) => child.className === "danger")[0];
   assert.equal(visibleText(button), "Delete recording");
   assertDeleteIcon(button);
-  assert.equal(descendants(detail, (child) => child.className === "recording-description")[0].textContent, "Description");
+  assert.equal(descendants(detail, (child) => child.className === "detail-description")[0].children[1].textContent, "Description");
   await button.listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/recordings/manage")).length, 0);
   assert.match(confirmations[0], /Delete recording.*Test.*Station.*companion files.*permanent/);
@@ -1830,7 +1935,7 @@ test("card creates only an eligible timer and refreshes the search", async () =>
   nodes.get("query").value = "Test";
   await card._search();
   const button = nodes.get("events").children[0].children.at(-1);
-  assert.equal(button.textContent, "No timer · Create");
+  assert.equal(button.textContent, "Create timer");
   await button.listeners.click();
   assert.equal(calls.filter((call) => call.type.endsWith("/timer/create")).length, 1);
   assert.equal(calls.find((call) => call.type.endsWith("/timer/create")).confirm, true);
@@ -2150,8 +2255,8 @@ test("card displays distinct long EPG descriptions as text", async () => {
   await card._search();
   const [first, second] = nodes.get("events").children;
   assert.equal(descendants(first, (node) => node.tagName === "summary")[0].textContent, "Details");
-  assert.equal(first._detailsBody.children[0].textContent, "Short\n\n<img src=x onerror=alert(1)>");
-  assert.equal(second._detailsBody.children[0].textContent, "Same description");
+  assert.equal(descendants(first._detailsBody, (node) => node.tagName === "p")[0].textContent, "Short\n\n<img src=x onerror=alert(1)>");
+  assert.equal(descendants(second._detailsBody, (node) => node.tagName === "p")[0].textContent, "Same description");
   assert.equal(descendants(first, (node) => node.tagName === "details")[0].open, false);
 });
 
@@ -2191,6 +2296,64 @@ test("card creates an eligible browsed event and reloads the bouquet", async () 
   assert.equal(calls.filter((call) => call.type.endsWith("/epg/current")).length, 2);
   descendants(nodes.get("browse-events"), (node) => node.className === "program-bar")[0].listeners.click();
   assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.textContent === "Timer active").length, 1);
+});
+
+test("EPG removal requires a safe timer and confirms its actual identity", async () => {
+  const confirmations = [];
+  let confirmed = false;
+  const { card } = loadCard({ confirm(message) { confirmations.push(message); return confirmed; } });
+  const requests = [];
+  card._config = { entry_id: "entry" };
+  card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS(request) {
+    requests.push(request);
+    return { outcome: "deleted" };
+  } };
+  card._loadTimers = async () => {};
+  const start = Math.floor(Date.now() / 1000) + 3600;
+  const event = {
+    id: 42, sref: "service:", title: "Movie", begin_timestamp: start, end_timestamp: start + 3600,
+    timer_status: "active", timer_delete_token: "a".repeat(64),
+    timer_delete_details: { name: "Actual timer", begin: start - 300, end: start + 3900 },
+  };
+  const button = card._timerControl(event, false, "Movie", false, "Station");
+  assert.equal(button.textContent, "Remove timer");
+  assert.equal(card._timerControl(event, false, "Movie", true).tagName, "span");
+  assert.equal(card._timerControl({ ...event, timer_delete_token: "invalid" }, false, "Movie", false).tagName, "span");
+  assert.equal(card._timerControl({ ...event, timer_status: "disabled" }, false, "Movie", false).tagName, "button");
+  await button.listeners.click();
+  assert.equal(requests.length, 0);
+  assert.match(confirmations[0], /Actual timer/);
+  assert.match(confirmations[0], /Station/);
+  assert.match(confirmations[0], /Other programs/);
+  confirmed = true;
+  await button.listeners.click();
+  assert.equal(requests.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests[0])), {
+    type: "vuplus_manager/timer/manage", entry_id: "entry", action: "delete", token: "a".repeat(64),
+    confirm: true, epg_event: { sref: "service:", id: 42, begin_timestamp: start, end_timestamp: start + 3600 },
+  });
+});
+
+test("EPG removal refuses expired events and blocks uncertain retries", async () => {
+  const { card } = loadCard();
+  card._config = { entry_id: "entry" };
+  let requests = 0;
+  card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS() {
+    requests += 1;
+    throw new Error("Connection lost");
+  } };
+  card._loadTimers = async () => {};
+  const start = Math.floor(Date.now() / 1000) + 3600;
+  const event = { id: 42, sref: "service:", title: "Movie", begin_timestamp: start, end_timestamp: start + 3600,
+    timer_status: "active", timer_delete_token: "a".repeat(64),
+    timer_delete_details: { name: "Timer", begin: start, end: start + 3600 } };
+  await card._deleteEpgTimer({ ...event, begin_timestamp: start - 7200 }, "Station");
+  assert.equal(requests, 0);
+  await card._deleteEpgTimer(event, "Station");
+  assert.equal(requests, 1);
+  assert.equal(card._timerControl(event, false, "Movie", false).tagName, "span");
+  await card._deleteEpgTimer(event, "Station");
+  assert.equal(requests, 1);
 });
 
 test("card offers confirmed actions only for manageable fresh timers", async () => {

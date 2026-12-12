@@ -26,7 +26,7 @@ function eventDescription(event) {
 }
 
 /** Require complete timer details before offering a destructive action. */
-function hasDeleteDetails(event) {
+export function hasDeleteDetails(event) {
   const details = event.timer_delete_details;
   return typeof event.timer_delete_token === "string" && /^[0-9a-f]{64}$/.test(event.timer_delete_token)
     && details && typeof details.name === "string" && details.name.trim()
@@ -248,6 +248,7 @@ class VuPlusSearchCard extends HTMLElement {
     this._error = "";
     this._notice = "";
     this._events = [];
+    this._tmdbEnabled = false;
     for (const { info } of this._movieInfos.values()) info.cancel();
     this._movieInfos.clear();
     this._render();
@@ -476,7 +477,8 @@ class VuPlusSearchCard extends HTMLElement {
     this._status.className = "status";
     this._status.setAttribute("role", "status");
     this._results = node("div");
-    card.append(header, this._status, this._results);
+    this._credit = node("div");
+    card.append(header, this._status, this._results, this._credit);
     this.shadowRoot.replaceChildren(style, card);
     this._renderResults();
     this._syncControls();
@@ -490,6 +492,7 @@ class VuPlusSearchCard extends HTMLElement {
     this._focusTargets = new Map();
     this._actionButtons = [];
     const t = (key) => text(this._hass, key);
+    this._credit.replaceChildren(...(this._tmdbEnabled ? [MovieInfo.credit(t)] : []));
     const results = node("div");
     const visibleEvents = this._events.filter((event) => event.begin_timestamp > Date.now() / 1000);
     if (!this._loading && !this._error && this._loaded && !visibleEvents.length) results.append(node("p", t("noEvents")));

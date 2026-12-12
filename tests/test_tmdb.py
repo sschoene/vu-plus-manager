@@ -34,7 +34,8 @@ async def test_search_details_and_cache(hass, aiohttp_server):
         calls.append(("details", request.match_info["id"]))
         return web.json_response({"id": 2, "title": "Test", "release_date": "2022-01-01",
                                   "overview": "Description", "vote_average": 7.5,
-                                  "vote_count": 42, "external_ids": {"imdb_id": "tt1234567"}})
+                                  "vote_count": 42, "poster_path": "/example-poster.jpg",
+                                  "external_ids": {"imdb_id": "tt1234567"}})
 
     app = web.Application()
     app.router.add_get("/3/search/movie", search)
@@ -46,9 +47,28 @@ async def test_search_details_and_cache(hass, aiohttp_server):
     assert await client.search("Test", "de") == matches
     result = await client.details(2, "de")
     assert result["imdb_id"] == "tt1234567"
+    assert result["poster_path"] == "/example-poster.jpg"
     assert result["rating"] == 7.5 and result["votes"] == 42
     assert await client.details(2, "de") == result
     assert calls == [("search", "Test", "Bearer example-token"), ("details", "2")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("poster", [None, "/poster_2.png", "//evil.example/x.jpg", "/../x.jpg", "https://evil.example/x.jpg"])
+async def test_movie_poster_path_is_validated(hass, aiohttp_server, poster):
+    async def details(request):
+        return web.json_response({"id": 2, "title": "Test", "vote_average": 7,
+                                  "vote_count": 10, "poster_path": poster, "external_ids": {}})
+
+    app = web.Application()
+    app.router.add_get("/3/movie/{id}", details)
+    server = await aiohttp_server(app)
+    client = TmdbClient(async_get_clientsession(hass), "example-token", base_url=str(server.make_url("/3")).rstrip("/"))
+    if poster is None or poster == "/poster_2.png":
+        assert (await client.details(2, "en"))["poster_path"] == poster
+    else:
+        with pytest.raises(TmdbError, match="poster path"):
+            await client.details(2, "en")
 
 
 @pytest.mark.asyncio

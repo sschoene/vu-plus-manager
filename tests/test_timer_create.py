@@ -1135,6 +1135,63 @@ async def test_epg_search_time_covered_timer_delete_is_unique(hass, hass_ws_clie
 
 
 @pytest.mark.asyncio
+async def test_current_program_delete_details_require_fresh_authorized_unique_tv_timer(
+    hass, hass_ws_client, hass_read_only_access_token,
+):
+    """Expose the same guarded deletion identity in timeline events as in search."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},
+        options={"enable_timer_management": True, "include_radio": True},
+    )
+    entry.add_to_hass(hass)
+    timer = {**MANUAL, "eit": 42, "disabled": 0, "state": 0}
+    now = EVENT["begin_timestamp"] - 3600
+
+    async def window(_bouquet, start):
+        return (EVENT,) if EVENT["begin_timestamp"] < start + 7200 and EVENT["begin_timestamp"] + EVENT["duration_sec"] > start else ()
+
+    with (
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_snapshot",
+              new_callable=AsyncMock, return_value=ReceiverData((timer,), ())),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquets",
+              new_callable=AsyncMock, return_value=[{"ref": "bouquet:", "name": "Station"}]),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_services",
+              new_callable=AsyncMock, return_value=({"servicereference": "service:", "servicename": "Station"},)),
+        patch("custom_components.vuplus_manager.client.OpenWebifClient.async_get_bouquet_epg", side_effect=window),
+        patch("custom_components.vuplus_manager.websocket_api.dt_util") as clock,
+    ):
+        clock.utcnow.return_value.timestamp.return_value = now
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        admin = await hass_ws_client()
+        readonly = await hass_ws_client(access_token=hass_read_only_access_token)
+        request = {"type": f"{DOMAIN}/epg/current", "entry_id": entry.entry_id,
+                   "kind": "tv", "bouquet": "bouquet:", "day_offset": 0}
+
+        async def event_for(ws, message):
+            await ws.send_json_auto_id(message.copy())
+            response = await ws.receive_json()
+            assert response["success"]
+            return response["result"]["programs"][0]["events"][0]
+
+        event = await event_for(admin, request)
+        assert len(event["timer_delete_token"]) == 64
+        assert event["timer_delete_details"] == {"name": timer["name"], "begin": timer["begin"], "end": timer["end"]}
+        assert "timer_delete_token" not in await event_for(readonly, request)
+        assert "timer_delete_token" not in await event_for(admin, {**request, "kind": "radio"})
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        for timers in ((timer, timer), ({**timer, "repeated": 1},), ({**timer, "state": 2},)):
+            coordinator.data = ReceiverData(timers, ())
+            assert "timer_delete_token" not in await event_for(admin, request)
+        coordinator.data = ReceiverData((timer,), ())
+        coordinator.last_update_success = False
+        assert "timer_delete_token" not in await event_for(admin, request)
+        coordinator.last_update_success = True
+        hass.config_entries.async_update_entry(entry, options={"enable_timer_management": False, "include_radio": True})
+        assert "timer_delete_token" not in await event_for(admin, request)
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 async def test_epg_delete_rechecks_association_against_current_receiver_timers(hass, hass_ws_client):
     """Reject an association that becomes ambiguous before the confirmed deletion."""
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "receiver.local", CONF_SCHEME: "http", CONF_PORT: 80},

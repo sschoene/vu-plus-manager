@@ -91,19 +91,23 @@ export class CardLayout {
       .recording-meta, .recording-preview { color: var(--manager-muted); font-size: .85rem; }
       .recording-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       .recording-arrow { color: var(--manager-muted); font-size: 1.4rem; }
-      .recording-detail { min-width: 0; padding: 18px; border: 1px solid var(--manager-border); border-radius: 12px; background: var(--secondary-background-color, #f3f5f7); overflow-wrap: anywhere; }
+      .recording-detail { min-width: 0; padding: 20px; border: 1px solid var(--manager-border); border-radius: 14px; background: var(--card-background-color, #fff); overflow-wrap: anywhere; }
       .recording-detail h3 { color: var(--manager-muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
-      .recording-detail-title { display: block; margin-bottom: 16px; font-size: 1.05rem; }
+      .recording-detail-title { display: block; margin-bottom: 16px; font-size: 1.2rem; line-height: 1.3; }
       .recording-fact { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0; font-size: .9rem; }
       .recording-fact span:first-child { color: var(--manager-muted); }
       .recording-fact span:last-child { text-align: right; }
       .recording-description { white-space: pre-wrap; border-top: 1px solid var(--manager-border); padding-top: 14px; }
+      .detail-description { width: 100%; margin-top: 18px; }
+      .detail-description p { margin: 8px 0; white-space: pre-wrap; line-height: 1.55; }
+      .detail-description p[data-collapsed="true"] { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+      button.detail-description-toggle { display: inline-block; min-height: 36px; border: 0; padding: 4px 0; color: var(--primary-color, #03a9f4); background: transparent; }
       .recording-detail button.danger { width: 100%; }
       .recording-delete-hint { font-size: .8rem; margin-bottom: 0; }
       .recording-inline-detail { margin: 0 0 10px; }
       #recording-detail { display: none; }
       .collection-detail { margin: 0 0 10px; }
-      .collection-detail .item-body { border: 0; padding: 0; }
+      .collection-detail .item-body { border: 1px solid var(--manager-border); border-radius: 12px; padding: 14px; background: var(--secondary-background-color, #f3f5f7); }
       .collection-detail .item-body > label, .collection-detail .item-body > input { flex: 1 0 100%; }
       .auto-field-hint { font-size: .78rem; line-height: 1.4; }
       .collection-detail .item-header-actions { display: flex; flex: 1 0 100%; order: 10; }
@@ -138,15 +142,29 @@ export class CardLayout {
       .program-bar-time { margin-inline-start: 8px; font-weight: normal; opacity: .8; }
       .timeline-now { position: absolute; top: 0; bottom: 0; width: 2px; z-index: 2; background: var(--warning-color, #e4a941); pointer-events: none; }
       .timeline-now-label { position: absolute; top: 0; transform: translateX(-50%); color: var(--primary-text-color, #212121); background: var(--warning-color, #e4a941); border-radius: 4px; padding: 1px 5px; font-size: .7rem; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 3; }
-      #program-dialog { position: fixed; inset: 50% 24px auto auto; transform: translateY(-50%); margin: 0; width: min(390px, calc(100vw - 32px)); max-width: none; }
-      #program-dialog::backdrop { background: rgb(0 0 0 / 12%); }
-      #program-dialog-body { display: grid; gap: 14px; }
-      .program-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+      #program-dialog { position: fixed; inset: 20px 24px 20px auto; transform: none; margin: 0; width: min(440px, calc(100vw - 32px)); height: calc(100dvh - 40px); max-width: none; max-height: calc(100dvh - 40px); overflow: hidden; }
+      #program-dialog[open] { display: flex; flex-direction: column; }
+      #program-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+      .program-dialog-heading { flex: none; margin: -20px -20px 20px; padding: 20px; border-bottom: 1px solid var(--manager-border); }
+      .program-dialog-heading h2 { font-size: 1rem; }
+      .program-dialog-eyebrow { margin-bottom: 5px; color: var(--manager-muted); font-size: .75rem; text-transform: uppercase; }
+      #program-dialog-close { flex: none; width: 44px; height: 44px; padding: 0; border: 0; color: var(--manager-muted); }
+      #program-dialog-body { display: grid; gap: 14px; min-height: 0; overflow-y: auto; }
+      #program-dialog[data-single="true"] #program-dialog-body { display: flex; flex: 1 1 auto; flex-direction: column; }
+      #program-dialog[data-single="true"] .program-card { flex: 1 0 auto; }
+      .program-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+      .program-card > strong { font-size: 1.35rem; line-height: 1.25; }
       .program-card + .program-card { border-top: 1px solid var(--manager-border); padding-top: 14px; }
       .program-kind, .program-time, .program-candidate { color: var(--manager-muted); font-size: .8rem; }
+      .program-card[data-selected="true"] > .program-kind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       .program-card p { margin: 4px 0; white-space: pre-wrap; }
       .timer-control { font-size: .8rem; line-height: 1.3; }
       button.timer-control { min-height: 44px; padding: 5px 9px; }
+      button.timer-control[data-action="create"] { color: var(--primary-color, #03a9f4); border-color: currentColor; }
+      button.timer-control[data-action="delete"] { color: var(--error-color, #b71c1c); border-color: currentColor; }
+      .program-card[data-selected="true"] > button.timer-control { position: sticky; bottom: 0; width: 100%; max-width: none; min-height: 46px; margin-top: auto; padding: 12px 16px; border: 0; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); font-size: .875rem; font-weight: 700; z-index: 1; }
+      .program-card[data-selected="true"] > button.timer-control[data-action="delete"] { background: var(--error-color, #b71c1c); color: #fff; }
+      .program-card[data-selected="true"] > button.timer-control:hover:not(:disabled) { filter: brightness(.92); }
       .item-row > .timer-control { grid-column: 2; grid-row: 1; margin: 0; align-self: start; justify-self: end; }
       .pages { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--manager-border); padding-top: 16px; margin-top: 8px; }
       fieldset { border: 1px solid var(--divider-color, #ddd); border-radius: 8px; width: 100%; min-width: 0; margin: 0; }
@@ -167,7 +185,7 @@ export class CardLayout {
         .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }
       @container (min-width: 850px) {
-        .recordings-layout { grid-template-columns: minmax(0, 1fr) minmax(270px, 330px); }
+        .recordings-layout { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); }
         #recording-detail { display: block; }
         .recording-inline-detail { display: none; }
         .collection-side { display: block; }
@@ -190,7 +208,7 @@ export class CardLayout {
         .collection-status-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       }
       @media (max-width: 600px) {
-        #program-dialog { inset: auto 0 0; transform: none; width: 100%; max-height: 75dvh; border-radius: 14px 14px 0 0; }
+        #program-dialog { inset: auto 0 0; width: 100%; height: auto; max-height: 85dvh; border-radius: 14px 14px 0 0; }
       }
     </style>`;
   }
@@ -209,6 +227,7 @@ export class CardLayout {
       search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
       filter: '<path d="M3 4h18l-7 8v7l-4 2v-9L3 4Z"/>',
       add: '<path d="M12 5v14M5 12h14"/>',
+      close: '<path d="M5 5l14 14M19 5 5 19"/>',
     };
     return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shapes[name]}</svg>`;
   }

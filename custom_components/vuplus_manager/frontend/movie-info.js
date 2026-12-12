@@ -14,14 +14,62 @@ export class MovieInfo {
   }
 
   /** Create a view whose state follows the shared lookup. */
-  createView() {
+  createView(description = "") {
     const root = document.createElement("section");
     root.className = "movie-info";
-    root.style.margin = "12px 0";
-    root.style.overflowWrap = "anywhere";
+    root.descriptionText = description;
     this.views.push(root);
     this.renderView(root);
     return root;
+  }
+
+  /** Create the shared, always-visible TMDB attribution for a card footer. */
+  static credit(t) {
+    const footer = document.createElement("footer");
+    footer.className = "tmdb-credit";
+    footer.setAttribute("aria-label", t("movieCredits"));
+    const style = document.createElement("style");
+    style.textContent = `.tmdb-credit { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--divider-color, #ddd); color: var(--secondary-text-color, #666); font-size: .75rem; line-height: 1.45; }
+      .tmdb-credit-heading { color: var(--primary-text-color, #212121); font-weight: 600; }
+      .tmdb-credit img { width: 90px; height: auto; }`;
+    const heading = document.createElement("span");
+    heading.className = "tmdb-credit-heading";
+    heading.textContent = t("movieCredits");
+    const logo = document.createElement("img");
+    logo.src = "/vuplus_manager/tmdb-logo.svg";
+    logo.alt = "TMDB";
+    logo.width = 90;
+    const notice = document.createElement("span");
+    notice.textContent = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
+    footer.append(style, heading, logo, notice);
+    return footer;
+  }
+
+  /** Show a compact description while retaining the complete receiver text. */
+  static description(text, t) {
+    const section = document.createElement("section");
+    section.className = "detail-description";
+    const heading = document.createElement("strong");
+    heading.textContent = t("senderDescription");
+    const paragraph = document.createElement("p");
+    paragraph.textContent = text;
+    section.append(heading, paragraph);
+    if (text.length > 180) {
+      paragraph.setAttribute("data-collapsed", "true");
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "detail-description-toggle";
+      toggle.textContent = t("searchCardShowMore");
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.addEventListener("click", () => {
+        const expanded = toggle.getAttribute("aria-expanded") !== "true";
+        toggle.setAttribute("aria-expanded", String(expanded));
+        paragraph.setAttribute("data-collapsed", String(!expanded));
+        toggle.textContent = t(expanded ? "searchCardShowLess" : "searchCardShowMore");
+      });
+      section.append(toggle);
+    }
+    return section;
   }
 
   /** Search once when the user opens a particular item's details. */
@@ -110,8 +158,31 @@ export class MovieInfo {
     };
     const output = node("div");
     output.setAttribute("aria-live", "polite");
-    const privacy = node("small", this.t("moviePrivacy"));
-    privacy.style.display = "block";
+    const style = node("style", `
+      .movie-info { display: block; width: 100%; min-width: 0; margin: 14px 0; overflow-wrap: anywhere; }
+      .movie-card { display: flex; align-items: flex-start; gap: 16px; padding: 16px; border: 1px solid var(--divider-color, #ddd); border-radius: 12px; background: var(--secondary-background-color, #f3f5f7); }
+      .movie-poster { flex: 0 0 94px; width: 94px; }
+      .movie-poster img { display: block; width: 100%; height: auto; border-radius: 6px; }
+      .movie-poster small { display: block; color: var(--secondary-text-color, #666); }
+      .movie-content { min-width: 0; }
+      .movie-label { display: block; margin-bottom: 8px; color: var(--secondary-text-color, #666); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+      .movie-title { display: block; font-size: .94rem; line-height: 1.3; }
+      .movie-rating { margin: 10px 0 2px !important; font-size: 1.15rem; font-weight: 700; }
+      .movie-star { color: #d39b27; }
+      .movie-votes { color: var(--secondary-text-color, #666); font-size: .8rem; }
+      .movie-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; font-size: .81rem; }
+      .movie-links a, .movie-info button.movie-change { color: var(--primary-color, #03a9f4); }
+      .movie-info button.movie-change { display: block; min-height: 36px; border: 0; padding: 4px 0; background: transparent; text-align: left; font-size: .75rem; }
+      .movie-info details { margin-top: 12px; border-block: 1px solid var(--divider-color, #ddd); }
+      .movie-info summary { cursor: pointer; padding: 12px 0; }
+      .movie-info details p { white-space: pre-wrap; }
+      .movie-privacy { display: block; margin-top: 10px; color: var(--secondary-text-color, #666); font-size: .69rem; line-height: 1.45; }
+      .detail-description { margin-top: 18px; }
+      .detail-description p { margin: 8px 0; white-space: pre-wrap; font-size: .875rem; line-height: 1.6; }
+      .detail-description p[data-collapsed="true"] { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+      .detail-description button.detail-description-toggle { display: inline-block; min-height: 36px; border: 0; padding: 4px 0; background: transparent; color: var(--primary-color, #03a9f4); }
+      @media (max-width: 600px) { .movie-poster { flex-basis: 76px; width: 76px; } .movie-card { padding: 12px; gap: 12px; } }
+    `);
     if (this.state === "loading") output.append(node("p", this.t("movieLoading")));
     if (this.state === "error") {
       output.append(node("p", this.t("movieError")));
@@ -134,34 +205,68 @@ export class MovieInfo {
     }
     if (this.state === "movie") {
       const movie = this.movie;
-      output.append(node("strong", `${movie.title}${movie.year ? ` (${movie.year})` : ""}`));
-      output.append(node("p", movie.votes > 0
-        ? `${this.t("movieRating")}: ${movie.rating}/10 (${movie.votes})` : this.t("movieNoRating")));
-      if (movie.overview) output.append(node("p", movie.overview));
-      output.append(link(`https://www.themoviedb.org/movie/${movie.id}`, this.t("movieOnTmdb")));
+      const card = node("div");
+      card.className = "movie-card";
+      if (typeof movie.poster_path === "string" && /^\/[A-Za-z0-9_-]{1,128}\.(?:jpg|jpeg|png|webp)$/.test(movie.poster_path)) {
+        const poster = node("div");
+        poster.className = "movie-poster";
+        const image = node("img");
+        image.src = `https://image.tmdb.org/t/p/w185${movie.poster_path}`;
+        image.alt = this.t("moviePoster").replace("{title}", movie.title);
+        image.loading = "lazy";
+        image.referrerPolicy = "no-referrer";
+        image.addEventListener("error", () => {
+          image.hidden = true;
+          poster.append(node("small", this.t("moviePosterError")));
+        });
+        poster.append(image);
+        card.append(poster);
+      }
+      const content = node("div");
+      content.className = "movie-content";
+      const label = node("span", this.t("movieSection"));
+      label.className = "movie-label";
+      const title = node("strong", `${movie.title}${movie.year ? ` (${movie.year})` : ""}`);
+      title.className = "movie-title";
+      content.append(label, title);
+      if (movie.votes > 0) {
+        const rating = node("p");
+        rating.className = "movie-rating";
+        const star = node("span", "★ ");
+        star.className = "movie-star";
+        star.setAttribute("aria-hidden", "true");
+        const score = `${new Intl.NumberFormat(this.language, { maximumFractionDigits: 1 }).format(movie.rating)} / 10`;
+        rating.setAttribute("aria-label", `${this.t("movieRating")}: ${score}`);
+        rating.append(star, node("span", score));
+        const votes = node("div", `TMDB · ${this.t("movieVotes").replace("{count}", new Intl.NumberFormat(this.language).format(movie.votes))}`);
+        votes.className = "movie-votes";
+        content.append(rating, votes);
+      } else content.append(node("p", this.t("movieNoRating")));
+      const links = node("div");
+      links.className = "movie-links";
+      links.append(link(`https://www.themoviedb.org/movie/${movie.id}`, this.t("movieOnTmdb")));
       if (typeof movie.imdb_id === "string" && /^tt[0-9]{7,10}$/.test(movie.imdb_id)) {
-        output.append(node("span", " · "), link(`https://www.imdb.com/title/${movie.imdb_id}/`, this.t("movieOnImdb")));
+        links.append(link(`https://www.imdb.com/title/${movie.imdb_id}/`, this.t("movieOnImdb")));
       }
       const change = node("button", this.t("movieChange"));
       change.type = "button";
-      change.style.display = "block";
+      change.className = "movie-change";
       change.addEventListener("click", () => { this.state = "choices"; this.render(); });
-      output.append(change);
+      content.append(links, change);
+      card.append(content);
+      output.append(card);
+      if (root.descriptionText) output.append(MovieInfo.description(root.descriptionText, this.t));
+      if (movie.overview) {
+        const details = node("details");
+        details.append(node("summary", this.t("movieMore")), node("p", movie.overview));
+        output.append(details);
+      }
     }
-    if (this.state === "choices" || this.state === "movie") {
-      const footer = node("div");
-      footer.style.display = "flex";
-      footer.style.flexDirection = "column";
-      footer.style.alignItems = "flex-start";
-      footer.style.gap = "4px";
-      footer.style.marginTop = "12px";
-      const logo = node("img");
-      logo.src = "/vuplus_manager/tmdb-logo.svg";
-      logo.alt = "TMDB";
-      logo.width = 90;
-      footer.append(logo, node("small", "This product uses the TMDB API but is not endorsed or certified by TMDB."));
-      output.append(footer);
+    if (this.state !== "movie" && root.descriptionText) {
+      output.append(MovieInfo.description(root.descriptionText, this.t));
     }
-    root.replaceChildren(privacy, output);
+    const privacy = node("small", this.t("moviePrivacy"));
+    privacy.className = "movie-privacy";
+    root.replaceChildren(style, output, privacy);
   }
 }

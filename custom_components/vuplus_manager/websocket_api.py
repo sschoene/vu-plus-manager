@@ -407,14 +407,23 @@ async def websocket_epg_current(
     stale = not coordinator.last_update_success
     if events:
         coordinator.timed_epg_supported = True
+    can_remove_timer = (
+        not stale and msg["kind"] == "tv"
+        and coordinator.config_entry.options.get(CONF_ENABLE_TIMER_MANAGEMENT) is True
+        and can_control_receiver(connection)
+    )
+    counts = Counter(_raw_timer_key(timer) for timer in coordinator.data.timers)
 
     def with_timer_status(event: Event | None) -> dict[str, Any] | None:
         """Attach timer status without treating stale data as current."""
         if event is None:
             return None
-        return {**event, "timer_status": "unknown" if stale else match_timer_status(event, coordinator.data.timers),
-                "recording": None if stale else recording_in_progress(event, coordinator.data.timers, now),
-                "scheduled_recording": None if stale else recording_scheduled(event, coordinator.data.timers, now)}
+        result = {**event, "timer_status": "unknown" if stale else match_timer_status(event, coordinator.data.timers),
+                  "recording": None if stale else recording_in_progress(event, coordinator.data.timers, now),
+                  "scheduled_recording": None if stale else recording_scheduled(event, coordinator.data.timers, now)}
+        if can_remove_timer and (details := _epg_delete_details(event, coordinator, now, counts)) is not None:
+            result.update(details)
+        return result
 
     connection.send_result(msg["id"], {
         "programs": [

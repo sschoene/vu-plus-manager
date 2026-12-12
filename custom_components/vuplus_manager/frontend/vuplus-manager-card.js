@@ -5,7 +5,7 @@ import { AutoTimerPanel } from "./autotimer-panel.js";
 import { CardLayout } from "./card-layout.js";
 import { ProgramTimeline } from "./program-timeline.js";
 import { MovieInfo } from "./movie-info.js";
-import "./epg-search-card.js";
+import { hasDeleteDetails } from "./epg-search-card.js";
 
 /** A dashboard card for Vu+ EPG, timers and recording metadata. */
 class VuPlusManagerCard extends HTMLElement {
@@ -197,7 +197,8 @@ class VuPlusManagerCard extends HTMLElement {
             <ul id="browse-events"></ul>
           </div>
           <dialog id="program-dialog" aria-labelledby="program-dialog-title">
-            <div class="dialog-heading"><h2 id="program-dialog-title"></h2><button type="button" id="program-dialog-close">${this._t("close")}</button></div>
+            <div class="dialog-heading program-dialog-heading"><div><div class="program-dialog-eyebrow">${this._t("programDialogTitle")}</div><h2 id="program-dialog-title"></h2></div><button type="button" id="program-dialog-close" aria-label="${this._t("close")}">${this._layout.icon("close")}</button></div>
+            <div id="program-dialog-notice" class="notice" role="status"></div>
             <div id="program-dialog-body"></div>
           </dialog>
           </section>
@@ -271,10 +272,12 @@ class VuPlusManagerCard extends HTMLElement {
           <section id="panel-autotimer" role="tabpanel" aria-labelledby="tab-autotimer" tabindex="0" hidden>
           ${this._autoTimer.template()}
           </section>
+          <div id="tmdb-footer"></div>
         </div>
       </ha-card>`;
     this._layout.bind();
     this._timeline.bind();
+    this._setTmdbEnabled(this._tmdbEnabled);
     this._node("action-notice").textContent = this._actionNotice || "";
     this._offset = 0;
     this._timerOffset = 0;
@@ -416,7 +419,7 @@ class VuPlusManagerCard extends HTMLElement {
       });
       if (requestId !== this._requestId) return;
       this._applyRadioEnabled(result.radio_enabled === true);
-      this._tmdbEnabled = result.tmdb_enabled === true;
+      this._setTmdbEnabled(result.tmdb_enabled === true);
       this._node("status").setAttribute("data-loading", "false");
       this._node("status").setAttribute("data-stale", String(Boolean(result.stale)));
       this._node("status").textContent = result.stale
@@ -428,12 +431,17 @@ class VuPlusManagerCard extends HTMLElement {
     } catch (error) {
       if (requestId !== this._requestId) return;
       this._applyRadioEnabled(false);
-      this._tmdbEnabled = false;
       this._node("status").setAttribute("data-loading", "false");
       this._node("status").textContent = this._t("statusError");
       this._node("status").setAttribute("data-stale", "true");
       console.error("Could not load receiver status", error);
     }
+  }
+
+  /** Keep the card-wide attribution in sync with the TMDB option. */
+  _setTmdbEnabled(enabled) {
+    this._tmdbEnabled = enabled;
+    this._node("tmdb-footer").replaceChildren(...(enabled ? [MovieInfo.credit((key) => this._t(key))] : []));
   }
 
   /** Apply the server-authoritative read-only radio-browsing option. */
@@ -472,7 +480,7 @@ class VuPlusManagerCard extends HTMLElement {
         query,
       });
       if (requestId !== this._requestId || sequence !== this._searchSequence) return;
-      this._tmdbEnabled = result.tmdb_enabled === true;
+      this._setTmdbEnabled(result.tmdb_enabled === true);
       let timerNotice = "";
       if (result.service_kind_verification_failed) {
         timerNotice = this._t("timerServiceUnverified");
@@ -509,24 +517,24 @@ class VuPlusManagerCard extends HTMLElement {
     ]);
     if (event.longdesc || event.shortdesc || (this._tmdbEnabled && event.title)) {
       const details = this._itemDetails(item, "eventDetails");
-      if (event.longdesc || event.shortdesc) {
-        const description = document.createElement("p");
-        description.textContent = [event.shortdesc, event.longdesc !== event.shortdesc ? event.longdesc : ""].filter(Boolean).join("\n\n");
-        details.append(description);
-      }
+      const description = [event.shortdesc, event.longdesc !== event.shortdesc ? event.longdesc : ""].filter(Boolean).join("\n\n");
       if (this._tmdbEnabled && event.title) {
         const info = this._movieInfo(event.title);
         this._eventMovieInfos.push(info);
-        details.append(info.createView());
+        details.append(info.createView(description));
         const container = details.parentNode;
         container.addEventListener("toggle", () => { if (container.open) info.load(); else info.cancel(); });
-      }
+      } else if (description) details.append(this._description(description));
     }
     item.append(this._timerControl(event, available, query, stale));
   }
 
   _movieInfo(title) {
     return new MovieInfo(this._hass, this._config.entry_id, title, (key) => this._t(key));
+  }
+
+  _description(text) {
+    return MovieInfo.description(text, (key) => this._t(key));
   }
 
   /** Cancel in-flight lookups before their associated views are discarded. */
@@ -538,24 +546,27 @@ class VuPlusManagerCard extends HTMLElement {
     this._timeline.clearMovieLookups();
   }
 
-  /** Combine timer status and eligible creation in one compact control. */
-  _timerControl(event, available, query, stale) {
+  /** Combine timer status and eligible actions in one compact control. */
+  _timerControl(event, available, query, stale, service = "") {
     const labels = { active: this._t("timerActive"), disabled: this._t("timerDisabled"), none: this._t("timerNone"), unknown: this._t("timerUnknown") };
     const uncertain = this._uncertainEpgTimers.has(this._epgTimerKey(event));
     const state = !stale && !uncertain && Object.hasOwn(labels, event.timer_status) ? event.timer_status : "unknown";
-    const eligible = available && state === "none" && query.trim() && query.trim().length <= 200;
-    const control = document.createElement(eligible ? "button" : "span");
+    const create = available && state === "none" && query.trim() && query.trim().length <= 200;
+    const remove = ["active", "disabled"].includes(state) && hasDeleteDetails(event);
+    const control = document.createElement(create || remove ? "button" : "span");
     control.className = "timer-control status-badge";
     control.setAttribute("data-state", state);
-    if (eligible) {
+    if (create || remove) {
       control.type = "button";
-      control.textContent = this._t("timerCreateCompact");
-      control.setAttribute("aria-label", `${this._t("createTimer")}: ${event.title}`);
+      control.textContent = this._t(create ? "createTimer" : "searchCardDelete");
+      control.setAttribute("data-action", create ? "create" : "delete");
+      control.setAttribute("aria-label", `${control.textContent}: ${event.title}`);
       control.disabled = this._timerBusy;
-      control.addEventListener("click", () => this._createTimer(event, query));
+      control.addEventListener("click", () => create ? this._createTimer(event, query) : this._deleteEpgTimer(event, service));
     } else {
       control.textContent = labels[state];
       if (uncertain) control.title = this._t("timerUncertain");
+      else if (["active", "disabled"].includes(state)) control.title = this._t("searchCardDeleteUnavailable");
       else if (state === "none" && !available) control.title = this._t("timerUnavailable");
     }
     return control;
@@ -932,6 +943,60 @@ class VuPlusManagerCard extends HTMLElement {
     if (requestId === this._requestId) this._loadTimers(this._timerOffset);
   }
 
+  /** Confirm and remove only the timer associated with this exact EPG event. */
+  async _deleteEpgTimer(event, service) {
+    if (this._timerBusy) return;
+    const unavailable = this._uncertainEpgTimers.has(this._epgTimerKey(event)) ? "timerUncertain"
+      : !hasDeleteDetails(event) ? "searchCardDeleteUnavailable"
+        : event.begin_timestamp <= Date.now() / 1000 ? "searchCardExpired" : "";
+    if (unavailable) {
+      this._setActionNotice(this._t(unavailable));
+      if (this._node("program-dialog").open) this._node("program-dialog-notice").textContent = this._t(unavailable);
+      return;
+    }
+    const values = {
+      title: event.title, service: service || event.sname || this._t("unknownService"),
+      when: this._formatDate(event.begin_timestamp), timerName: event.timer_delete_details.name,
+      timerBegin: this._formatDate(event.timer_delete_details.begin), timerEnd: this._formatDate(event.timer_delete_details.end),
+    };
+    const confirmation = this._t("searchCardConfirmDelete")
+      .replace(/\{(title|service|when|timerName|timerBegin|timerEnd)\}/g, (_match, field) => values[field]);
+    if (!window.confirm(confirmation)) return;
+    this._timerBusy = true;
+    const requestId = this._requestId;
+    this._setActionNotice(this._t("timerActionBusy"));
+    for (const button of this.shadowRoot.querySelectorAll("#events button, #browse-events button, #program-dialog button.timer-control")) button.disabled = true;
+    let message;
+    try {
+      const result = await this._hass.callWS({
+        type: "vuplus_manager/timer/manage", entry_id: this._config.entry_id, action: "delete",
+        token: event.timer_delete_token, confirm: true,
+        epg_event: { sref: event.sref, id: event.id, begin_timestamp: event.begin_timestamp, end_timestamp: event.end_timestamp },
+      });
+      if (result.outcome !== "deleted") throw new Error("Unconfirmed timer deletion");
+      message = this._t("searchCardDeleted");
+    } catch (error) {
+      const certain = ["timer_unavailable", "timer_changed", "timer_stale", "timer_check_failed",
+        "timer_rejected", "unauthorized", "invalid_format"].includes(error.code);
+      if (requestId === this._requestId && !certain) this._uncertainEpgTimers.add(this._epgTimerKey(event));
+      message = certain ? `${this._t("timerActionError")} ${error.message || ""}`.trim() : this._t("timerUncertain");
+      console.error("Could not remove the EPG timer", error);
+    }
+    try {
+      if (requestId !== this._requestId) return;
+      if (this._node("query").value.trim()) await this._search();
+      if (this._browseLoaded) await this._browse();
+      if (requestId === this._requestId) {
+        this._node("timer-message").textContent = message;
+        this._setActionNotice(message);
+      }
+    } finally {
+      this._timerBusy = false;
+      for (const button of this.shadowRoot.querySelectorAll("#events button, #browse-events button, #program-dialog button.timer-control")) button.disabled = false;
+    }
+    if (requestId === this._requestId) await this._loadTimers(this._timerOffset);
+  }
+
   /** Load a single page of receiver timer metadata. */
   async _loadTimers(offset) {
     const requestId = this._requestId;
@@ -1245,7 +1310,7 @@ class VuPlusManagerCard extends HTMLElement {
       };
       const result = await this._hass.callWS(request);
       if (requestId !== this._requestId || sequence !== this._recordingSequence) return;
-      if (typeof result.tmdb_enabled === "boolean") this._tmdbEnabled = result.tmdb_enabled;
+      if (typeof result.tmdb_enabled === "boolean") this._setTmdbEnabled(result.tmdb_enabled);
       this._offset = offset;
       const filtersActive = Boolean(request.query || request.folder_id || request.sort !== "date_desc");
       this._node("recording-filters-active").hidden = !filtersActive;
@@ -1407,13 +1472,8 @@ class VuPlusManagerCard extends HTMLElement {
       fact.append(name, content);
       panel.append(fact);
     }
-    if (recording.description) {
-      const description = document.createElement("p");
-      description.className = "recording-description";
-      description.textContent = recording.description;
-      panel.append(description);
-    }
-    if (info) panel.append(info.createView());
+    if (info) panel.append(info.createView(recording.description || ""));
+    else if (recording.description) panel.append(this._description(recording.description));
     if (!row.stale && recording.action_token && ["delete", "stop_delete"].includes(recording.action)) {
       const button = document.createElement("button");
       button.type = "button";
@@ -1677,6 +1737,8 @@ class VuPlusManagerCard extends HTMLElement {
     if (!this._dateFormatters[kind]) {
       this._dateFormatters[kind] = kind === "date"
         ? new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short", timeZone })
+        : kind === "programDay"
+          ? new Intl.DateTimeFormat(language, { weekday: "short", day: "2-digit", month: "2-digit", timeZone })
         : new Intl.DateTimeFormat(kind === "input" ? "en-CA" : "en-GB", {
           timeZone,
           ...(kind === "tick" ? {} : { year: "numeric", month: "2-digit", day: "2-digit" }),
@@ -1698,6 +1760,18 @@ class VuPlusManagerCard extends HTMLElement {
     return first.year === last.year && first.month === last.month && first.day === last.day
       ? `${firstDate}: ${firstTime} - ${lastTime}`
       : `${firstDate} ${firstTime} - ${lastDate} ${lastTime}`;
+  }
+
+  /** Use a compact local date and retain the end date when a program crosses midnight. */
+  _formatProgramDetailInterval(begin, end) {
+    const first = new Date(begin * 1000);
+    const last = new Date(end * 1000);
+    const day = this._dateFormatter("programDay");
+    const clock = this._dateFormatter("tick");
+    const dateKey = (date) => this._dateFormatter("input").formatToParts(date)
+      .filter((part) => ["year", "month", "day"].includes(part.type)).map((part) => part.value).join("-");
+    const endDay = dateKey(first) === dateKey(last) ? "" : `${day.format(last)} · `;
+    return `${day.format(first)} · ${clock.format(first)} – ${endDay}${clock.format(last)}`;
   }
 }
 
