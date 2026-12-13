@@ -58,7 +58,7 @@ async def test_config_translations_and_english_fallback(hass):
         translations = await async_get_translations(hass, language, "config", {DOMAIN})
         assert translations[f"component.{DOMAIN}.config.step.reauth_confirm.title"] == expected
     translations = await async_get_translations(hass, "de", "options", {DOMAIN})
-    assert "manuelle Timererstellung" in translations[
+    assert "Timer manuell erstellen" in translations[
         f"component.{DOMAIN}.options.step.init.data.enable_timer_management"
     ]
     assert "Radio" in translations[
