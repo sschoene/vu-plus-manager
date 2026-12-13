@@ -22,6 +22,9 @@ from .const import (
     CONF_ENABLE_TIMER_MANAGEMENT,
     CONF_ENABLE_TIMER_RESCHEDULE,
     CONF_INCLUDE_RADIO,
+    CONF_ENABLE_RECEIVER_CONTROL,
+    CONF_ENABLE_INSTANT_RECORDING,
+    CONF_ENABLE_RECORDING_PLAYBACK,
     DOMAIN,
 )
 from .client import ApiError, OpenWebifError
@@ -38,7 +41,12 @@ from .recordings import (
 from .timers import actionable_timer, created_manual_timer, deletable_timer, editable_timer, local_timer_timestamp, match_timer_status, parse_timer, recording_in_progress, recording_scheduled, timer_edit_unavailable_reason, valid_timer_edit_name, verified_minute_shift
 from .websocket_autotimer import websocket_autotimer_list, websocket_autotimer_manage
 from .websocket_auth import can_control_receiver, require_receiver_control
-from .websocket_recordings import action_enabled, load_recordings, recording_views, websocket_recording_manage
+from .websocket_recordings import (
+    action_enabled, load_recordings, recording_views, websocket_recording_manage, websocket_recording_playback,
+)
+from .websocket_receiver import (
+    websocket_receiver_power, websocket_receiver_record_now, websocket_receiver_status, websocket_receiver_zap,
+)
 
 
 _MAX_EDIT_LOG_APPEND = 256
@@ -435,6 +443,17 @@ async def websocket_epg_current(
         "end": end,
         "coverage": "bounded",
         "timers_stale": stale,
+        "receiver_control_available": (
+            msg["kind"] == "tv" and not stale
+            and coordinator.config_entry.options.get(CONF_ENABLE_RECEIVER_CONTROL) is True
+            and can_control_receiver(connection) and not coordinator.receiver_control_uncertain
+        ),
+        "instant_record_available": (
+            msg["kind"] == "tv" and not stale
+            and coordinator.config_entry.options.get(CONF_ENABLE_INSTANT_RECORDING) is True
+            and can_control_receiver(connection) and not coordinator.recording_uncertain
+            and not coordinator.receiver_control_uncertain
+        ),
         "timer_create_available": (
             msg["kind"] == "tv"
             and coordinator.config_entry.options.get(CONF_ENABLE_EPG_TIMER_CREATE) is True
@@ -472,7 +491,7 @@ def websocket_status(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         available.add("autotimer")
     if action_enabled(coordinator, "delete") and not coordinator.recording_uncertain:
         available.add("recording_delete")
-    if action_enabled(coordinator, "stop_delete") and not coordinator.recording_uncertain:
+    if (action_enabled(coordinator, "stop") or action_enabled(coordinator, "stop_delete")) and not coordinator.recording_uncertain:
         available.add("recording_stop")
     connection.send_result(
         msg["id"],
@@ -1368,11 +1387,25 @@ async def websocket_recordings_list(
         return
     try:
         items = coordinator.data.recordings
+        can_play = (
+            can_control_receiver(connection) and coordinator.last_update_success
+            and coordinator.config_entry.options.get(CONF_ENABLE_RECORDING_PLAYBACK) is True
+            and not coordinator.recording_uncertain and not coordinator.playback_uncertain
+            and not coordinator.receiver_control_uncertain
+        )
         can_act = (
             can_control_receiver(connection) and coordinator.last_update_success
             and not coordinator.recording_uncertain
-            and (action_enabled(coordinator, "delete") or action_enabled(coordinator, "stop_delete"))
+            and (action_enabled(coordinator, "delete") or action_enabled(coordinator, "stop_delete")
+                 or action_enabled(coordinator, "stop") or can_play)
         )
+        playback_filename = None
+        playback_status_error = False
+        if can_play:
+            try:
+                playback_filename = await coordinator.client.async_get_current_filename()
+            except OpenWebifError:
+                playback_status_error = True
         if folder_id is not None:
             directory = coordinator.recording_folders[folder_id]
             payload = await coordinator.client.async_get_recording_directory(directory)
@@ -1382,7 +1415,7 @@ async def websocket_recordings_list(
         elif can_act:
             items = await load_recordings(coordinator, None)
         views = (
-            recording_views(coordinator, items, await coordinator.client.async_get_timers())
+            recording_views(coordinator, items, await coordinator.client.async_get_timers(), playback_filename=playback_filename)
             if can_act else [parse_recording(item) for item in items]
         )
         services = sorted({service for item in views if (service := item["service"])})
@@ -1404,6 +1437,11 @@ async def websocket_recordings_list(
             "offset": offset,
             "services": services,
             "actions_uncertain": coordinator.recording_uncertain,
+            "playback_uncertain": (
+                coordinator.config_entry.options.get(CONF_ENABLE_RECORDING_PLAYBACK) is True
+                and (coordinator.playback_uncertain or coordinator.receiver_control_uncertain)
+            ),
+            "playback_status_error": playback_status_error,
             "tmdb_enabled": coordinator.tmdb() is not None,
             "stale": not coordinator.last_update_success if folder_id is None else False,
             "last_success": dt_util.utcnow().isoformat() if folder_id is not None else coordinator.last_success.isoformat() if coordinator.last_success else None,
@@ -1475,6 +1513,10 @@ async def websocket_tmdb_details(
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register status commands once for the integration."""
     websocket_api.async_register_command(hass, websocket_status)
+    websocket_api.async_register_command(hass, websocket_receiver_status)
+    websocket_api.async_register_command(hass, websocket_receiver_power)
+    websocket_api.async_register_command(hass, websocket_receiver_record_now)
+    websocket_api.async_register_command(hass, websocket_receiver_zap)
     websocket_api.async_register_command(hass, websocket_epg_search)
     websocket_api.async_register_command(hass, websocket_epg_bouquets)
     websocket_api.async_register_command(hass, websocket_epg_services)
@@ -1490,6 +1532,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_recordings_list)
     websocket_api.async_register_command(hass, websocket_recording_folders)
     websocket_api.async_register_command(hass, websocket_recording_manage)
+    websocket_api.async_register_command(hass, websocket_recording_playback)
     websocket_api.async_register_command(hass, websocket_autotimer_list)
     websocket_api.async_register_command(hass, websocket_autotimer_manage)
     websocket_api.async_register_command(hass, websocket_tmdb_search)

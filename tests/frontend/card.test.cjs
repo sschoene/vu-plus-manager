@@ -137,8 +137,9 @@ function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   const timeline = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/program-timeline.js"), "utf8");
   const movie = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/movie-info.js"), "utf8");
   const searchCard = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/epg-search-card.js"), "utf8");
+  const playback = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/recording-playback.js"), "utf8");
   const withoutImports = (module) => module.replace(/^import .*;\n/gm, "");
-  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${movie.replace("export class MovieInfo", "class MovieInfo")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(searchCard).replace("export function hasDeleteDetails", "function hasDeleteDetails")}\n${withoutImports(source)}`;
+  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${movie.replace("export class MovieInfo", "class MovieInfo")}\n${playback.replace("export class RecordingPlayback", "class RecordingPlayback")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(searchCard).replace("export function hasDeleteDetails", "function hasDeleteDetails")}\n${withoutImports(source)}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(name, component) { registry.set(name, component); if (name === "vuplus-manager-card") Card = component; } },
@@ -154,6 +155,141 @@ function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   });
   return { card: new Card(), nodes, Card, registry };
 }
+
+test("receiver switching is limited to on-air programs and asks only for standby", async () => {
+  for (const standby of [false, true]) {
+    let confirmations = 0;
+    const { card, nodes } = loadCard({ confirm() { confirmations++; return true; } });
+    const calls = [];
+    card._config = { entry_id: "entry" };
+    card._receiverControlAvailable = true;
+    card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+      calls.push(message);
+      return message.type.endsWith("/status") ? { standby, control_available: true } : { outcome: "switched" };
+    } };
+    nodes.get("browse-bouquet")?.replaceChildren();
+    card._node("browse-bouquet").value = "bouquet:";
+    const now = Math.floor(Date.now() / 1000);
+    const event = { id: 1, sref: "service:", title: "Live", begin_timestamp: now - 60, end_timestamp: now + 60 };
+    const live = card._timeline._eventCard(event, "available", false, false, false, true, "Station");
+    const button = descendants(live, (item) => item.textContent === "Switch to channel")[0];
+    assert.equal(button.disabled, false);
+    await button.listeners.click();
+    assert.equal(confirmations, Number(standby));
+    assert.equal(calls.length, standby ? 3 : 2);
+    assert.equal(calls[1].wake_confirmed, standby);
+    const future = card._timeline._eventCard({ ...event, begin_timestamp: now + 60, end_timestamp: now + 120 },
+      "candidate", true, false, false, true, "Station");
+    assert.equal(descendants(future, (item) => item.textContent === "Switch to channel")[0].disabled, true);
+    assert.equal(calls.length, standby ? 3 : 2);
+  }
+});
+
+test("power control confirms a fresh state and displays the verified result", async () => {
+  for (const standby of [false, true]) {
+    let current = standby;
+    let confirmations = 0;
+    const calls = [];
+    const { card } = loadCard({ confirm() { confirmations++; return true; } });
+    card._config = { entry_id: "entry" };
+    card._hass = { language: "en", async callWS(message) {
+      calls.push(message);
+      if (message.type.endsWith("/power")) {
+        assert.equal(message.expected_standby, standby);
+        assert.equal(message.confirm, true);
+        current = !current;
+        return { standby: current };
+      }
+      return { standby: current, power_control_available: true };
+    } };
+    await card._loadReceiverPower();
+    assert.equal(card._node("receiver-panel").hidden, false);
+    await card._changeReceiverPower();
+    assert.equal(confirmations, 1);
+    assert.equal(calls.filter((item) => item.type.endsWith("/power")).length, 1);
+    assert.equal(card._node("receiver-power-state").textContent, current ? "In standby" : "On");
+    assert.equal(card._node("receiver-power").disabled, false);
+  }
+});
+
+test("power control cancels safely and disables an unverified action", async () => {
+  let confirmed = false;
+  const { card } = loadCard({ confirm() { return confirmed; } });
+  const calls = [];
+  card._config = { entry_id: "entry" };
+  card._hass = { language: "en", async callWS(message) {
+    calls.push(message);
+    if (message.type.endsWith("/power")) throw Object.assign(new Error("uncertain"), { code: "receiver_uncertain" });
+    return { standby: true, power_control_available: true };
+  } };
+  await card._changeReceiverPower();
+  assert.equal(calls.filter((item) => item.type.endsWith("/power")).length, 0);
+  assert.equal(card._node("receiver-power").disabled, false);
+  confirmed = true;
+  await card._changeReceiverPower();
+  assert.equal(card._node("receiver-power").disabled, true);
+  assert.match(card._node("receiver-power-state").textContent, /not verified/i);
+});
+
+test("standalone power control stays hidden without its separate opt-in", async () => {
+  const { card } = loadCard();
+  card._config = { entry_id: "entry" };
+  card._hass = { language: "en", async callWS() {
+    return { standby: false, control_available: true, power_control_available: false };
+  } };
+  await card._loadReceiverPower();
+  assert.equal(card._node("receiver-panel").hidden, true);
+  assert.equal(card._node("receiver-power").disabled, true);
+});
+
+test("receiver wake cancellation and expired events do not send a switch", async () => {
+  const { card } = loadCard({ confirm() { return false; } });
+  const calls = [];
+  card._config = { entry_id: "entry" };
+  card._hass = { language: "en", async callWS(message) {
+    calls.push(message);
+    return { standby: true, control_available: true };
+  } };
+  const now = Math.floor(Date.now() / 1000);
+  const button = new Element("button");
+  const notice = new Element("p");
+  const event = { id: 1, sref: "service:", begin_timestamp: now - 60, end_timestamp: now + 60 };
+  await card._switchReceiverChannel(event, "Station", button, notice);
+  assert.equal(calls.length, 1);
+  assert.equal(button.disabled, false);
+  await card._switchReceiverChannel({ ...event, end_timestamp: now - 1 }, "Station", button, notice);
+  assert.equal(calls.length, 1);
+  assert.equal(button.disabled, true);
+});
+
+test("instant recording is limited to on-air programs and requires confirmation", async () => {
+  let approved = false;
+  const { card } = loadCard({ confirm() { return approved; } });
+  const calls = [];
+  card._config = { entry_id: "entry" };
+  card._instantRecordAvailable = true;
+  card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    calls.push(message);
+    return { outcome: "recording" };
+  } };
+  card._loadTimers = async () => {};
+  card._node("browse-bouquet").value = "bouquet:";
+  const now = Math.floor(Date.now() / 1000);
+  const event = { id: 1, sref: "service:", title: "Live", begin_timestamp: now - 60, end_timestamp: now + 60 };
+  const live = card._timeline._eventCard(event, "available", false, false, false, true, "Station");
+  const button = descendants(live, (item) => item.textContent === "Start recording now")[0];
+  assert.equal(button.disabled, false);
+  await button.listeners.click();
+  assert.equal(calls.length, 0);
+  approved = true;
+  await button.listeners.click();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].confirm, true);
+  assert.equal(calls[0].event_id, 1);
+  const future = card._timeline._eventCard({ ...event, begin_timestamp: now + 60, end_timestamp: now + 120 },
+    "candidate", true, false, false, true, "Station");
+  assert.equal(descendants(future, (item) => item.textContent === "Start recording now")[0].disabled, true);
+});
 
 test("TMDB automatically loads one complete exact match and renders safe links", async () => {
   const { card } = loadCard();
@@ -1634,6 +1770,92 @@ test("manual timer failures keep the dialog and draft while verified creation cl
   await card._createManualTimer();
   assert.equal(nodes.get("manual-dialog").open, false);
   assert.match(nodes.get("action-notice").textContent, /updated and verified/);
+});
+
+test("native playback uses the selected recording and never claims pause is verified", async () => {
+  let approved = false;
+  const calls = [];
+  const { card } = loadCard({ confirm() { return approved; } });
+  card._config = { entry_id: "entry" };
+  card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    calls.push(message);
+    return {
+      outcome: message.action === "start" ? "selected" : "command_sent",
+      same_recording: message.action !== "stop",
+    };
+  } };
+  card._recordingActionButtons = [];
+  const row = { recording: {
+    title: "Test", service: "Station", recording_time: 100,
+    playback_token: "opaque", playback_active: false,
+  }, stale: false, folderId: "folder" };
+  const desktop = new Element("div");
+  const mobile = new Element("div");
+  card._renderRecordingDetail(desktop, row);
+  card._renderRecordingDetail(mobile, row);
+  const find = (root, label) => descendants(root, (item) => item.textContent === label)[0];
+  const start = find(desktop, "Play on TV");
+  assert.equal(start.hidden, false);
+  await start.listeners.click();
+  assert.equal(calls.length, 0);
+  approved = true;
+  await start.listeners.click();
+  assert.equal(calls[0].action, "start");
+  assert.equal(calls[0].token, "opaque");
+  assert.equal(calls[0].folder_id, "folder");
+  assert.equal(start.hidden, true);
+  assert.equal(find(mobile, "Pause").hidden, false);
+  await find(mobile, "Pause").listeners.click();
+  assert.equal(calls[1].action, "pause");
+  assert.match(descendants(desktop, (item) => item["role"] === "status")[0].textContent, /Command sent.*check/i);
+  await find(desktop, "Stop playback").listeners.click();
+  assert.equal(calls[2].action, "stop");
+  assert.equal(start.hidden, false);
+  assert.equal(find(mobile, "Pause").hidden, true);
+});
+
+test("unverified native playback disables the controls and warns the user", async () => {
+  const { card } = loadCard({ confirm() { return true; } });
+  card._config = { entry_id: "entry" };
+  card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS() {
+    throw Object.assign(new Error("uncertain"), { code: "playback_uncertain" });
+  } };
+  card._recordingActionButtons = [];
+  const panel = new Element("div");
+  card._renderRecordingDetail(panel, { recording: {
+    title: "Test", service: "Station", recording_time: 100,
+    playback_token: "opaque", playback_active: false,
+  }, stale: false, folderId: "" });
+  const start = descendants(panel, (item) => item.textContent === "Play on TV")[0];
+  await start.listeners.click();
+  assert.equal(start.disabled, true);
+  assert.match(descendants(panel, (item) => item["role"] === "status")[0].textContent, /not verified/i);
+});
+
+test("standalone recording stop confirms retention and sends its own token", async () => {
+  const confirmations = [];
+  const calls = [];
+  const { card } = loadCard({ confirm(text) { confirmations.push(text); return true; } });
+  card._config = { entry_id: "entry" };
+  card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
+    calls.push(message);
+    return { outcome: "stopped" };
+  } };
+  card._recordingActionButtons = [];
+  card._loadRecordings = async () => {};
+  card._loadTimers = async () => {};
+  card._loadStatus = async () => {};
+  const panel = new Element("div");
+  card._renderRecordingDetail(panel, { recording: {
+    title: "Test", service: "Station", recording_time: 100, stop_token: "stop-token",
+  }, stale: false, folderId: "" });
+  const button = descendants(panel, (item) => item.textContent === "Stop recording")[0];
+  assert.ok(button);
+  await button.listeners.click();
+  assert.match(confirmations[0], /file will be retained/);
+  assert.equal(calls[0].action, "stop");
+  assert.equal(calls[0].token, "stop-token");
+  assert.match(card._node("recording-action-message").textContent, /file was retained/i);
 });
 
 test("recording actions confirm destructive scope and never send receiver paths", async () => {

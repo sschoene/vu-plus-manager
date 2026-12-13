@@ -16,6 +16,11 @@ CONF_ENABLE_AUTOTIMER_ACTIVATION = "enable_autotimer_activation"
 CONF_ACCEPT_AUTOTIMER_VPS_RISK = "accept_autotimer_vps_risk"
 CONF_ENABLE_RECORDING_DELETE = "enable_recording_delete"
 CONF_ENABLE_RECORDING_STOP_DELETE = "enable_recording_stop_delete"
+CONF_ENABLE_RECORDING_STOP = "enable_recording_stop"
+CONF_ENABLE_INSTANT_RECORDING = "enable_instant_recording"
+CONF_ENABLE_RECORDING_PLAYBACK = "enable_recording_playback"
+CONF_ENABLE_RECEIVER_CONTROL = "enable_receiver_control"
+CONF_ENABLE_RECEIVER_POWER = "enable_receiver_power"
 DEFAULT_PORT = 80
 DEFAULT_TIMEOUT = 15
 UPDATE_INTERVAL = timedelta(minutes=5)

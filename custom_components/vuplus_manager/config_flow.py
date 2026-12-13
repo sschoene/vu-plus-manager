@@ -19,6 +19,11 @@ from .const import (
     CONF_ENABLE_TIMER_RESCHEDULE,
     CONF_ENABLE_RECORDING_DELETE,
     CONF_ENABLE_RECORDING_STOP_DELETE,
+    CONF_ENABLE_RECORDING_STOP,
+    CONF_ENABLE_INSTANT_RECORDING,
+    CONF_ENABLE_RECORDING_PLAYBACK,
+    CONF_ENABLE_RECEIVER_CONTROL,
+    CONF_ENABLE_RECEIVER_POWER,
     CONF_INCLUDE_RADIO,
     CONF_ENABLE_TMDB,
     CONF_TMDB_TOKEN,
@@ -208,6 +213,26 @@ class VuPlusOptionsFlow(config_entries.OptionsFlow):
                 vol.Required(
                     CONF_ENABLE_RECORDING_STOP_DELETE,
                     default=self.config_entry.options.get(CONF_ENABLE_RECORDING_STOP_DELETE, False),
+                ): bool,
+                vol.Required(
+                    CONF_ENABLE_RECORDING_STOP,
+                    default=self.config_entry.options.get(CONF_ENABLE_RECORDING_STOP, False),
+                ): bool,
+                vol.Required(
+                    CONF_ENABLE_INSTANT_RECORDING,
+                    default=self.config_entry.options.get(CONF_ENABLE_INSTANT_RECORDING, False),
+                ): bool,
+                vol.Required(
+                    CONF_ENABLE_RECORDING_PLAYBACK,
+                    default=self.config_entry.options.get(CONF_ENABLE_RECORDING_PLAYBACK, False),
+                ): bool,
+                vol.Required(
+                    CONF_ENABLE_RECEIVER_CONTROL,
+                    default=self.config_entry.options.get(CONF_ENABLE_RECEIVER_CONTROL, False),
+                ): bool,
+                vol.Required(
+                    CONF_ENABLE_RECEIVER_POWER,
+                    default=self.config_entry.options.get(CONF_ENABLE_RECEIVER_POWER, False),
                 ): bool,
             }),
         )

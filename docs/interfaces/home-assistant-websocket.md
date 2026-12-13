@@ -68,19 +68,63 @@ of a displayed item or automatically retry an uncertain write.
   support or complete EPG coverage.
 - `offset` defaults to 0; `limit` defaults to 50 and is bounded to 1–100.
   Both are integer-coerced. `total` is the count before pagination.
-- `confirm` on every mutation is required and must be JSON `true`. A token
-  alone is not confirmation or authorization.
+- Timer, recording and AutoTimer mutations require `confirm: true`. Receiver
+  channel switching instead requires `wake_confirmed: true` only when the
+  receiver is in standby; switching an already active receiver is immediate.
+  Independent receiver standby control requires `confirm: true`.
 
 ## Status and EPG
 
 | Command | Parameters | Result |
 |---|---|---|
 | `status` | None | `available`, `radio_enabled`, `stale`, `last_success` (ISO timestamp or `null`), and `capabilities`, keyed by capability name with `available` and `reason`. |
+| `receiver/status` | None | Fresh `standby` boolean, `control_available` for channel switching and `power_control_available` for standalone standby control. Unreachable or invalid power state is an error, not standby. |
+| `receiver/power` | **R** `expected_standby` boolean, `confirm` boolean | With the separate `enable_receiver_power` opt-in, change the confirmed standby state and return the verified new `standby` boolean. A changed state is rejected before the write. |
+| `receiver/record_now` | **R** `bouquet`, `sref`, `event_id`, `begin_timestamp`, `end_timestamp`, `confirm` | With the separate `enable_instant_recording` opt-in, record a uniquely verified live TV event only if the receiver is already on that service. Returns `outcome: "recording"` after verifying the newly running timer. |
+| `receiver/zap` | **R** `bouquet`, `sref`, `event_id`, `begin_timestamp`, `end_timestamp`, `wake_confirmed` boolean | Switch the uniquely verified currently airing TV event; wake from standby only when explicitly confirmed. Returns `outcome: "switched"` only after checking the current receiver service. |
 | `epg/search` | **R** `query`: trimmed nonempty string, max 200 | `events` (each has `timer_create_available`), `timers_stale`, `timers_last_success`, `timer_create_available`, `service_kind_verification_failed`. |
 | `epg/bouquets` | **R** `kind`: `"tv"` or `"radio"` | `bouquets`: named references. Radio requires the `include_radio` option. |
 | `epg/services` | **R** `bouquet`: receiver-provided TV bouquet reference, 1–512 characters | `services`: named references. The bouquet is revalidated against TV bouquets; this remains the manual-timer service list. |
 | `epg/browse` | **R** `kind`, `bouquet`, `day_offset`; optional `hour_offset` | `services`, `events`, `start`, `end`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
-| `epg/current` | Either `kind`, `bouquet`, `day_offset`, optional `hour_offset`; or `kind`, `bouquet`, `start_timestamp` | `programs`, `start`, `end`, `coverage`, `timers_stale`, `timer_create_available`. Radio requires the `include_radio` option and is read-only. |
+| `epg/current` | Either `kind`, `bouquet`, `day_offset`, optional `hour_offset`; or `kind`, `bouquet`, `start_timestamp` | `programs`, `start`, `end`, `coverage`, `timers_stale`, `timer_create_available`, `receiver_control_available`, `instant_record_available`. Radio requires the `include_radio` option and is read-only. |
+
+Receiver switching requires HA-wide control permissions, fresh integration
+data and the default-off `enable_receiver_control` option. The backend
+revalidates TV bouquet membership, a unique current event and the actual
+standby state. If standby begins after the client reads the state, it rejects
+the request rather than waking without confirmation. A wake or switch that
+cannot be verified blocks further receiver-control writes until reload;
+inspect the receiver first. Concurrent changes made outside the integration
+cannot be made atomic. Deep standby and wake from complete power-off are not
+supported. Standalone standby control uses the same lock and uncertainty
+guard as channel switching.
+
+OpenWebif `recordnow` acts on the receiver's current service, not an
+explicitly supplied EPG service. The integration checks the selected event,
+current service and existing timers immediately before the request, then
+compares the returned timer and the freshly running timer with the selected
+event. An external channel change can still race the checks; an unexpected
+or unverified result blocks further recording writes until reload.
+
+Native MoviePlayer actions use receiver-derived recording identities and
+fresh `/api/statusinfo` filename checks. The receiver does not report the
+pause state; a successful remote command confirms only that the command was
+accepted. Another receiver client or an on-screen dialog can still race or
+intercept commands. No command is retried automatically.
+
+On 2026-12-13 the underlying wake, event validation and channel switch were
+checked directly against one receiver with separate write approvals, and
+standby was restored. The WebSocket and dashboard path itself has not yet
+been accepted against that receiver.
+An isolated Home Assistant test subsequently exercised `epg/current` and
+`receiver/zap` through the real OpenWebif HTTP client against a local receiver
+stub: unconfirmed standby wake was rejected, confirmed wake and switching
+succeeded, an on-state switch required no wake, and a future event was
+rejected. A simulated browser check covered the corresponding UI choices.
+The installed Home Assistant instance returned `unknown_command` for
+`receiver/status`, so it was not running this implementation; its integration
+also reported stale receiver data. Real dashboard-to-receiver acceptance
+remains open.
 
 An `epg/search` or `epg/current` TV event may also contain an opaque `timer_delete_token` for
 `timer/manage` deletion and `timer_delete_details` containing the timer's
@@ -235,13 +279,21 @@ next-activation changes. Only the exact one-minute shift is implemented.
 | Command | Parameters | Result |
 |---|---|---|
 | `recordings/folders` | Optional `folder_id`: opaque 64-character lowercase hex ID | `folders`: `{"id":"...","name":"..."}`. With an ID, discovers that receiver folder's bookmarks as well as configured roots. |
-| `recordings/list` | Optional `folder_id`, `query` (trimmed, max 200), `service` (1–200 characters), `sort` (`date_asc`, `date_desc`, `title`; default `date_desc`), `offset`, `limit` | `recordings`, `total`, `offset`, `services`, `actions_uncertain`, `stale`, `last_success`. |
-| `recordings/manage` | **R** `action`: `"delete"` or `"stop_delete"`; `token`, `confirm`; optional `folder_id` | `{"outcome":"deleted","stopped":false}` for completed deletion; `stopped` is `true` when the associated recording was stopped first. The two actions have separate opt-ins. |
+| `recordings/list` | Optional `folder_id`, `query` (trimmed, max 200), `service` (1–200 characters), `sort` (`date_asc`, `date_desc`, `title`; default `date_desc`), `offset`, `limit` | `recordings`, `total`, `offset`, `services`, `actions_uncertain`, `playback_uncertain`, `playback_status_error`, `stale`, `last_success`. |
+| `recordings/manage` | **R** `action`: `"delete"`, `"stop_delete"` or `"stop"`; `token`, `confirm`; optional `folder_id` | Deletion returns `outcome: "deleted"`; standalone stop returns `outcome: "stopped"` and retains the recording. Each action has a separate opt-in. |
+| `recordings/playback` | **R** `action`: `"start"`, `"pause"`, `"resume"` or `"stop"`; `token`, `confirm`; optional `folder_id` | Start returns `outcome: "selected"` after the receiver reports the selected file. Other actions return `outcome: "command_sent"` and `same_recording`, not a verified pause/play/stop state. |
 
 Folder IDs must come from the current `recordings/folders` result; arbitrary
 paths and unknown IDs are rejected. Recording items expose `title`,
 `description`, `service`, `recording_time` and `length`, each potentially
-`null`. Eligible items may also contain `action` and `action_token`.
+`null`. Eligible items may also contain `action` and `action_token` for
+deletion and a separate `stop_token` for standalone stopping.
+Eligible completed recordings may include a `playback_token` and
+`playback_active`, which only means that the receiver reports the selected
+file. Playback requires the separate `enable_recording_playback` opt-in,
+control permission and an awake receiver. Start refuses an already active
+recording, and subsequent commands recheck the selected file. An uncertain
+write blocks playback until integration reload; inspect the receiver first.
 Pass the same folder ID used for the listing when managing a folder item.
 Relative receiver bookmarks are resolved against the selected directory;
 unsafe or invalid bookmarks fail folder discovery instead of falling back to

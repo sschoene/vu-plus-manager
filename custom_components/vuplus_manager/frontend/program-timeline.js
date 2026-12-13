@@ -308,6 +308,36 @@ export class ProgramTimeline {
         card.append(details);
       }
     } else if (description) card.append(this.card._description(description));
+    if ((this.card._receiverControlAvailable || this.card._instantRecordAvailable) && !stale) {
+      const controls = document.createElement("div");
+      controls.className = "receiver-program-controls";
+      const label = document.createElement("strong");
+      label.textContent = this.card._t("receiverOnTv");
+      const notice = document.createElement("p");
+      notice.className = "notice";
+      notice.setAttribute("role", "status");
+      const now = Date.now() / 1000;
+      const current = event.begin_timestamp <= now && now < event.end_timestamp;
+      if (!current) notice.textContent = this.card._t("receiverOnlyCurrent");
+      controls.append(label, notice);
+      if (this.card._receiverControlAvailable) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = this.card._t("receiverSwitch");
+        button.disabled = !current;
+        button.addEventListener("click", () => this.card._switchReceiverChannel(event, service, button, notice));
+        controls.append(button);
+      }
+      if (this.card._instantRecordAvailable) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = this.card._t("instantRecord");
+        button.disabled = !current || event.recording === true;
+        button.addEventListener("click", () => this.card._startInstantRecording(event, service, button, notice));
+        controls.append(button);
+      }
+      card.append(controls);
+    }
     card.append(this.card._timerControl(event, available, event.title, stale, service));
     return card;
   }

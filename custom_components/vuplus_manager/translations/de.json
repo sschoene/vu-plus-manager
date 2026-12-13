@@ -36,21 +36,26 @@
     "step": {
       "init": {
         "title": "Receiver-Funktionen",
-        "description": "Radio-Browsing ist schreibgeschützt. Ist TMDB aktiviert, wird beim Öffnen der Details einer Aufnahme oder Sendung deren Titel automatisch an TMDB übertragen; verfügbare Poster lädt der Browser direkt von TMDB, wobei seine IP-Adresse übermittelt wird. Das Token-Feld leer lassen, um das gespeicherte Token zu behalten. Schreibaktionen nur nach isolierten Tests und bestätigter Bereinigung auf diesem Receiver aktivieren. Freigegebene Aktionen stehen Nutzern mit HA-weiten Steuerungsrechten zur Verfügung, nicht jedoch Nutzern mit reinen Leserechten. Das Löschen von Aufnahmen kann endgültig sein und folgt den Papierkorbeinstellungen des Receivers.",
+        "description": "Bei aktiviertem TMDB wird beim Öffnen von Details der Titel an TMDB gesendet. Poster lädt dein Browser direkt von TMDB und übermittelt dabei seine IP-Adresse. Das Token-Feld leer lassen, um das gespeicherte Token zu behalten.\n\nSchreibfunktionen zuerst auf diesem Receiver testen. Aktivierte Funktionen stehen Nutzern mit Home-Assistant-Steuerungsrechten zur Verfügung. Gelöschte Aufnahmen können dauerhaft verloren sein.",
         "data": {
-          "include_radio": "Radio in die schreibgeschützte Programmauswahl aufnehmen",
-          "enable_tmdb": "Optionale TMDB-Filminformationen aktivieren",
+          "include_radio": "Radio in der Programmauswahl anzeigen",
+          "enable_tmdb": "TMDB-Filminformationen anzeigen",
           "tmdb_token": "TMDB API Read Access Token",
           "remove_tmdb_token": "Gespeichertes TMDB-Token entfernen (TMDB zuvor deaktivieren)",
-          "enable_epg_timer_create": "Ich habe die EPG-Timererstellung geprüft",
-          "enable_timer_management": "Ich habe manuelle Timererstellung, Umschalten und Timerlöschen geprüft",
-          "enable_timer_edit": "Ich habe das Umbenennen noch nicht laufender Timer mit Standardeinstellungen geprüft",
-          "enable_timer_reschedule": "Ich habe Zeitänderungen aktivierter oder deaktivierter Timer mit Standardeinstellungen geprüft (benötigt auch Timerbearbeitung)",
-          "enable_autotimer_management": "Deaktivierte AutoTimer-Regeln erstellen, bearbeiten und löschen",
-          "enable_autotimer_activation": "Aktive AutoTimer erstellen, umschalten und bearbeiten (Receiver zuvor prüfen)",
-          "accept_autotimer_vps_risk": "AutoTimer-Änderungen trotz möglichen Verlusts verborgener VPS-Steuerungswerte bei deaktiviertem VPS beliebiger Regeln erlauben",
-          "enable_recording_delete": "Ich habe das Löschen abgeschlossener TS-Aufnahmen samt Begleitdateien geprüft",
-          "enable_recording_stop_delete": "Ich habe Stoppen und Löschen laufender TS-Aufnahmen ohne Wiederholung geprüft"
+          "enable_epg_timer_create": "Timer aus dem EPG erstellen",
+          "enable_timer_management": "Timer manuell erstellen, ein- und ausschalten und löschen",
+          "enable_timer_edit": "Geeignete Timer umbenennen",
+          "enable_timer_reschedule": "Geeignete Timer um eine Minute nach hinten verschieben (benötigt Timerbearbeitung)",
+          "enable_autotimer_management": "Deaktivierte AutoTimer erstellen, bearbeiten und löschen",
+          "enable_autotimer_activation": "Aktive AutoTimer erstellen und bearbeiten sowie Status ändern",
+          "accept_autotimer_vps_risk": "AutoTimer-Änderungen trotz möglichem Verlust verborgener VPS-Einstellungen beliebiger Regeln bei deaktiviertem VPS erlauben",
+          "enable_recording_delete": "Abgeschlossene TS-Aufnahmen löschen",
+          "enable_recording_stop_delete": "Laufende TS-Aufnahmen ohne Wiederholung stoppen und löschen",
+          "enable_recording_stop": "Laufende TS-Aufnahmen ohne Wiederholung stoppen",
+          "enable_instant_recording": "Aktuellen TV-Sender direkt aufnehmen",
+          "enable_recording_playback": "Aufnahmen auf dem Fernseher wiedergeben und steuern",
+          "enable_receiver_control": "Receiver aufwecken und TV-Sender umschalten",
+          "enable_receiver_power": "Receiver aus dem Standby aufwecken und in den Standby schalten"
         }
       }
     },

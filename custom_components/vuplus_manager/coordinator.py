@@ -32,6 +32,9 @@ class VuPlusCoordinator(DataUpdateCoordinator[ReceiverData]):
         self.bouquets_supported = False
         self.timed_epg_supported = False
         self.timer_create_lock = asyncio.Lock()
+        self.receiver_control_lock = asyncio.Lock()
+        self.receiver_control_uncertain = False
+        self.playback_uncertain = False
         self.uncertain_timer_creations: set[tuple[str, int]] = set()
         self.uncertain_timer_operations: set[tuple[str, int, int]] = set()
         self.uncertain_recurring_services: set[str] = set()

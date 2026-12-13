@@ -6,6 +6,7 @@ import { CardLayout } from "./card-layout.js";
 import { ProgramTimeline } from "./program-timeline.js";
 import { MovieInfo } from "./movie-info.js";
 import { hasDeleteDetails } from "./epg-search-card.js";
+import { RecordingPlayback } from "./recording-playback.js";
 
 /** A dashboard card for Vu+ EPG, timers and recording metadata. */
 class VuPlusManagerCard extends HTMLElement {
@@ -39,6 +40,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._autoTimer = new AutoTimerPanel(this);
     this._layout = new CardLayout(this);
     this._timeline = new ProgramTimeline(this);
+    this._recordingPlayback = new RecordingPlayback(this);
     this._selectedBrowseBouquet = "";
     this._selectedBrowseService = "";
     this._radioEnabled = false;
@@ -101,6 +103,7 @@ class VuPlusManagerCard extends HTMLElement {
       if (this._loaded) {
         this._requestId += 1;
         this._loadStatus();
+        this._loadReceiverPower();
         this._loadRecordings(offset);
         this._loadTimers(timerOffset);
         this._loadBouquets();
@@ -165,6 +168,10 @@ class VuPlusManagerCard extends HTMLElement {
           </header>
           <p class="notice" id="action-notice" role="status"></p>
           ${this._layout.navigation()}
+          <section class="receiver-panel" id="receiver-panel" hidden>
+            <div><strong>${this._t("receiverTitle")}</strong><p class="notice" id="receiver-power-state" role="status"></p></div>
+            <button type="button" id="receiver-power" disabled></button>
+          </section>
           <section id="panel-epg" role="tabpanel" aria-labelledby="tab-epg" tabindex="0">
           ${this._layout.epgNavigation()}
           <p class="notice" id="timer-message" role="status"></p>
@@ -338,6 +345,7 @@ class VuPlusManagerCard extends HTMLElement {
       this._createManualTimer();
     });
     this._node("refresh").addEventListener("click", () => this._refresh(true));
+    this._node("receiver-power").addEventListener("click", () => this._changeReceiverPower());
     this._node("search-form").addEventListener("submit", (event) => {
       event.preventDefault();
       this._search();
@@ -399,12 +407,74 @@ class VuPlusManagerCard extends HTMLElement {
     }
     if (requestId !== this._requestId) return;
     this._loadStatus();
+    this._loadReceiverPower();
     this._loadRecordings(0);
     this._loadTimers(0);
     this._loadBouquets();
     this._loadRecordingFolders();
     this._autoTimer.load();
     if (this._node("query").value.trim()) this._search();
+  }
+
+  /** Refresh the optional receiver-control panel with a live standby reading. */
+  async _loadReceiverPower() {
+    const requestId = this._requestId;
+    const sequence = this._receiverPowerSequence = (this._receiverPowerSequence || 0) + 1;
+    try {
+      const state = await this._hass.callWS({
+        type: "vuplus_manager/receiver/status", entry_id: this._config.entry_id,
+      });
+      if (requestId !== this._requestId || sequence !== this._receiverPowerSequence) return;
+      if (typeof state.standby !== "boolean") throw new Error("Invalid receiver power state");
+      this._node("receiver-panel").hidden = state.power_control_available !== true;
+      this._node("receiver-power-state").textContent = this._t(state.standby ? "receiverStandby" : "receiverAwake");
+      this._node("receiver-power").textContent = this._t(state.standby ? "receiverWake" : "receiverStandbyAction");
+      this._node("receiver-power").disabled = this._receiverBusy || state.power_control_available !== true;
+    } catch (error) {
+      if (requestId !== this._requestId || sequence !== this._receiverPowerSequence) return;
+      this._node("receiver-panel").hidden = true;
+      console.error("Could not load receiver power state", error);
+    }
+  }
+
+  /** Confirm a freshly read power state before requesting its opposite. */
+  async _changeReceiverPower() {
+    if (this._receiverBusy) return;
+    this._receiverBusy = true;
+    this._receiverPowerSequence = (this._receiverPowerSequence || 0) + 1;
+    const requestId = this._requestId;
+    const button = this._node("receiver-power");
+    const notice = this._node("receiver-power-state");
+    button.disabled = true;
+    try {
+      const state = await this._hass.callWS({
+        type: "vuplus_manager/receiver/status", entry_id: this._config.entry_id,
+      });
+      if (requestId !== this._requestId) return;
+      if (state.power_control_available !== true || typeof state.standby !== "boolean") {
+        throw new Error("Receiver control is unavailable");
+      }
+      if (!window.confirm(this._t(state.standby ? "receiverWakeOnlyConfirm" : "receiverStandbyConfirm"))) {
+        this._receiverBusy = false;
+        await this._loadReceiverPower();
+        return;
+      }
+      notice.textContent = this._t("receiverPowerChanging");
+      const result = await this._hass.callWS({
+        type: "vuplus_manager/receiver/power", entry_id: this._config.entry_id,
+        expected_standby: state.standby, confirm: true,
+      });
+      if (result.standby !== !state.standby) throw new Error("Invalid receiver power result");
+    } catch (error) {
+      if (requestId !== this._requestId) return;
+      notice.textContent = this._t(error?.code === "receiver_state_changed"
+        ? "receiverPowerChanged" : "receiverPowerError");
+      console.error("Could not verify receiver power change", error);
+      return;
+    } finally {
+      this._receiverBusy = false;
+    }
+    if (requestId === this._requestId) await this._loadReceiverPower();
   }
 
   /** Read the receiver status from Home Assistant. */
@@ -842,6 +912,8 @@ class VuPlusManagerCard extends HTMLElement {
       this._browseLoaded = true;
       this._browseRequestedStart = chosen;
       this._browsePrograms = result.programs;
+      this._receiverControlAvailable = result.receiver_control_available === true;
+      this._instantRecordAvailable = result.instant_record_available === true;
       this._browseTimerAvailable = result.timer_create_available && !result.timers_stale;
       this._browseTimersStale = result.timers_stale;
       this._browseStart = result.start;
@@ -894,6 +966,85 @@ class VuPlusManagerCard extends HTMLElement {
       rows.length ? "" : this._t(filter && this._browsePrograms.length ? "noMatchingEvents" : "noEvents"),
     ].filter(Boolean).join(" ");
     this._timeline.render(rows, this._browseStart, this._browseEnd, this._browseTimerAvailable, this._browseTimersStale);
+  }
+
+  /** Recheck the power state and request a guarded channel change for an on-air event. */
+  async _switchReceiverChannel(event, service, button, notice) {
+    if (this._receiverBusy) return;
+    const now = Date.now() / 1000;
+    if (!(event.begin_timestamp <= now && now < event.end_timestamp)) {
+      button.disabled = true;
+      notice.textContent = this._t("receiverOnlyCurrent");
+      return;
+    }
+    this._receiverBusy = true;
+    button.disabled = true;
+    notice.textContent = this._t("receiverSwitching");
+    let failed = false;
+    let powerMayHaveChanged = false;
+    try {
+      const state = await this._hass.callWS({
+        type: "vuplus_manager/receiver/status", entry_id: this._config.entry_id,
+      });
+      if (state.control_available !== true || typeof state.standby !== "boolean") {
+        throw new Error("Receiver control is unavailable");
+      }
+      const wakeConfirmed = state.standby && window.confirm(
+        this._t("receiverWakeConfirm").replace("{service}", service),
+      );
+      if (state.standby && !wakeConfirmed) {
+        notice.textContent = "";
+        return;
+      }
+      powerMayHaveChanged = state.standby;
+      await this._hass.callWS({
+        type: "vuplus_manager/receiver/zap", entry_id: this._config.entry_id,
+        bouquet: this._node("browse-bouquet").value, sref: event.sref, event_id: event.id,
+        begin_timestamp: event.begin_timestamp, end_timestamp: event.end_timestamp,
+        wake_confirmed: Boolean(wakeConfirmed),
+      });
+      notice.textContent = this._t("receiverSwitched");
+    } catch (error) {
+      failed = true;
+      notice.textContent = this._t(error?.code === "wake_confirmation_required"
+        ? "receiverWakeRequired" : "receiverSwitchError");
+      console.error("Could not verify receiver channel change", error);
+    } finally {
+      this._receiverBusy = false;
+      const current = Date.now() / 1000;
+      button.disabled = failed || !(event.begin_timestamp <= current && current < event.end_timestamp);
+      if (powerMayHaveChanged) this._loadReceiverPower();
+    }
+  }
+
+  /** Confirm recording of an on-air event on the already tuned TV service. */
+  async _startInstantRecording(event, service, button, notice) {
+    if (this._receiverBusy) return;
+    const now = Date.now() / 1000;
+    if (!(event.begin_timestamp <= now && now < event.end_timestamp)) {
+      button.disabled = true;
+      notice.textContent = this._t("receiverOnlyCurrent");
+      return;
+    }
+    if (!window.confirm(this._t("instantRecordConfirm").replace("{service}", service))) return;
+    this._receiverBusy = true;
+    button.disabled = true;
+    notice.textContent = this._t("instantRecordStarting");
+    try {
+      await this._hass.callWS({
+        type: "vuplus_manager/receiver/record_now", entry_id: this._config.entry_id,
+        bouquet: this._node("browse-bouquet").value, sref: event.sref, event_id: event.id,
+        begin_timestamp: event.begin_timestamp, end_timestamp: event.end_timestamp, confirm: true,
+      });
+      notice.textContent = this._t("instantRecordStarted");
+      this._loadTimers(this._timerOffset || 0);
+    } catch (error) {
+      notice.textContent = this._t(error?.code === "recording_wrong_service" ? "instantRecordWrongService"
+        : error?.code === "recording_exists" ? "instantRecordExists" : "instantRecordError");
+      console.error("Could not verify instant recording", error);
+    } finally {
+      this._receiverBusy = false;
+    }
   }
 
   /** Confirm and create one timer through the authenticated HA API. */
@@ -1296,6 +1447,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._selectedRecording = null;
     this._recordingRows = [];
     this._recordingActionButtons = [];
+    this._recordingPlayback.reset();
     this._node("previous").disabled = true;
     this._node("next").disabled = true;
     try {
@@ -1320,6 +1472,10 @@ class VuPlusManagerCard extends HTMLElement {
         : result.total ? this._t("recordingsCount").replace("{count}", String(result.total)) : this._t("noRecordings");
       if (result.actions_uncertain) {
         this._node("recording-action-message").textContent = this._t("recordingActionUncertain");
+      } else if (result.playback_uncertain || result.playback_status_error) {
+        this._node("recording-action-message").textContent = this._t(
+          result.playback_uncertain ? "playbackError" : "playbackStatusError",
+        );
       }
       const sortedByDate = this._node("recording-sort").value !== "title";
       const locale = (this._hass.language || "en").replaceAll("_", "-");
@@ -1398,6 +1554,7 @@ class VuPlusManagerCard extends HTMLElement {
       this._selectedRecording = null;
       this._recordingRows = [];
       this._recordingActionButtons = [];
+      this._recordingPlayback.reset();
       this._node("recordings-message").textContent = this._t("recordingsError");
       console.error("Could not load recordings", error);
     }
@@ -1420,6 +1577,7 @@ class VuPlusManagerCard extends HTMLElement {
     this._recordingInfo = null;
     this._selectedRecording = close ? null : selected;
     this._recordingActionButtons = [];
+    this._recordingPlayback.reset();
     for (const row of this._recordingRows) {
       const active = row === this._selectedRecording;
       row.select.setAttribute("aria-pressed", String(active));
@@ -1472,8 +1630,20 @@ class VuPlusManagerCard extends HTMLElement {
       fact.append(name, content);
       panel.append(fact);
     }
+    if (!row.stale && recording.playback_token) {
+      panel.append(this._recordingPlayback.render(recording, row.folderId));
+    }
     if (info) panel.append(info.createView(recording.description || ""));
     else if (recording.description) panel.append(this._description(recording.description));
+    if (!row.stale && recording.stop_token) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = this._t("recordingStop");
+      button.disabled = Boolean(this._recordingActionBusy);
+      button.addEventListener("click", () => this._manageRecording(recording, row.folderId, "stop", recording.stop_token));
+      this._recordingActionButtons.push(button);
+      panel.append(button);
+    }
     if (!row.stale && recording.action_token && ["delete", "stop_delete"].includes(recording.action)) {
       const button = document.createElement("button");
       button.type = "button";
@@ -1490,10 +1660,11 @@ class VuPlusManagerCard extends HTMLElement {
     }
   }
 
-  /** Confirm the destructive action and preserve explicit partial-failure feedback. */
-  async _manageRecording(recording, folderId) {
+  /** Confirm the selected recording action and preserve partial-failure feedback. */
+  async _manageRecording(recording, folderId, action = recording.action, token = recording.action_token) {
     if (this._recordingActionBusy) return;
-    const confirmation = this._t(recording.action === "delete" ? "recordingConfirmDelete" : "recordingConfirmStop")
+    const confirmation = this._t(action === "stop" ? "recordingConfirmStopOnly"
+      : action === "delete" ? "recordingConfirmDelete" : "recordingConfirmStop")
       .replace("{title}", recording.title || this._t("noTitle"))
       .replace("{service}", recording.service || this._t("unknownService"))
       .replace("{date}", recording.recording_time ? this._formatDate(recording.recording_time) : this._t("unknownDate"));
@@ -1507,10 +1678,10 @@ class VuPlusManagerCard extends HTMLElement {
     try {
       await this._hass.callWS({
         type: "vuplus_manager/recordings/manage", entry_id: this._config.entry_id,
-        action: recording.action, token: recording.action_token, confirm: true,
+        action, token, confirm: true,
         ...(folderId ? { folder_id: folderId } : {}),
       });
-      message = this._t("recordingActionDone");
+      message = this._t(action === "stop" ? "recordingStopped" : "recordingActionDone");
     } catch (error) {
       const key = {
         recording_stopped_delete_failed: "recordingPartialFailure",

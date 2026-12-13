@@ -1,6 +1,7 @@
 """Guarded recording deletion with fresh state and ordered verification."""
 
 from collections import Counter
+import asyncio
 import hashlib
 import hmac
 import json
@@ -11,23 +12,41 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .client import OpenWebifError
-from .const import CONF_ENABLE_RECORDING_DELETE, CONF_ENABLE_RECORDING_STOP_DELETE, DOMAIN
+from .const import (
+    CONF_ENABLE_RECORDING_DELETE, CONF_ENABLE_RECORDING_PLAYBACK, CONF_ENABLE_RECORDING_STOP,
+    CONF_ENABLE_RECORDING_STOP_DELETE, DOMAIN,
+)
 from .coordinator import VuPlusCoordinator
 from .epg import parse_integer
 from .models import InvalidResponse
-from .recordings import Recording, RecordingAction, parse_recording, recording_action, recording_directory
+from .recordings import Recording, RecordingAction, RecordingIdentity, parse_recording, recording_action, recording_directory
 from .websocket_auth import require_receiver_control
 
 
 def action_enabled(coordinator: VuPlusCoordinator, action: str) -> bool:
     """Keep completed deletion and running stop/delete independently opted in."""
-    option = CONF_ENABLE_RECORDING_DELETE if action == "delete" else CONF_ENABLE_RECORDING_STOP_DELETE
+    option = {
+        "delete": CONF_ENABLE_RECORDING_DELETE,
+        "stop_delete": CONF_ENABLE_RECORDING_STOP_DELETE,
+        "stop": CONF_ENABLE_RECORDING_STOP,
+    }.get(action)
     return coordinator.config_entry.options.get(option) is True
 
 
 def _token(coordinator: VuPlusCoordinator, action: RecordingAction) -> str:
     """Sign the complete server-derived identity and operation in a separate domain."""
     payload = json.dumps({"recording_action": action}, sort_keys=True, ensure_ascii=False).encode()
+    return hmac.new(coordinator.timer_action_secret, payload, hashlib.sha256).hexdigest()
+
+
+def _stop_action(action: RecordingAction) -> RecordingAction:
+    """Derive a distinct signed stop-only action for an eligible recording."""
+    return {**action, "action": "stop"}
+
+
+def _playback_token(coordinator: VuPlusCoordinator, identity: RecordingIdentity) -> str:
+    """Sign a recording identity separately from destructive recording actions."""
+    payload = json.dumps({"recording_playback": identity}, sort_keys=True, ensure_ascii=False).encode()
     return hmac.new(coordinator.timer_action_secret, payload, hashlib.sha256).hexdigest()
 
 
@@ -49,6 +68,7 @@ def recording_choices(
 
 def recording_views(
     coordinator: VuPlusCoordinator, items: tuple[dict[str, Any], ...], timers: tuple[dict[str, Any], ...],
+    *, playback_filename: str | None = None,
 ) -> list[Recording]:
     """Attach opaque actions only to uniquely identified eligible receiver entries."""
     actions = {id(item): action for item, action in recording_choices(items, timers)}
@@ -62,6 +82,20 @@ def recording_views(
             if (token not in coordinator.consumed_recording_tokens and not coordinator.recording_uncertain
                     and (timer is None or timer["service"].rstrip(":") not in coordinator.uncertain_recurring_services)):
                 view["action_token"], view["action"] = token, action["action"]
+        if action is not None and action["action"] == "stop_delete" and action_enabled(coordinator, "stop"):
+            stop_action = _stop_action(action)
+            stop_token = _token(coordinator, stop_action)
+            timer = action["timer"]
+            if (timer is not None and stop_token not in coordinator.consumed_recording_tokens
+                    and not coordinator.recording_uncertain
+                    and timer["service"].rstrip(":") not in coordinator.uncertain_recurring_services):
+                view["stop_token"] = stop_token
+        if (playback_filename is not None and action is not None and action["action"] == "delete"
+                and coordinator.config_entry.options.get(CONF_ENABLE_RECORDING_PLAYBACK) is True
+                and not coordinator.playback_uncertain and not coordinator.receiver_control_uncertain
+                and not coordinator.recording_uncertain):
+            view["playback_token"] = _playback_token(coordinator, action["recording"])
+            view["playback_active"] = playback_filename == action["recording"]["filename"]
         views.append(view)
     return views
 
@@ -80,9 +114,88 @@ async def load_recordings(coordinator: VuPlusCoordinator, folder_id: str | None)
 
 
 @websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/recordings/playback",
+    vol.Required("entry_id"): str,
+    vol.Required("action"): vol.In(("start", "pause", "resume", "stop")),
+    vol.Required("token"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
+    vol.Required("confirm"): vol.All(bool, vol.In((True,))),
+    vol.Optional("folder_id"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
+})
+@require_receiver_control
+@websocket_api.async_response
+async def websocket_recording_playback(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any],
+) -> None:
+    """Control only a uniquely identified recording on the native MoviePlayer."""
+    coordinator: VuPlusCoordinator | None = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_found", "The integration is not loaded.")
+        return
+    async with coordinator.receiver_control_lock, coordinator.timer_create_lock:
+        if (coordinator.config_entry.options.get(CONF_ENABLE_RECORDING_PLAYBACK) is not True
+                or coordinator.playback_uncertain or coordinator.receiver_control_uncertain
+                or coordinator.recording_uncertain or not coordinator.last_update_success):
+            connection.send_error(msg["id"], "playback_unavailable", "Recording playback is unavailable.")
+            return
+        try:
+            items = await load_recordings(coordinator, msg.get("folder_id"))
+            timers = await coordinator.client.async_get_timers()
+            matches = [
+                action["recording"] for _, action in recording_choices(items, timers)
+                if action["action"] == "delete"
+                and hmac.compare_digest(_playback_token(coordinator, action["recording"]), msg["token"])
+            ]
+            if len(matches) != 1:
+                connection.send_error(msg["id"], "playback_changed", "The recording changed or is ambiguous.")
+                return
+            identity = matches[0]
+            if await coordinator.client.async_get_standby():
+                connection.send_error(msg["id"], "playback_standby", "Wake the receiver before starting playback.")
+                return
+            current = await coordinator.client.async_get_current_filename()
+            if msg["action"] == "start" and current:
+                connection.send_error(msg["id"], "playback_in_use", "A recording is already active on the receiver.")
+                return
+            if msg["action"] != "start" and current != identity["filename"]:
+                connection.send_error(msg["id"], "playback_changed", "The selected recording is no longer active.")
+                return
+        except (OpenWebifError, InvalidResponse):
+            connection.send_error(msg["id"], "playback_check_failed", "Could not verify the recording and receiver state.")
+            return
+        if coordinator.config_entry.options.get(CONF_ENABLE_RECORDING_PLAYBACK) is not True:
+            connection.send_error(msg["id"], "playback_unavailable", "Recording playback is not enabled.")
+            return
+        coordinator.playback_uncertain = True
+        if msg["action"] == "start":
+            coordinator.receiver_control_uncertain = True
+        try:
+            if msg["action"] == "start":
+                await coordinator.client.async_zap(identity["reference"])
+                for attempt in range(10):
+                    if await coordinator.client.async_get_current_filename() == identity["filename"]:
+                        coordinator.playback_uncertain = False
+                        coordinator.receiver_control_uncertain = False
+                        connection.send_result(msg["id"], {"outcome": "selected", "same_recording": True})
+                        return
+                    if attempt < 9:
+                        await asyncio.sleep(0.5)
+            else:
+                await coordinator.client.async_playback_command(msg["action"])
+                current = await coordinator.client.async_get_current_filename()
+                coordinator.playback_uncertain = False
+                connection.send_result(msg["id"], {
+                    "outcome": "command_sent", "same_recording": current == identity["filename"],
+                })
+                return
+        except OpenWebifError:
+            pass
+        connection.send_error(msg["id"], "playback_uncertain", "The playback operation could not be verified. Check the receiver before retrying.")
+
+
+@websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/recordings/manage",
     vol.Required("entry_id"): str,
-    vol.Required("action"): vol.In(("delete", "stop_delete")),
+    vol.Required("action"): vol.In(("delete", "stop_delete", "stop")),
     vol.Required("token"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
     vol.Required("confirm"): vol.All(bool, vol.In((True,))),
     vol.Optional("folder_id"): vol.All(str, vol.Match(r"^[0-9a-f]{64}$")),
@@ -114,8 +227,11 @@ async def websocket_recording_manage(
         except (OpenWebifError, InvalidResponse):
             connection.send_error(msg["id"], "recording_check_failed", "Could not check the current recording and timer lists.")
             return
+        choices = recording_choices(items, timers)
+        if msg["action"] == "stop":
+            choices = [(item, _stop_action(action)) for item, action in choices if action["action"] == "stop_delete"]
         matches = [
-            (item, action) for item, action in recording_choices(items, timers)
+            (item, action) for item, action in choices
             if action["action"] == msg["action"] and hmac.compare_digest(_token(coordinator, action), msg["token"])
         ]
         if len(matches) != 1 or msg["token"] in coordinator.consumed_recording_tokens:
@@ -146,6 +262,16 @@ async def websocket_recording_manage(
                     raise InvalidResponse("Stopping the recording could not be verified")
                 stopped = True
                 coordinator.uncertain_timer_operations.discard(key)
+            if msg["action"] == "stop":
+                fresh_items = await load_recordings(coordinator, msg.get("folder_id"))
+                expected = {**action, "action": "delete", "timer": None}
+                if sum(candidate == expected for _, candidate in recording_choices(fresh_items, after)) != 1:
+                    raise InvalidResponse("The stopped recording could not be verified")
+                coordinator.consumed_recording_tokens.add(msg["token"])
+                coordinator.recording_uncertain = False
+                await coordinator.async_refresh()
+                connection.send_result(msg["id"], {"outcome": "stopped", "stopped": True})
+                return
             stage = "delete"
             # Recheck both identities after stop and immediately before deletion.
             fresh_items = await load_recordings(coordinator, msg.get("folder_id"))
@@ -163,10 +289,12 @@ async def websocket_recording_manage(
             ):
                 raise InvalidResponse("Recording deletion could not be verified")
         except (OpenWebifError, InvalidResponse):
-            code = "recording_stopped_delete_failed" if stopped else "recording_stop_uncertain" if stage == "stop" else "recording_uncertain"
+            code = ("recording_stop_uncertain" if msg["action"] == "stop"
+                    else "recording_stopped_delete_failed" if stopped
+                    else "recording_stop_uncertain" if stage == "stop" else "recording_uncertain")
             message = (
                 "The recording was stopped, but deletion failed or is unverified. Check the receiver."
-                if stopped else "The operation is uncertain. Check the receiver before retrying."
+                if stopped and msg["action"] != "stop" else "The operation is uncertain. Check the receiver before retrying."
             )
             await coordinator.async_refresh()
             connection.send_error(msg["id"], code, message)

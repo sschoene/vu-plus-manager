@@ -48,6 +48,17 @@ from a Vu+ receiver through its local OpenWebif interface.
 - With separate default-off administrator options, delete completed TS
   recordings, or stop and delete uniquely associated non-repeating running
   TS recordings. Both require explicit destructive confirmation.
+- With separate default-off options, start recording the currently airing
+  program on the already tuned TV channel, or stop an eligible running
+  recording without deleting its file. Both require confirmation.
+- With separate default-off options, switch to a currently airing TV program
+  or independently wake the receiver and put it in standby. Standby control
+  requires confirmation and verifies the resulting state.
+- With a separate default-off option, open an eligible completed recording on
+  the receiver's native player and send pause, resume or stop commands. The
+  receiver must already be on. Its reported filename identifies the selected
+  recording, but command acceptance does not verify playback or pause state.
+  Remote keys can also affect another receiver screen.
 
 The card uses Home Assistant's authenticated WebSocket API; the integration
 does not currently provide entities.
@@ -68,8 +79,7 @@ For API contracts, receiver endpoints and safety limits, see the
   association; deleting unsupported recording formats or ambiguous identities.
 - AutoTimer advanced criteria editing and manually triggering rule scans.
 
-Live TV, playback, streaming, and receiver channel switching are outside the
-project scope. Receiver-specific limitations are documented below.
+Receiver-specific limitations are documented below.
 
 ## Requirements and compatibility
 

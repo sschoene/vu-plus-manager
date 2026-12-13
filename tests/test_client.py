@@ -18,6 +18,53 @@ pytestmark = pytest.mark.enable_socket
 
 
 @pytest.mark.asyncio
+async def test_receiver_control_validates_state_and_encodes_service(aiohttp_client):
+    """Require explicit standby and write results, and encode service references."""
+    async def power(request):
+        if "newstate" in request.query:
+            assert request.query["newstate"] == "4"
+            return web.json_response({"result": True, "instandby": False})
+        return web.json_response({"result": True, "instandby": True})
+
+    async def zap(request):
+        assert request.query["sRef"] == "service:&"
+        return web.json_response({"result": True})
+
+    async def current(_request):
+        return web.json_response({"info": {"result": True, "ref": "service:&"}})
+
+    app = web.Application()
+    app.router.add_get("/api/powerstate", power)
+    app.router.add_get("/api/zap", zap)
+    app.router.add_get("/api/getcurrent", current)
+    test_client = await aiohttp_client(app)
+    client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
+    assert await client.async_get_standby() is True
+    await client.async_wake_receiver()
+    await client.async_zap("service:&")
+    assert await client.async_get_current_service() == "service:&"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [
+    {"result": True, "instandby": "false"},
+    {"result": True},
+    {"instandby": True},
+])
+async def test_receiver_rejects_unknown_standby_state(aiohttp_client, payload):
+    """Do not treat malformed or unconfirmed power state as a known state."""
+    async def power(_request):
+        return web.json_response(payload)
+
+    app = web.Application()
+    app.router.add_get("/api/powerstate", power)
+    test_client = await aiohttp_client(app)
+    client = OpenWebifClient(test_client.session, scheme="http", host="127.0.0.1", port=test_client.server.port)
+    with pytest.raises(ResponseError):
+        await client.async_get_standby()
+
+
+@pytest.mark.asyncio
 async def test_search_encodes_query_and_accepts_wrong_content_type(aiohttp_client):
     """Preserve search text and parse JSON returned as HTML."""
     async def search(request):

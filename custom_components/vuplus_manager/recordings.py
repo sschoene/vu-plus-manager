@@ -41,6 +41,9 @@ class Recording(TypedDict):
     length: str | None
     action_token: NotRequired[str]
     action: NotRequired[Literal["delete", "stop_delete"]]
+    stop_token: NotRequired[str]
+    playback_token: NotRequired[str]
+    playback_active: NotRequired[bool]
 
 
 class RecordingIdentity(TypedDict):
@@ -67,7 +70,7 @@ class StopTimer(TypedDict):
 class RecordingAction(TypedDict):
     """Bind the recording, action and optional running timer in one token."""
 
-    action: Literal["delete", "stop_delete"]
+    action: Literal["delete", "stop_delete", "stop"]
     recording: RecordingIdentity
     timer: StopTimer | None
 

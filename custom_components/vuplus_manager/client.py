@@ -3,6 +3,7 @@
 import asyncio
 import json
 from typing import Any
+from urllib.parse import unquote
 
 import aiohttp
 from yarl import URL
@@ -92,6 +93,70 @@ class OpenWebifClient:
             return parse_items(await self._get(MOVIE_LIST), "movies")
         except InvalidResponse as err:
             raise ResponseError("Invalid recording list") from err
+
+    async def async_get_standby(self) -> bool:
+        """Read an explicit standby state without changing the receiver."""
+        payload = await self._get("/api/powerstate")
+        if payload.get("result") is not True or type(payload.get("instandby")) is not bool:
+            raise ResponseError("Invalid receiver power state")
+        return payload["instandby"]
+
+    async def async_wake_receiver(self) -> None:
+        """Request wakeup and require an explicit receiver response."""
+        payload = await self._get("/api/powerstate", {"newstate": "4"})
+        if payload.get("result") is not True:
+            raise ResponseError("Receiver did not confirm wakeup")
+
+    async def async_standby_receiver(self) -> None:
+        """Request standby and require an explicit receiver response."""
+        payload = await self._get("/api/powerstate", {"newstate": "5"})
+        if payload.get("result") is not True:
+            raise ResponseError("Receiver did not confirm standby")
+
+    async def async_record_now(self) -> dict[str, Any]:
+        """Start recording the receiver's current service and return its timer."""
+        payload = await self._get("/api/recordnow")
+        timer = payload.get("newtimer")
+        if payload.get("result") is not True or not isinstance(timer, dict):
+            raise ResponseError("Receiver did not confirm the new recording timer")
+        return timer
+
+    async def async_zap(self, service: str) -> None:
+        """Request a receiver-derived service and require explicit acceptance."""
+        payload = await self._get("/api/zap", {"sRef": service})
+        if payload.get("result") is not True:
+            raise ResponseError("Receiver did not confirm channel change")
+
+    async def async_get_current_service(self) -> str:
+        """Read the current service reference for post-change verification."""
+        payload = await self._get("/api/getcurrent")
+        info = payload.get("info")
+        if not isinstance(info, dict) or info.get("result") is not True:
+            raise ResponseError("Current receiver service is unavailable")
+        reference = info.get("ref")
+        if not isinstance(reference, str) or not reference.rstrip(":"):
+            raise ResponseError("Invalid current receiver service")
+        return reference
+
+    async def async_get_current_filename(self) -> str:
+        """Read the receiver-reported active recording path, or an empty string."""
+        payload = await self._get("/api/statusinfo")
+        filename = payload.get("currservice_filename")
+        if not isinstance(filename, str):
+            raise ResponseError("Current recording identity is unavailable")
+        filename = unquote(filename)
+        if filename and (not filename.startswith("/") or "\x00" in filename or len(filename) > 4096):
+            raise ResponseError("Invalid current recording identity")
+        return filename
+
+    async def async_playback_command(self, command: str) -> None:
+        """Send a fixed native MoviePlayer remote-control key."""
+        codes = {"pause": "119", "resume": "207", "stop": "128"}
+        if command not in codes:
+            raise ValueError("Invalid playback command")
+        payload = await self._get("/api/remotecontrol", {"command": codes[command]})
+        if payload.get("result") is not True:
+            raise ResponseError("Receiver did not accept playback command")
 
     async def async_get_recording_locations(self) -> list[str]:
         """Read receiver-configured recording locations without accepting browser paths."""

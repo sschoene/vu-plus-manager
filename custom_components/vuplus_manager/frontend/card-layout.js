@@ -94,6 +94,10 @@ export class CardLayout {
       .recording-detail { min-width: 0; padding: 20px; border: 1px solid var(--manager-border); border-radius: 14px; background: var(--card-background-color, #fff); overflow-wrap: anywhere; }
       .recording-detail h3 { color: var(--manager-muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
       .recording-detail-title { display: block; margin-bottom: 16px; font-size: 1.2rem; line-height: 1.3; }
+      .recording-playback { margin: 16px 0; padding: 14px; border: 1px solid var(--manager-border); border-radius: 10px; }
+      .recording-playback .notice { margin: 6px 0; }
+      .recording-playback-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .recording-playback-actions button[hidden] { display: none; }
       .recording-fact { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0; font-size: .9rem; }
       .recording-fact span:first-child { color: var(--manager-muted); }
       .recording-fact span:last-child { text-align: right; }
@@ -158,6 +162,13 @@ export class CardLayout {
       .program-kind, .program-time, .program-candidate { color: var(--manager-muted); font-size: .8rem; }
       .program-card[data-selected="true"] > .program-kind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       .program-card p { margin: 4px 0; white-space: pre-wrap; }
+      .receiver-program-controls { display: grid; gap: 8px; padding: 14px; margin: 10px 0; border: 1px solid var(--manager-border); border-radius: 10px; }
+      .receiver-program-controls > strong { font-size: .85rem; }
+      .receiver-program-controls > .notice { font-size: .8rem; }
+      .receiver-program-controls > .notice:empty { display: none; }
+      .receiver-panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; margin: 16px 0; border: 1px solid var(--manager-border); border-radius: 10px; }
+      .receiver-panel[hidden] { display: none; }
+      .receiver-panel .notice { margin: 4px 0 0; }
       .timer-control { font-size: .8rem; line-height: 1.3; }
       button.timer-control { min-height: 44px; padding: 5px 9px; }
       button.timer-control[data-action="create"] { color: var(--primary-color, #03a9f4); border-color: currentColor; }

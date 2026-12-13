@@ -85,6 +85,172 @@ def test_recording_choices_skip_duplicate_or_incomplete_identities():
 
 
 @pytest.mark.asyncio
+async def test_native_playback_is_guarded_and_reports_only_verified_state(
+    hass, hass_ws_client, aiohttp_server, hass_read_only_access_token,
+):
+    """Use a signed recording identity, verify the selected file and send fixed keys."""
+    state = {"movies": [deepcopy(MOVIE)], "filename": "", "standby": False,
+             "writes": [], "status_error": False, "verify_start": True}
+
+    async def endpoint(request):
+        if request.path == "/api/movielist":
+            return web.json_response({"movies": state["movies"]})
+        if request.path == "/api/timerlist":
+            return web.json_response({"timers": []})
+        if request.path == "/api/powerstate":
+            return web.json_response({"result": True, "instandby": state["standby"]})
+        if request.path == "/api/statusinfo":
+            return web.json_response({} if state["status_error"] else {"currservice_filename": state["filename"]})
+        if request.path == "/api/zap":
+            assert request.query["sRef"] == MOVIE["serviceref"]
+            state["writes"].append("start")
+            if state["verify_start"]:
+                state["filename"] = MOVIE["filename"]
+            return web.json_response({"result": True})
+        if request.path == "/api/remotecontrol":
+            code = request.query["command"]
+            state["writes"].append(code)
+            if code == "128":
+                state["filename"] = ""
+            return web.json_response({"result": True})
+        raise AssertionError(request.path)
+
+    app = web.Application()
+    app.router.add_get("/api/{endpoint}", endpoint)
+    server = await aiohttp_server(app)
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={CONF_HOST: "127.0.0.1", CONF_SCHEME: "http", CONF_PORT: server.port},
+        options={"enable_recording_playback": True},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    try:
+        ws = await hass_ws_client()
+        readonly = await hass_ws_client(access_token=hass_read_only_access_token)
+        listing = {"type": f"{DOMAIN}/recordings/list", "entry_id": entry.entry_id}
+        await ws.send_json_auto_id(listing.copy())
+        recording = (await ws.receive_json())["result"]["recordings"][0]
+        assert recording["playback_active"] is False
+        assert "/private" not in str(recording)
+        request = {"type": f"{DOMAIN}/recordings/playback", "entry_id": entry.entry_id,
+                   "action": "start", "token": recording["playback_token"], "confirm": True}
+        await readonly.send_json_auto_id(listing.copy())
+        assert "playback_token" not in str((await readonly.receive_json())["result"])
+        await readonly.send_json_auto_id(request.copy())
+        assert not (await readonly.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "confirm": False})
+        assert not (await ws.receive_json())["success"]
+        hass.config_entries.async_update_entry(entry, options={})
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "playback_unavailable"
+        hass.config_entries.async_update_entry(entry, options={"enable_recording_playback": True})
+        state["standby"] = True
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "playback_standby"
+        state["standby"] = False
+        state["filename"] = "/private/movie/other.ts"
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "playback_in_use"
+        state["filename"] = ""
+        state["movies"].append(deepcopy(MOVIE))
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "playback_changed"
+        state["movies"].pop()
+        assert state["writes"] == []
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["result"] == {"outcome": "selected", "same_recording": True}
+        await ws.send_json_auto_id(listing.copy())
+        assert (await ws.receive_json())["result"]["recordings"][0]["playback_active"] is True
+        for action, code in (("pause", "119"), ("resume", "207"), ("stop", "128")):
+            await ws.send_json_auto_id({**request, "action": action})
+            result = (await ws.receive_json())["result"]
+            assert result == {"outcome": "command_sent", "same_recording": action != "stop"}
+            assert state["writes"][-1] == code
+        await ws.send_json_auto_id({**request, "action": "pause"})
+        assert (await ws.receive_json())["error"]["code"] == "playback_changed"
+        assert state["writes"] == ["start", "119", "207", "128"]
+
+        state["status_error"] = True
+        await ws.send_json_auto_id(listing.copy())
+        result = (await ws.receive_json())["result"]
+        assert result["playback_status_error"] is True
+        assert "playback_token" not in result["recordings"][0]
+        state["status_error"] = False
+        state["verify_start"] = False
+        with patch("custom_components.vuplus_manager.websocket_recordings.asyncio.sleep"):
+            await ws.send_json_auto_id(request.copy())
+            assert (await ws.receive_json())["error"]["code"] == "playback_uncertain"
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "playback_unavailable"
+        assert state["writes"] == ["start", "119", "207", "128", "start"]
+    finally:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_standalone_stop_keeps_recording(hass, hass_ws_client, aiohttp_server, hass_read_only_access_token):
+    """Only the independently enabled stop token stops one timer without deleting its file."""
+    movies, timers, writes = [deepcopy(MOVIE)], [deepcopy(TIMER)], []
+
+    async def endpoint(request):
+        if request.path == "/api/movielist":
+            return web.json_response({"movies": movies})
+        if request.path == "/api/timerlist":
+            return web.json_response({"timers": timers})
+        if request.path == "/api/timerdelete":
+            writes.append("stop")
+            assert request.query["sRef"] == TIMER["serviceref"]
+            timers.clear()
+            return web.json_response({"result": True, "message": "Stopped"})
+        if request.path == "/api/moviedelete":
+            writes.append("delete")
+            raise AssertionError("Standalone stop must not delete the file")
+        raise AssertionError(request.path)
+
+    app = web.Application()
+    app.router.add_get("/api/{endpoint}", endpoint)
+    server = await aiohttp_server(app)
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={CONF_HOST: "127.0.0.1", CONF_SCHEME: "http", CONF_PORT: server.port},
+        options={"enable_recording_stop_delete": True},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    try:
+        ws = await hass_ws_client()
+        readonly = await hass_ws_client(access_token=hass_read_only_access_token)
+        listing = {"type": f"{DOMAIN}/recordings/list", "entry_id": entry.entry_id}
+        await ws.send_json_auto_id(listing.copy())
+        first = (await ws.receive_json())["result"]["recordings"][0]
+        assert "action_token" in first and "stop_token" not in first
+        hass.config_entries.async_update_entry(entry, options={"enable_recording_stop": True})
+        await ws.send_json_auto_id(listing.copy())
+        recording = (await ws.receive_json())["result"]["recordings"][0]
+        assert "action_token" not in recording and "stop_token" in recording
+        assert "/private" not in str(recording)
+        request = {"type": f"{DOMAIN}/recordings/manage", "entry_id": entry.entry_id,
+                   "action": "stop", "token": recording["stop_token"], "confirm": True}
+        await readonly.send_json_auto_id(listing.copy())
+        assert "stop_token" not in str((await readonly.receive_json())["result"])
+        await readonly.send_json_auto_id(request.copy())
+        assert not (await readonly.receive_json())["success"]
+        await ws.send_json_auto_id({**request, "token": first["action_token"]})
+        assert (await ws.receive_json())["error"]["code"] == "recording_changed"
+        timers[0]["repeated"] = 1
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["error"]["code"] == "recording_changed"
+        timers[0]["repeated"] = 0
+        assert writes == []
+        await ws.send_json_auto_id(request.copy())
+        assert (await ws.receive_json())["result"]["outcome"] == "stopped"
+        assert writes == ["stop"] and movies == [MOVIE]
+        await ws.send_json_auto_id(request.copy())
+        assert not (await ws.receive_json())["success"]
+    finally:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("running", [False, True])
 @pytest.mark.parametrize("retained_success", [False, True])
 async def test_recording_actions_http(hass, hass_ws_client, aiohttp_server, hass_read_only_access_token, hass_standard_access_token, running, retained_success):

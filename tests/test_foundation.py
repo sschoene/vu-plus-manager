@@ -214,6 +214,9 @@ async def test_card_resource_survives_reload(hass, hass_client):
         response = await client.get("/vuplus_manager/movie-info.js")
         assert response.status == 200
         assert "export class MovieInfo" in await response.text()
+        response = await client.get("/vuplus_manager/recording-playback.js")
+        assert response.status == 200
+        assert "export class RecordingPlayback" in await response.text()
         response = await client.get("/vuplus_manager/tmdb-logo.svg")
         assert response.status == 200
         assert "<svg" in await response.text()

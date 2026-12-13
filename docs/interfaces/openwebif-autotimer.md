@@ -29,6 +29,31 @@ authorization, opt-ins, identity checks and reconciliation.
 
 ## OpenWebif JSON endpoints used
 
+Receiver control additionally reads `/api/powerstate` and `/api/getcurrent`,
+and uses `/api/powerstate?newstate=4` and `/api/zap?sRef=...` for wakeup and
+channel changes; `/api/powerstate?newstate=5` requests standby. These writes
+are disabled by default and have local
+mock/stub test evidence and the following limited device evidence: on
+2026-12-13, one separately approved wake and one separately approved channel
+switch were accepted and verified by receiver reads. The current-event
+validation helper was also exercised against the receiver before the switch.
+Standby was restored by a separately approved request. These checks did not
+exercise the Home Assistant WebSocket or dashboard workflow. In standby, the
+read-only power-state response contained an explicit boolean `instandby` and
+`result: true`. Wakeup from deep standby is not supported.
+
+`/api/recordnow` starts recording the currently tuned service, not a supplied
+service reference. A separately approved test on the receiver verified its
+new running timer and subsequently stopped only that timer while retaining
+the recording. `/api/mediaplayerplay` and `/api/mediaplayercmd` were also
+tested with separate approvals, but the available player state did not
+identify the selected file or establish whether a stop took effect. These
+direct tests do not establish end-to-end HA or general receiver compatibility.
+The native MoviePlayer instead uses `/api/zap` with a receiver-derived movie
+reference and checks `/api/statusinfo`'s `currservice_filename`; pause,
+resume and stop use `/api/remotecontrol` codes 119, 207 and 128. These remote
+keys are global and their effect is not established by command acceptance.
+
 `sRef` and `bRef` below are receiver-provided references. Parameters are
 URL-encoded by the HTTP client. Lists can be empty, and real responses may
 contain additional fields. The table describes the fields consumed by this

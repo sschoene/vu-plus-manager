@@ -77,6 +77,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 False,
             ),
             StaticPathConfig(
+                "/vuplus_manager/recording-playback.js",
+                str(Path(__file__).parent / "frontend" / "recording-playback.js"),
+                False,
+            ),
+            StaticPathConfig(
                 "/vuplus_manager/tmdb-logo.svg",
                 str(Path(__file__).parent / "frontend" / "tmdb-logo.svg"),
                 False,
