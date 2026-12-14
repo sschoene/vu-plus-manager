@@ -52,7 +52,7 @@
           "enable_recording_delete": "Delete completed TS recordings",
           "enable_recording_stop_delete": "Stop and delete non-repeating running TS recordings",
           "enable_recording_stop": "Stop non-repeating running TS recordings",
-          "enable_instant_recording": "Record the current TV channel",
+          "enable_instant_recording": "Allow instant recording via WebSocket",
           "enable_recording_playback": "Play and control recordings on the TV",
           "enable_receiver_control": "Wake the receiver and switch TV channels",
           "enable_receiver_power": "Wake the receiver and put it in standby"

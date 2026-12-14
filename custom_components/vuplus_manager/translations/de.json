@@ -52,7 +52,7 @@
           "enable_recording_delete": "Abgeschlossene TS-Aufnahmen löschen",
           "enable_recording_stop_delete": "Laufende TS-Aufnahmen ohne Wiederholung stoppen und löschen",
           "enable_recording_stop": "Laufende TS-Aufnahmen ohne Wiederholung stoppen",
-          "enable_instant_recording": "Aktuellen TV-Sender direkt aufnehmen",
+          "enable_instant_recording": "Direktaufnahme über WebSocket erlauben",
           "enable_recording_playback": "Aufnahmen auf dem Fernseher wiedergeben und steuern",
           "enable_receiver_control": "Receiver aufwecken und TV-Sender umschalten",
           "enable_receiver_power": "Receiver aus dem Standby aufwecken und in den Standby schalten"

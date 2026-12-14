@@ -1,6 +1,7 @@
 import { de } from "./translations/de.js";
 import { english } from "./translations/en.js";
 import { MovieInfo } from "./movie-info.js";
+import { buttonIconStyles } from "./card-layout.js";
 
 const text = (hass, key) => (hass?.language?.toLowerCase().startsWith("de") ? de : english)[key];
 const serviceKey = (ref) => ref.replace(/:+$/, "");
@@ -131,6 +132,7 @@ class VuPlusSearchCardEditor extends HTMLElement {
     if (!this._hass) return;
     const t = (key) => text(this._hass, key);
     const style = node("style", "label { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; } input, select, button { font: inherit; padding: 8px; color: var(--primary-text-color, #212121); background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #ddd); border-radius: 4px; } .services { max-height: 220px; overflow: auto; } .service { display: flex; flex-direction: row; align-items: center; margin: 4px 0; }");
+    style.textContent += buttonIconStyles();
     const entries = [["", t("editorChoose")], ...(this._entries || []).map((entry) => [entry.entry_id, entry.title || "Vu+ Manager"])];
     if (this._config.entry_id && !entries.some(([id]) => id === this._config.entry_id)) {
       entries.push([this._config.entry_id, t("editorMissing")]);
@@ -202,6 +204,7 @@ class VuPlusSearchCardEditor extends HTMLElement {
     const children = [style, entry, query, bouquet, period, allDaysLabel, serviceBox, status];
     if (this._error) {
       const retry = node("button", t("editorRetry"));
+      retry.setAttribute("data-icon", "refresh");
       retry.type = "button";
       retry.addEventListener("click", () => this._loadOptions());
       children.push(retry);
@@ -466,10 +469,12 @@ class VuPlusSearchCard extends HTMLElement {
   _render() {
     const t = (key) => text(this._hass, key);
     const style = node("style", "ha-card { padding: 16px; } header { display: flex; justify-content: space-between; align-items: center; gap: 8px; } h2 { margin: 0; font-size: 1.2em; } h3 { margin: 16px 0 6px; } ul { list-style: none; margin: 0; padding: 0; } li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--divider-color, #ddd); padding: 10px 0; } .details { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; } .meta, .status { color: var(--secondary-text-color, #666); font-size: .9em; } .description-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .description-full { white-space: pre-wrap; overflow-wrap: anywhere; } button { font: inherit; padding: 8px; color: var(--primary-text-color, #212121); background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #ddd); border-radius: 4px; cursor: pointer; } button:disabled { opacity: .5; cursor: default; } button.description-toggle { align-self: flex-start; padding: 0; border: 0; color: var(--primary-color, #03a9f4); } .actions { flex: 0 1 auto; max-width: 45%; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; } [hidden] { display: none !important; }");
+    style.textContent += buttonIconStyles();
     const card = node("ha-card");
     const header = node("header");
     header.append(node("h2", t("searchCardTitle")));
     this._refreshButton = node("button", t("refresh"));
+    this._refreshButton.setAttribute("data-icon", "refresh");
     this._refreshButton.type = "button";
     this._refreshButton.addEventListener("click", () => this._load(true));
     header.append(this._refreshButton);
@@ -543,6 +548,7 @@ class VuPlusSearchCard extends HTMLElement {
             preview.hidden = expanded;
             full.hidden = !expanded;
             toggle.textContent = t(expanded ? "searchCardShowLess" : "searchCardShowMore");
+            toggle.setAttribute("data-icon", expanded ? "collapse" : "expand");
             toggle.setAttribute("aria-expanded", String(expanded));
             toggle.setAttribute("aria-label", `${toggle.textContent}: ${event.title} · ${service} · ${group} · ${interval}`);
             this._updateDescriptions();
@@ -574,6 +580,7 @@ class VuPlusSearchCard extends HTMLElement {
             && hasDeleteDetails(event) ? "delete" : null;
         if (action) {
           const button = node("button", t(action === "create" ? "searchCardCreate" : "searchCardDelete"));
+          button.setAttribute("data-icon", action === "create" ? "timers" : "delete");
           button.type = "button";
           button.disabled = this._busy || this._loading;
           button.setAttribute("aria-label", `${button.textContent}: ${event.title} · ${service} · ${group} · ${interval}`);

@@ -1,5 +1,6 @@
 import { de } from "./translations/de.js";
 import { english } from "./translations/en.js";
+import { buttonIconStyles } from "./card-layout.js";
 
 export class VuPlusManagerCardEditor extends HTMLElement {
   constructor() {
@@ -65,6 +66,7 @@ export class VuPlusManagerCardEditor extends HTMLElement {
     if (!this._hass || !this._config) return;
     const style = document.createElement("style");
     style.textContent = "label { display: flex; flex-direction: column; gap: 8px; } select, button { font: inherit; padding: 8px; color: var(--primary-text-color, #212121); background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #ddd); border-radius: 4px; }";
+    style.textContent += buttonIconStyles();
     const label = document.createElement("label");
     label.textContent = this._t("editorEntry");
     const select = document.createElement("select");
@@ -98,6 +100,7 @@ export class VuPlusManagerCardEditor extends HTMLElement {
       const retry = document.createElement("button");
       retry.type = "button";
       retry.textContent = this._t("editorRetry");
+      retry.setAttribute("data-icon", "refresh");
       retry.addEventListener("click", () => this._loadEntries());
       children.push(retry);
     }

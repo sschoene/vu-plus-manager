@@ -25,13 +25,15 @@ export class RecordingPlayback {
     notice.className = "notice";
     notice.setAttribute("role", "status");
     const buttons = {};
-    for (const [action, label] of [
-      ["start", "playbackStart"], ["pause", "playbackPause"],
-      ["resume", "playbackResume"], ["stop", "playbackStop"],
+    for (const [action, label, icon] of [
+      ["start", "playbackStart", "play"], ["pause", "playbackPause", "pause"],
+      ["resume", "playbackResume", "play"], ["stop", "playbackStop", "stop"],
     ]) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = this.card._t(label);
+      button.setAttribute("aria-label", this.card._t(label));
+      button.title = this.card._t(label);
+      button.innerHTML = this.card._layout.icon(icon);
       button.addEventListener("click", () => this.send(recording, folderId, action));
       buttons[action] = button;
       this.card._recordingActionButtons.push(button);
@@ -55,12 +57,9 @@ export class RecordingPlayback {
     }
   }
 
-  /** Send one confirmed start or explicit remote command to the selected file. */
+  /** Send an explicit playback action to the selected file. */
   async send(recording, folderId, action) {
     if (this.busy || this.card._recordingActionBusy) return;
-    if (action === "start" && !window.confirm(
-      this.card._t("playbackConfirm").replace("{title}", recording.title || this.card._t("noTitle")),
-    )) return;
     const requestId = this.card._requestId;
     this.busy = true;
     this.card._recordingActionBusy = true;
@@ -100,6 +99,6 @@ export class RecordingPlayback {
     for (const view of this.views) {
       if (view.recording === recording) this.update(view, recording.playback_active === true, message, blocked);
     }
-    this.card._setActionNotice(message);
+    if (blocked) this.card._setActionNotice(message);
   }
 }

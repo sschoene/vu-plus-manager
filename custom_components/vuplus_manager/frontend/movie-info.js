@@ -1,3 +1,5 @@
+import { buttonIconStyles } from "./card-layout.js";
+
 /** Manage an on-demand TMDB lookup shared by one or more detail views. */
 export class MovieInfo {
   constructor(hass, entryId, title, t) {
@@ -12,7 +14,6 @@ export class MovieInfo {
     this.complete = false;
     this.sequence = 0;
   }
-
   /** Create a view whose state follows the shared lookup. */
   createView(description = "") {
     const root = document.createElement("section");
@@ -59,6 +60,7 @@ export class MovieInfo {
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = "detail-description-toggle";
+      toggle.setAttribute("data-icon", "expand");
       toggle.textContent = t("searchCardShowMore");
       toggle.setAttribute("aria-expanded", "false");
       toggle.addEventListener("click", () => {
@@ -66,6 +68,7 @@ export class MovieInfo {
         toggle.setAttribute("aria-expanded", String(expanded));
         paragraph.setAttribute("data-collapsed", String(!expanded));
         toggle.textContent = t(expanded ? "searchCardShowLess" : "searchCardShowMore");
+        toggle.setAttribute("data-icon", expanded ? "collapse" : "expand");
       });
       section.append(toggle);
     }
@@ -159,6 +162,7 @@ export class MovieInfo {
     const output = node("div");
     output.setAttribute("aria-live", "polite");
     const style = node("style", `
+      ${buttonIconStyles()}
       .movie-info { display: block; width: 100%; min-width: 0; margin: 14px 0; overflow-wrap: anywhere; }
       .movie-card { display: flex; align-items: flex-start; gap: 16px; padding: 16px; border: 1px solid var(--divider-color, #ddd); border-radius: 12px; background: var(--secondary-background-color, #f3f5f7); }
       .movie-poster { flex: 0 0 94px; width: 94px; }
@@ -188,6 +192,7 @@ export class MovieInfo {
       output.append(node("p", this.t("movieError")));
       const retry = node("button", this.t("movieRetry"));
       retry.type = "button";
+      retry.setAttribute("data-icon", "refresh");
       retry.addEventListener("click", () => this.load(true));
       output.append(retry);
     }
@@ -197,6 +202,7 @@ export class MovieInfo {
       for (const match of this.matches) {
         const choice = node("button", `${match.title}${match.year ? ` (${match.year})` : ""}`);
         choice.type = "button";
+        choice.setAttribute("data-icon", "search");
         choice.style.display = "block";
         choice.style.margin = "4px 0";
         choice.addEventListener("click", () => this.select(match.id));
@@ -250,6 +256,7 @@ export class MovieInfo {
       }
       const change = node("button", this.t("movieChange"));
       change.type = "button";
+      change.setAttribute("data-icon", "edit");
       change.className = "movie-change";
       change.addEventListener("click", () => { this.state = "choices"; this.render(); });
       content.append(links, change);

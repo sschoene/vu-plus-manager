@@ -1,6 +1,7 @@
 """Tests for guarded EPG timer creation through Home Assistant."""
 
 import asyncio
+import time
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
@@ -2203,9 +2204,13 @@ async def test_failed_checks_and_unconfirmed_writes(hass, hass_ws_client, failur
 
 @pytest.mark.asyncio
 @pytest.mark.enable_socket
-async def test_timer_create_through_local_receiver_stub(hass, hass_ws_client, aiohttp_server):
-    """Exercise the full WebSocket-to-OpenWebif path against a local stub."""
+@pytest.mark.parametrize("current", [False, True])
+async def test_timer_create_through_local_receiver_stub(hass, hass_ws_client, aiohttp_server, current):
+    """Create an EPG timer for a future or currently airing event through a local stub."""
     receiver_timers = []
+    begin = int(time.time()) - 60 if current else EVENT["begin_timestamp"]
+    event = {**EVENT, "begin_timestamp": begin}
+    timer = {**TIMER, "begin": begin - 300, "end": begin + 4200}
 
     async def timer_list(_request):
         return web.json_response({"timers": receiver_timers})
@@ -2215,7 +2220,7 @@ async def test_timer_create_through_local_receiver_stub(hass, hass_ws_client, ai
 
     async def search(request):
         assert request.query["search"] == "Test"
-        return web.json_response({"events": [EVENT]})
+        return web.json_response({"events": [event]})
 
     async def bouquets(request):
         assert request.query["stype"] == "tv"
@@ -2230,7 +2235,7 @@ async def test_timer_create_through_local_receiver_stub(hass, hass_ws_client, ai
     async def create(request):
         assert request.query["sRef"] == "service:"
         assert request.query["eventid"] == "42"
-        receiver_timers.append(TIMER)
+        receiver_timers.append(timer)
         return web.json_response({"result": True, "message": "Created"})
 
     app = web.Application()
@@ -2249,7 +2254,7 @@ async def test_timer_create_through_local_receiver_stub(hass, hass_ws_client, ai
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     ws = await hass_ws_client()
-    request = {**REQUEST, "entry_id": entry.entry_id}
+    request = {**REQUEST, "entry_id": entry.entry_id, "begin_timestamp": begin, "end_timestamp": begin + 3600}
     await ws.send_json_auto_id(request.copy())
     assert (await ws.receive_json())["result"]["outcome"] == "created"
     await ws.send_json_auto_id(request.copy())

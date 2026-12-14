@@ -14,6 +14,12 @@ export class ProgramTimeline {
     this.opener = null;
     const dialog = this.card._node("program-dialog");
     this.card._node("program-dialog-close").addEventListener("click", () => this.close());
+    dialog.addEventListener("click", (event) => {
+      if (event.target !== dialog) return;
+      const bounds = dialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right
+          || event.clientY < bounds.top || event.clientY > bounds.bottom) this.close();
+    });
     dialog.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -71,21 +77,23 @@ export class ProgramTimeline {
       item.className = "program-row";
       const service = document.createElement("div");
       service.className = "program-service";
-      const serviceName = document.createElement("strong");
+      const serviceName = document.createElement("a");
+      serviceName.className = "program-service-link";
+      serviceName.setAttribute("href", "#program-dialog");
+      serviceName.setAttribute("aria-haspopup", "dialog");
       serviceName.textContent = row.service.name;
-      const more = document.createElement("button");
-      more.type = "button";
-      more.className = "program-more";
       const missing = row.events ? this._scheduleWarnings(row.events, start, end) : [
         !row.current && `${this.card._t("programCurrent")}: ${this.card._t(row.current_status === "ambiguous" ? "programAmbiguous" : "programIncomplete")}`,
         !row.next && `${this.card._t("programNext")}: ${this.card._t(row.next_status === "ambiguous" ? "programAmbiguous" : "programIncomplete")}`,
       ].filter(Boolean);
-      more.textContent = missing.length ? "⋯ !" : "⋯";
-      const moreLabel = [this.card._t("programDetailsFor").replace("{service}", row.service.name), ...missing].join(" · ");
-      more.setAttribute("aria-label", moreLabel);
-      more.title = moreLabel;
-      more.addEventListener("click", () => this.open(row, null, available, stale, more));
-      service.append(serviceName, more);
+      const serviceLabel = [this.card._t("programDetailsFor").replace("{service}", row.service.name), ...missing].join(" · ");
+      serviceName.setAttribute("aria-label", serviceLabel);
+      serviceName.title = serviceLabel;
+      serviceName.addEventListener("click", (event) => {
+        event.preventDefault();
+        this.open(row, null, available, stale, serviceName);
+      });
+      service.append(serviceName);
       const content = document.createElement("div");
       content.className = "program-content";
       content.style.width = `${width}px`;
@@ -107,6 +115,7 @@ export class ProgramTimeline {
         const bar = document.createElement("button");
         bar.type = "button";
         bar.className = `program-bar${next ? " next" : ""}`;
+        bar.setAttribute("data-icon", "epg");
         bar.style.left = `${(left - start) / (end - start) * 100}%`;
         bar.style.width = `${(right - left) / (end - start) * 100}%`;
         const candidate = next && status === "candidate" ? this.card._t("programCandidate") : "";
@@ -308,7 +317,7 @@ export class ProgramTimeline {
         card.append(details);
       }
     } else if (description) card.append(this.card._description(description));
-    if ((this.card._receiverControlAvailable || this.card._instantRecordAvailable) && !stale) {
+    if (this.card._receiverControlAvailable && !stale) {
       const controls = document.createElement("div");
       controls.className = "receiver-program-controls";
       const label = document.createElement("strong");
@@ -320,22 +329,13 @@ export class ProgramTimeline {
       const current = event.begin_timestamp <= now && now < event.end_timestamp;
       if (!current) notice.textContent = this.card._t("receiverOnlyCurrent");
       controls.append(label, notice);
-      if (this.card._receiverControlAvailable) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = this.card._t("receiverSwitch");
-        button.disabled = !current;
-        button.addEventListener("click", () => this.card._switchReceiverChannel(event, service, button, notice));
-        controls.append(button);
-      }
-      if (this.card._instantRecordAvailable) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = this.card._t("instantRecord");
-        button.disabled = !current || event.recording === true;
-        button.addEventListener("click", () => this.card._startInstantRecording(event, service, button, notice));
-        controls.append(button);
-      }
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = this.card._t("receiverSwitch");
+      button.setAttribute("data-icon", "television");
+      button.disabled = !current;
+      button.addEventListener("click", () => this.card._switchReceiverChannel(event, service, button, notice));
+      controls.append(button);
       card.append(controls);
     }
     card.append(this.card._timerControl(event, available, event.title, stale, service));

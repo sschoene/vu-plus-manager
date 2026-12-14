@@ -10,6 +10,7 @@ export class CardLayout {
   /** Style the card with Home Assistant theme variables and mobile touch targets. */
   styles() {
     return `<style>
+      ${buttonIconStyles()}
       :host { display: block; container-type: inline-size; color: var(--primary-text-color, #212121); -webkit-user-select: text; user-select: text; --manager-muted: var(--secondary-text-color, #727272); --manager-border: var(--divider-color, #ddd); }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
@@ -51,7 +52,6 @@ export class CardLayout {
       .notice { color: var(--manager-muted); line-height: 1.5; overflow-wrap: anywhere; }
       p[role="status"]:empty { display: none; }
       .collection-status { display: inline-block; border: 1px solid var(--manager-border); border-radius: 20px; padding: 4px 12px; margin: 16px 0; font-size: .85rem; }
-      #action-notice:not(:empty) { padding: 12px 16px; border: 1px solid var(--primary-color, #03a9f4); border-radius: 10px; }
       .help, #auto-create-section { border: 1px solid var(--manager-border); border-radius: 12px; padding: 0 14px; margin: 16px 0; font-size: .9rem; }
       summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; padding: 12px 0; min-height: 44px; list-style: none; }
       summary::-webkit-details-marker { display: none; }
@@ -94,9 +94,10 @@ export class CardLayout {
       .recording-detail { min-width: 0; padding: 20px; border: 1px solid var(--manager-border); border-radius: 14px; background: var(--card-background-color, #fff); overflow-wrap: anywhere; }
       .recording-detail h3 { color: var(--manager-muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
       .recording-detail-title { display: block; margin-bottom: 16px; font-size: 1.2rem; line-height: 1.3; }
-      .recording-playback { margin: 16px 0; padding: 14px; border: 1px solid var(--manager-border); border-radius: 10px; }
+      .recording-playback { margin: 16px 0; padding: 12px; border: 1px solid var(--manager-border); border-radius: 10px; }
       .recording-playback .notice { margin: 6px 0; }
-      .recording-playback-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .recording-playback-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+      .recording-playback-actions button { width: 44px; height: 44px; padding: 0; }
       .recording-playback-actions button[hidden] { display: none; }
       .recording-fact { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0; font-size: .9rem; }
       .recording-fact span:first-child { color: var(--manager-muted); }
@@ -130,9 +131,10 @@ export class CardLayout {
       .timeline-axis { position: relative; flex: none; min-width: calc(100% - 150px); height: 40px; border-bottom: 1px solid var(--manager-border); color: var(--manager-muted); font-size: .8rem; }
       .timeline-tick { position: absolute; bottom: 8px; padding-left: 5px; border-left: 1px solid var(--manager-border); white-space: nowrap; }
       .program-row { border-bottom: 1px solid var(--manager-border); }
-      .program-service { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-      .program-service strong { min-width: 0; font-size: .9rem; }
-      .program-more { flex: none; width: 40px; min-height: 44px; padding: 0; border: 0; font-size: 1.15rem; }
+      .program-service { display: flex; align-items: center; gap: 4px; }
+      .program-service-link { min-width: 0; color: inherit; font-size: .9rem; font-weight: bold; text-decoration: none; }
+      .program-service-link:hover { text-decoration: underline; }
+      .program-service-link:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 3px; }
       .program-content { flex: none; min-width: calc(100% - 150px); }
       .program-track { position: relative; height: 52px; background: var(--secondary-background-color, #f3f5f7); }
       button.program-bar { position: absolute; top: 4px; height: 44px; min-height: 0; padding: 0 8px; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121); border: 1px solid var(--divider-color, #ddd); border-radius: 5px; font-size: .8rem; }
@@ -239,6 +241,19 @@ export class CardLayout {
       filter: '<path d="M3 4h18l-7 8v7l-4 2v-9L3 4Z"/>',
       add: '<path d="M12 5v14M5 12h14"/>',
       close: '<path d="M5 5l14 14M19 5 5 19"/>',
+      play: '<path d="M8 5v14l11-7Z"/>',
+      pause: '<path d="M9 5v14M15 5v14"/>',
+      stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+      television: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 22h8m-4-3v3"/>',
+      power: '<path d="M12 2v10M6.3 5.3a8 8 0 1 0 11.4 0"/>',
+      previous: '<path d="m15 5-7 7 7 7"/>',
+      next: '<path d="m9 5 7 7-7 7"/>',
+      edit: '<path d="m4 20 4-.8L20 7l-3-3L4.8 16.2 4 20Z"/>',
+      save: '<path d="M5 3h12l3 3v15H4V3h1Zm3 0v6h8V3M8 21v-8h8v8"/>',
+      delete: '<path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6m4-6v6"/>',
+      more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+      expand: '<path d="m6 9 6 6 6-6"/>',
+      collapse: '<path d="m6 15 6-6 6 6"/>',
     };
     return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shapes[name]}</svg>`;
   }
@@ -279,8 +294,8 @@ export class CardLayout {
   /** Render the EPG search/program switch without stacking both workflows. */
   epgNavigation() {
     return `<div class="modes" role="tablist" aria-label="${this.card._t("epgMode")}">
-      <button type="button" role="tab" id="epg-tab-program" aria-controls="epg-panel-program">${this.card._t("epgBrowse")}</button>
-      <button type="button" role="tab" id="epg-tab-search" aria-controls="epg-panel-search">${this.card._t("epgSearch")}</button>
+      <button type="button" role="tab" id="epg-tab-program" aria-controls="epg-panel-program" data-icon="epg">${this.card._t("epgBrowse")}</button>
+      <button type="button" role="tab" id="epg-tab-search" aria-controls="epg-panel-search" data-icon="search">${this.card._t("epgSearch")}</button>
     </div>`;
   }
 
@@ -370,4 +385,14 @@ export class CardLayout {
     const dialog = this.card._node("manual-dialog");
     if (dialog.open) dialog.close();
   }
+}
+
+/** Render decorative icons for buttons without changing their accessible names. */
+export function buttonIconStyles() {
+  const layout = new CardLayout(null);
+  const names = ["epg", "timers", "autotimer", "refresh", "search", "add", "close",
+    "play", "pause", "stop", "television", "power", "previous", "next", "edit",
+    "save", "delete", "more", "expand", "collapse"];
+  return `button[data-icon]::before { content: ""; display: inline-block; flex: none; width: 18px; height: 18px; margin-inline-end: 6px; vertical-align: middle; background: currentColor; mask: var(--button-icon) center / contain no-repeat; -webkit-mask: var(--button-icon) center / contain no-repeat; }
+    ${names.map((name) => `button[data-icon="${name}"] { --button-icon: url("data:image/svg+xml,${encodeURIComponent(layout.icon(name).replace('<svg class="icon"', '<svg xmlns="http://www.w3.org/2000/svg"'))}"); }`).join("\n")}`;
 }

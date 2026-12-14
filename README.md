@@ -48,9 +48,9 @@ from a Vu+ receiver through its local OpenWebif interface.
 - With separate default-off administrator options, delete completed TS
   recordings, or stop and delete uniquely associated non-repeating running
   TS recordings. Both require explicit destructive confirmation.
-- With separate default-off options, start recording the currently airing
-  program on the already tuned TV channel, or stop an eligible running
-  recording without deleting its file. Both require confirmation.
+- With a separate default-off option, stop an eligible running recording
+  without deleting its file. This requires confirmation. The separate instant
+  recording option remains available to WebSocket clients, not the card.
 - With separate default-off options, switch to a currently airing TV program
   or independently wake the receiver and put it in standby. Standby control
   requires confirmation and verifies the resulting state.

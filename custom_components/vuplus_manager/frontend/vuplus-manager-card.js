@@ -170,7 +170,7 @@ class VuPlusManagerCard extends HTMLElement {
           ${this._layout.navigation()}
           <section class="receiver-panel" id="receiver-panel" hidden>
             <div><strong>${this._t("receiverTitle")}</strong><p class="notice" id="receiver-power-state" role="status"></p></div>
-            <button type="button" id="receiver-power" disabled></button>
+            <button type="button" id="receiver-power" data-icon="power" disabled></button>
           </section>
           <section id="panel-epg" role="tabpanel" aria-labelledby="tab-epg" tabindex="0">
           ${this._layout.epgNavigation()}
@@ -178,7 +178,7 @@ class VuPlusManagerCard extends HTMLElement {
           <section id="epg-panel-search" role="tabpanel" aria-labelledby="epg-tab-search" tabindex="0">
           <form id="search-form">
             <div class="search-input">${this._layout.icon("search")}<input id="query" type="search" aria-label="${this._t("epgSearch")}" placeholder="${this._t("searchPlaceholder")}" maxlength="200" required></div>
-            <button type="submit">${this._t("search")}</button>
+            <button type="submit" data-icon="search">${this._t("search")}</button>
           </form>
           <p class="notice" id="epg-message" role="status">${this._t("noSearch")}</p>
           <ul id="events"></ul>
@@ -194,7 +194,7 @@ class VuPlusManagerCard extends HTMLElement {
             <label>${this._t("browseHours")}<select id="browse-hours" aria-label="${this._t("browseHours")}"></select></label>
             <label>${this._t("browseService")}<select id="browse-service" aria-label="${this._t("browseService")}" disabled></select></label>
             <label>${this._t("browseFilter")}<input id="browse-filter" type="search" aria-label="${this._t("browseFilter")}" placeholder="${this._t("browseFilter")}" maxlength="200" disabled></label>
-            <button type="submit" id="browse-submit" disabled>${this._t("browseLoad")}</button>
+            <button type="submit" id="browse-submit" data-icon="refresh" disabled>${this._t("browseLoad")}</button>
           </form>
           <p class="notice" id="browse-message" role="status">${this._t("browseChoose")}</p>
           <div class="notice program-legend"><span>● ${this._t("programCurrent")}</span> · <span>○ ${this._t("programLater")}</span> · <span>● REC ${this._t("programRecording")}</span> · <span>◷ REC ${this._t("programRecordingScheduled")}</span> · ${this._t("programHint")}</div>
@@ -224,7 +224,7 @@ class VuPlusManagerCard extends HTMLElement {
               <option value="date_asc">${this._t("recordingOldest")}</option>
               <option value="title">${this._t("recordingTitle")}</option>
             </select>
-            <button type="submit">${this._t("search")}</button>
+            <button type="submit" data-icon="search">${this._t("search")}</button>
           </form>
           <p class="notice" id="recording-folders-message" role="status"></p>
           <p class="notice" id="recording-action-message" role="status"></p>
@@ -233,8 +233,8 @@ class VuPlusManagerCard extends HTMLElement {
             <aside id="recording-detail" class="recording-detail" aria-label="${this._t("recordingDetails")}" aria-live="polite" hidden></aside>
           </div>
           <div class="pages">
-            <button type="button" id="previous" disabled>${this._t("previous")}</button>
-            <button type="button" id="next" disabled>${this._t("next")}</button>
+            <button type="button" id="previous" data-icon="previous" disabled>${this._t("previous")}</button>
+            <button type="button" id="next" data-icon="next" disabled>${this._t("next")}</button>
           </div>
           <details class="help"><summary>${this._t("featureLimits")}</summary><p class="notice">${this._t("recordingHelp")}</p></details>
           </section>
@@ -244,7 +244,7 @@ class VuPlusManagerCard extends HTMLElement {
             <button type="button" id="manual-open" class="primary" aria-haspopup="dialog" hidden>${this._layout.icon("add")}${this._t("manualTimer")}</button>
           </div>
           <dialog id="manual-dialog" aria-labelledby="manual-title">
-          <div class="dialog-heading"><h2 id="manual-title">${this._t("manualTimer")}</h2><button type="button" id="manual-close">${this._t("close")}</button></div>
+          <div class="dialog-heading"><h2 id="manual-title">${this._t("manualTimer")}</h2><button type="button" id="manual-close" data-icon="close">${this._t("close")}</button></div>
           <form id="manual-form" hidden>
             <p class="notice">${this._t("manualHelp")}</p>
             <label>${this._t("manualBouquet")} <select id="manual-bouquet" disabled required></select></label>
@@ -261,7 +261,7 @@ class VuPlusManagerCard extends HTMLElement {
               <div class="weekdays">${["weekdayMonday", "weekdayTuesday", "weekdayWednesday", "weekdayThursday", "weekdayFriday", "weekdaySaturday", "weekdaySunday"].map((day, i) => `<label><input id="manual-day-${i}" type="checkbox"> ${this._t(day)}</label>`).join("")}</div>
             </fieldset></details>
             <p class="notice" id="manual-action-message" role="status"></p>
-            <button type="submit" class="primary" id="manual-submit">${this._t("manualTimer")}</button>
+            <button type="submit" class="primary" id="manual-submit" data-icon="add">${this._t("manualTimer")}</button>
           </form>
           </dialog>
           <p class="notice" id="timer-action-message" role="status"></p>
@@ -271,8 +271,8 @@ class VuPlusManagerCard extends HTMLElement {
             <aside id="timers-detail" class="collection-side" aria-label="${this._t("timerDetails")}" aria-live="polite" hidden></aside>
           </div>
           <div class="pages">
-            <button type="button" id="timers-previous" disabled>${this._t("previous")}</button>
-            <button type="button" id="timers-next" disabled>${this._t("next")}</button>
+            <button type="button" id="timers-previous" data-icon="previous" disabled>${this._t("previous")}</button>
+            <button type="button" id="timers-next" data-icon="next" disabled>${this._t("next")}</button>
           </div>
           <details class="help"><summary>${this._t("featureLimits")}</summary><p class="notice">${this._t("unavailable")}</p></details>
           </section>
@@ -629,6 +629,7 @@ class VuPlusManagerCard extends HTMLElement {
     if (create || remove) {
       control.type = "button";
       control.textContent = this._t(create ? "createTimer" : "searchCardDelete");
+      control.setAttribute("data-icon", create ? "timers" : "delete");
       control.setAttribute("data-action", create ? "create" : "delete");
       control.setAttribute("aria-label", `${control.textContent}: ${event.title}`);
       control.disabled = this._timerBusy;
@@ -913,7 +914,6 @@ class VuPlusManagerCard extends HTMLElement {
       this._browseRequestedStart = chosen;
       this._browsePrograms = result.programs;
       this._receiverControlAvailable = result.receiver_control_available === true;
-      this._instantRecordAvailable = result.instant_record_available === true;
       this._browseTimerAvailable = result.timer_create_available && !result.timers_stale;
       this._browseTimersStale = result.timers_stale;
       this._browseStart = result.start;
@@ -1014,36 +1014,6 @@ class VuPlusManagerCard extends HTMLElement {
       const current = Date.now() / 1000;
       button.disabled = failed || !(event.begin_timestamp <= current && current < event.end_timestamp);
       if (powerMayHaveChanged) this._loadReceiverPower();
-    }
-  }
-
-  /** Confirm recording of an on-air event on the already tuned TV service. */
-  async _startInstantRecording(event, service, button, notice) {
-    if (this._receiverBusy) return;
-    const now = Date.now() / 1000;
-    if (!(event.begin_timestamp <= now && now < event.end_timestamp)) {
-      button.disabled = true;
-      notice.textContent = this._t("receiverOnlyCurrent");
-      return;
-    }
-    if (!window.confirm(this._t("instantRecordConfirm").replace("{service}", service))) return;
-    this._receiverBusy = true;
-    button.disabled = true;
-    notice.textContent = this._t("instantRecordStarting");
-    try {
-      await this._hass.callWS({
-        type: "vuplus_manager/receiver/record_now", entry_id: this._config.entry_id,
-        bouquet: this._node("browse-bouquet").value, sref: event.sref, event_id: event.id,
-        begin_timestamp: event.begin_timestamp, end_timestamp: event.end_timestamp, confirm: true,
-      });
-      notice.textContent = this._t("instantRecordStarted");
-      this._loadTimers(this._timerOffset || 0);
-    } catch (error) {
-      notice.textContent = this._t(error?.code === "recording_wrong_service" ? "instantRecordWrongService"
-        : error?.code === "recording_exists" ? "instantRecordExists" : "instantRecordError");
-      console.error("Could not verify instant recording", error);
-    } finally {
-      this._receiverBusy = false;
     }
   }
 
@@ -1193,7 +1163,10 @@ class VuPlusManagerCard extends HTMLElement {
             const label = action === "delete" ? this._t("timerManageDelete")
               : timer.enabled ? this._t("timerManageDisable") : this._t("timerManageEnable");
             if (action === "delete") this._layout.appendDeleteIcon(button, label);
-            else button.textContent = label;
+            else {
+              button.textContent = label;
+              button.setAttribute("data-icon", timer.enabled ? "pause" : "play");
+            }
             button.disabled = this._timerBusy;
             button.addEventListener("click", () => this._manageTimer(action, token, timer.title, label));
             if (action === "delete") {
@@ -1234,6 +1207,7 @@ class VuPlusManagerCard extends HTMLElement {
           const button = document.createElement("button");
           button.type = "button";
           button.textContent = this._t("timerRename");
+          button.setAttribute("data-icon", "edit");
           button.disabled = this._timerBusy;
           button.addEventListener("click", () => this._renameTimer(timer.edit_token, timer.title, input.value, timer.rename_ascii_only));
           this._itemDetails(item).append(label, button);
@@ -1259,6 +1233,7 @@ class VuPlusManagerCard extends HTMLElement {
             const change = document.createElement("button");
             change.type = "button";
             change.textContent = this._t("timerReschedule");
+            change.setAttribute("data-icon", "timers");
             change.disabled = this._timerBusy;
             change.addEventListener("click", () => this._rescheduleTimer(timer.edit_token, timer.title, begin.value, end.value));
             this._itemDetails(item).append(beginLabel, endLabel, change);
@@ -1267,6 +1242,7 @@ class VuPlusManagerCard extends HTMLElement {
             const shift = document.createElement("button");
             shift.type = "button";
             shift.textContent = this._t("timerShiftMinute");
+            shift.setAttribute("data-icon", "timers");
             shift.disabled = this._timerBusy;
             shift.addEventListener("click", () => this._rescheduleTimer(
               timer.edit_token, timer.title, this._formatLocalInput(timer.begin + 60), this._formatLocalInput(timer.end + 60),
@@ -1639,6 +1615,7 @@ class VuPlusManagerCard extends HTMLElement {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = this._t("recordingStop");
+      button.setAttribute("data-icon", "stop");
       button.disabled = Boolean(this._recordingActionBusy);
       button.addEventListener("click", () => this._manageRecording(recording, row.folderId, "stop", recording.stop_token));
       this._recordingActionButtons.push(button);

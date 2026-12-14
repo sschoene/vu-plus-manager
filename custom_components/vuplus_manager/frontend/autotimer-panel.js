@@ -12,7 +12,7 @@ export class AutoTimerPanel {
     /** Look up the host card's current language. */
     const t = (key) => this.card._t(key);
     return `<div class="section-heading"><h2>AutoTimer</h2>
-      <button type="button" id="auto-refresh">${t("refresh")}</button></div>
+      <button type="button" id="auto-refresh" data-icon="refresh">${t("refresh")}</button></div>
       <details class="help"><summary>${t("featureLimits")}</summary><p class="notice">${t("autoHelp")}</p></details>
       <p class="notice collection-status" role="status" id="auto-message"></p>
       <p class="notice" role="status" id="auto-action-message"></p>
@@ -21,7 +21,7 @@ export class AutoTimerPanel {
         <label>${t("autoName")}<input id="auto-name" aria-label="${t("autoName")}" aria-describedby="auto-name-hint" maxlength="200" required><span id="auto-name-hint" class="auto-field-hint">${t("autoNameHint")}</span></label>
         <label>${t("autoMatch")}<input id="auto-match" aria-label="${t("autoMatch")}" aria-describedby="auto-match-hint" maxlength="200" required><span id="auto-match-hint" class="auto-field-hint">${t("autoMatchHint")}</span></label>
         <label id="auto-active-option" hidden><input id="auto-active" type="checkbox">${t("autoCreateActive")}</label>
-        <button type="submit">${t("autoCreate")}</button>
+        <button type="submit" data-icon="add">${t("autoCreate")}</button>
       </form></details>
       <div class="recordings-layout">
         <ul id="auto-rules"></ul>
@@ -144,12 +144,14 @@ export class AutoTimerPanel {
         matchLabel.append(match, matchHint);
         const save = document.createElement("button");
         save.textContent = card._t("autoSave");
+        save.setAttribute("data-icon", "save");
         save.addEventListener("click", () => this.manage({ action: "edit", token: rule.token, name: name.value.trim(), match: match.value.trim() }));
         body.append(nameLabel, matchLabel, save);
       }
       if (rule.toggle_available) {
         const toggle = document.createElement("button");
         toggle.textContent = card._t(rule.enabled ? "timerManageDisable" : "timerManageEnable");
+        toggle.setAttribute("data-icon", rule.enabled ? "pause" : "play");
         toggle.addEventListener("click", () => this.manage(
           { action: "toggle", token: rule.token }, rule.name,
           rule.enabled ? "autoActiondisable" : "autoActionenable",

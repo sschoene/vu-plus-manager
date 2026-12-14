@@ -139,7 +139,7 @@ function loadCard(window = { confirm() { return true; } }, intl = Intl) {
   const searchCard = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/epg-search-card.js"), "utf8");
   const playback = readFileSync(path.join(__dirname, "../../custom_components/vuplus_manager/frontend/recording-playback.js"), "utf8");
   const withoutImports = (module) => module.replace(/^import .*;\n/gm, "");
-  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${movie.replace("export class MovieInfo", "class MovieInfo")}\n${playback.replace("export class RecordingPlayback", "class RecordingPlayback")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(searchCard).replace("export function hasDeleteDetails", "function hasDeleteDetails")}\n${withoutImports(source)}`;
+  const script = `${german.replace("export const de", "const de")}\n${english.replace("export const english", "const english")}\n${withoutImports(movie).replace("export class MovieInfo", "class MovieInfo")}\n${playback.replace("export class RecordingPlayback", "class RecordingPlayback")}\n${withoutImports(editor).replace("export class VuPlusManagerCardEditor", "class VuPlusManagerCardEditor")}\n${panel.replace("export class AutoTimerPanel", "class AutoTimerPanel")}\n${layout.replace("export class CardLayout", "class CardLayout").replace("export function buttonIconStyles", "function buttonIconStyles")}\n${timeline.replace("export class ProgramTimeline", "class ProgramTimeline")}\n${withoutImports(searchCard).replace("export function hasDeleteDetails", "function hasDeleteDetails")}\n${withoutImports(source)}`;
   vm.runInNewContext(script, {
     HTMLElement: Host,
     customElements: { define(name, component) { registry.set(name, component); if (name === "vuplus-manager-card") Card = component; } },
@@ -174,6 +174,7 @@ test("receiver switching is limited to on-air programs and asks only for standby
     const live = card._timeline._eventCard(event, "available", false, false, false, true, "Station");
     const button = descendants(live, (item) => item.textContent === "Switch to channel")[0];
     assert.equal(button.disabled, false);
+    assert.equal(button["data-icon"], "television");
     await button.listeners.click();
     assert.equal(confirmations, Number(standby));
     assert.equal(calls.length, standby ? 3 : 2);
@@ -262,33 +263,29 @@ test("receiver wake cancellation and expired events do not send a switch", async
   assert.equal(button.disabled, true);
 });
 
-test("instant recording is limited to on-air programs and requires confirmation", async () => {
-  let approved = false;
-  const { card } = loadCard({ confirm() { return approved; } });
+test("current and future programs use the same EPG timer action", async () => {
+  const { card } = loadCard({ confirm() { return true; } });
   const calls = [];
   card._config = { entry_id: "entry" };
-  card._instantRecordAvailable = true;
   card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
     calls.push(message);
-    return { outcome: "recording" };
+    return { outcome: "created" };
   } };
   card._loadTimers = async () => {};
-  card._node("browse-bouquet").value = "bouquet:";
   const now = Math.floor(Date.now() / 1000);
-  const event = { id: 1, sref: "service:", title: "Live", begin_timestamp: now - 60, end_timestamp: now + 60 };
-  const live = card._timeline._eventCard(event, "available", false, false, false, true, "Station");
-  const button = descendants(live, (item) => item.textContent === "Start recording now")[0];
-  assert.equal(button.disabled, false);
-  await button.listeners.click();
-  assert.equal(calls.length, 0);
-  approved = true;
-  await button.listeners.click();
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].confirm, true);
-  assert.equal(calls[0].event_id, 1);
-  const future = card._timeline._eventCard({ ...event, begin_timestamp: now + 60, end_timestamp: now + 120 },
-    "candidate", true, false, false, true, "Station");
-  assert.equal(descendants(future, (item) => item.textContent === "Start recording now")[0].disabled, true);
+  for (const [id, begin, end] of [[1, now - 60, now + 60], [2, now + 60, now + 120]]) {
+    const event = { id, sref: "service:", title: "Program", timer_status: "none", begin_timestamp: begin, end_timestamp: end };
+    const detail = card._timeline._eventCard(event, "available", false, true, false, true, "Station");
+    const button = descendants(detail, (item) => item.textContent === "Create timer")[0];
+    assert.ok(button);
+    assert.equal(button["data-icon"], "timers");
+    assert.equal(descendants(detail, (item) => item.textContent === "Start recording now").length, 0);
+    await button.listeners.click();
+    assert.equal(calls.at(-1).type, "vuplus_manager/timer/create");
+    assert.equal(calls.at(-1).confirm, true);
+    assert.equal(calls.at(-1).event_id, id);
+  }
+  assert.equal(calls.length, 2);
 });
 
 test("TMDB automatically loads one complete exact match and renders safe links", async () => {
@@ -1266,6 +1263,12 @@ test("timeline keeps a common time scale and makes missing and candidate data ex
   const rows = nodes.get("browse-events").children;
   assert.equal(rows.length, 2);
   assert.equal(rows[1].children[0].children[0].textContent, "Empty");
+  assert.equal(rows[0].children[0].children.length, 1);
+  const stationLink = rows[1].children[0].children[0];
+  assert.equal(stationLink.tagName, "a");
+  assert.equal(stationLink["aria-haspopup"], "dialog");
+  assert.match(stationLink["aria-label"], /Empty.*unavailable or incomplete.*ambiguous/);
+  assert.equal(rows[1].children[0].children.length, 1);
   const bars = descendants(rows[0], (node) => node.className?.startsWith("program-bar") && node.type === "button");
   assert.equal(bars[0].style.left, "0%");
   assert.equal(bars[0].style.width, "25%");
@@ -1282,9 +1285,31 @@ test("timeline keeps a common time scale and makes missing and candidate data ex
   assert.equal(prevented, true);
   assert.equal(bars[1]["data-selected"], "false");
   assert.equal(bars[1].focused, true);
-  rows[1].children[0].children[1].listeners.click();
+  let linkDefaultPrevented = false;
+  stationLink.listeners.click({ preventDefault() { linkDefaultPrevented = true; } });
+  assert.equal(linkDefaultPrevented, true);
+  assert.equal(nodes.get("program-dialog").open, true);
   assert.equal(descendants(nodes.get("program-dialog-body"), (node) => /unavailable or incomplete/.test(node.textContent)).length, 1);
   assert.equal(descendants(nodes.get("program-dialog-body"), (node) => /ambiguous/.test(node.textContent)).length, 1);
+  nodes.get("program-dialog").close();
+  assert.equal(stationLink.focused, true);
+});
+
+test("program details close on the backdrop but not on the dialog or its contents", () => {
+  const { card, nodes } = loadCard();
+  card.setConfig({ entry_id: "entry" });
+  const dialog = nodes.get("program-dialog");
+  dialog.getBoundingClientRect = () => ({ left: 100, right: 400, top: 50, bottom: 500 });
+  const opener = new Element("button");
+  card._timeline.open({ service: { name: "Station" }, current: null, next: null }, false, false, false, opener);
+  dialog.listeners.click({ target: dialog, clientX: 200, clientY: 100 });
+  assert.equal(dialog.open, true);
+  dialog.listeners.click({ target: new Element("button"), clientX: 20, clientY: 20 });
+  assert.equal(dialog.open, true);
+  dialog.listeners.click({ target: dialog, clientX: 20, clientY: 100 });
+  assert.equal(dialog.open, false);
+  assert.equal(opener["data-selected"], "false");
+  assert.equal(opener.focused, true);
 });
 
 test("timeline updates running and scheduled recording badges without disrupting the open dialog", async () => {
@@ -1427,7 +1452,7 @@ test("timeline clips bars and keeps off-screen and short events accessible throu
   assert.equal(bars.length, 1);
   assert.equal(bars[0].style.left, "0%");
   assert.equal(bars[0].style.width, "100%");
-  row.children[0].children[1].listeners.click();
+  row.children[0].children[0].listeners.click({ preventDefault() {} });
   assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.textContent === "Later").length, 1);
 });
 
@@ -1612,7 +1637,7 @@ test("six-hour timeline renders and opens every observed event and warns about o
   bars[2].listeners.click();
   assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.textContent === "Third").length, 1);
   assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.type === "button").length, 1);
-  row.children[0].children[1].listeners.click();
+  row.children[0].children[0].listeners.click({ preventDefault() {} });
   assert.match(nodes.get("program-dialog-body").children[0].textContent, /ambiguous/);
   assert.equal(descendants(nodes.get("program-dialog-body"), (node) => node.textContent === "Third").length, 1);
 });
@@ -1773,9 +1798,8 @@ test("manual timer failures keep the dialog and draft while verified creation cl
 });
 
 test("native playback uses the selected recording and never claims pause is verified", async () => {
-  let approved = false;
   const calls = [];
-  const { card } = loadCard({ confirm() { return approved; } });
+  const { card } = loadCard({ confirm() { throw new Error("Playback must not show a confirmation"); } });
   card._config = { entry_id: "entry" };
   card._hass = { language: "en", config: { time_zone: "UTC" }, async callWS(message) {
     calls.push(message);
@@ -1793,14 +1817,14 @@ test("native playback uses the selected recording and never claims pause is veri
   const mobile = new Element("div");
   card._renderRecordingDetail(desktop, row);
   card._renderRecordingDetail(mobile, row);
-  const find = (root, label) => descendants(root, (item) => item.textContent === label)[0];
+  const find = (root, label) => descendants(root, (item) => item["aria-label"] === label)[0];
   const start = find(desktop, "Play on TV");
+  assert.match(start.innerHTML, /<svg/);
+  assert.equal(start.title, "Play on TV");
   assert.equal(start.hidden, false);
   await start.listeners.click();
-  assert.equal(calls.length, 0);
-  approved = true;
-  await start.listeners.click();
   assert.equal(calls[0].action, "start");
+  assert.equal(calls[0].confirm, true);
   assert.equal(calls[0].token, "opaque");
   assert.equal(calls[0].folder_id, "folder");
   assert.equal(start.hidden, true);
@@ -1808,6 +1832,9 @@ test("native playback uses the selected recording and never claims pause is veri
   await find(mobile, "Pause").listeners.click();
   assert.equal(calls[1].action, "pause");
   assert.match(descendants(desktop, (item) => item["role"] === "status")[0].textContent, /Command sent.*check/i);
+  assert.equal(card._node("action-notice").textContent, "");
+  assert.match(find(mobile, "Resume").innerHTML, /<svg/);
+  assert.match(find(desktop, "Stop playback").innerHTML, /<svg/);
   await find(desktop, "Stop playback").listeners.click();
   assert.equal(calls[2].action, "stop");
   assert.equal(start.hidden, false);
@@ -1826,10 +1853,11 @@ test("unverified native playback disables the controls and warns the user", asyn
     title: "Test", service: "Station", recording_time: 100,
     playback_token: "opaque", playback_active: false,
   }, stale: false, folderId: "" });
-  const start = descendants(panel, (item) => item.textContent === "Play on TV")[0];
+  const start = descendants(panel, (item) => item["aria-label"] === "Play on TV")[0];
   await start.listeners.click();
   assert.equal(start.disabled, true);
   assert.match(descendants(panel, (item) => item["role"] === "status")[0].textContent, /not verified/i);
+  assert.match(card._node("action-notice").textContent, /not verified/i);
 });
 
 test("standalone recording stop confirms retention and sends its own token", async () => {

@@ -99,8 +99,13 @@ cannot be made atomic. Deep standby and wake from complete power-off are not
 supported. Standalone standby control uses the same lock and uncertainty
 guard as channel switching.
 
-OpenWebif `recordnow` acts on the receiver's current service, not an
-explicitly supplied EPG service. The integration checks the selected event,
+The dashboard offers EPG timer creation rather than a separate instant
+recording button. `receiver/record_now` remains available to WebSocket
+clients with its independent opt-in. Creating a timer for an already airing
+event has local stub coverage, but whether it immediately starts recording
+has not been verified on the receiver. OpenWebif `recordnow` acts on the
+receiver's current service, not an explicitly supplied EPG service. The
+integration checks the selected event,
 current service and existing timers immediately before the request, then
 compares the returned timer and the freshly running timer with the selected
 event. An external channel change can still race the checks; an unexpected
@@ -290,8 +295,10 @@ paths and unknown IDs are rejected. Recording items expose `title`,
 deletion and a separate `stop_token` for standalone stopping.
 Eligible completed recordings may include a `playback_token` and
 `playback_active`, which only means that the receiver reports the selected
-file. Playback requires the separate `enable_recording_playback` opt-in,
-control permission and an awake receiver. Start refuses an already active
+file. The card sends playback actions on click without a confirmation dialog;
+WebSocket requests still require `confirm: true`. Playback requires the
+separate `enable_recording_playback` opt-in, control permission and an awake
+receiver. Start refuses an already active
 recording, and subsequent commands recheck the selected file. An uncertain
 write blocks playback until integration reload; inspect the receiver first.
 Pass the same folder ID used for the listing when managing a folder item.
